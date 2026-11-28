@@ -67,6 +67,7 @@ type Config struct {
 	Cost      Cost      `toml:"cost"`
 	Mode      Mode      `toml:"mode"`
 	Away      Away      `toml:"away"`
+	Agent     Agent     `toml:"agent"`
 	RC        RC        `toml:"rc"`
 }
 
@@ -156,6 +157,7 @@ func Default() Config {
 		Tasks:     defaultTasks(),
 		Mode:      defaultMode(),
 		Away:      defaultAway(),
+		Agent:     defaultAgent(),
 	}
 }
 
@@ -194,6 +196,9 @@ func (c *Config) validate() error {
 		return err
 	}
 	if err := c.Away.validate(); err != nil {
+		return err
+	}
+	if err := c.Agent.validate(); err != nil {
 		return err
 	}
 	if err := c.Schedule.validate(); err != nil {

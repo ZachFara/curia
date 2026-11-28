@@ -23,6 +23,7 @@ type Source string
 const (
 	SourceDefault Source = "default"
 	SourceUser    Source = "user"
+	SourceProject Source = "project" // the user's per-repository override (agent.repos)
 	SourceRepo    Source = "repo"
 	SourceFlag    Source = "flag"
 )
@@ -278,6 +279,7 @@ func Resolve(o Options) (Config, Report, error) {
 		return Config{}, rep, fmt.Errorf("config %s: %w", o.UserPath, err)
 	}
 	if o.RepoRoot != "" {
+		c.applyProject(o.RepoRoot, &rep)
 		c = applyRepo(c, o.RepoRoot, &rep)
 	}
 	for _, k := range sortedKeys(o.Flags) {
