@@ -27,7 +27,7 @@ root_files=(
 )
 
 # Top-level directories allowed to hold files.
-top_dirs=(cmd internal e2e testdata docs scripts .github)
+top_dirs=(cmd internal e2e testdata docs scripts .github macos)
 
 # Packages allowed under internal/ (plan File structure table).
 internal_pkgs=(model config sanitize decision precedent task message route team store state transcript hook tmux fleet attention notify deliver mcp ui install usage export linear latency gitops lifecycle review testkit)
