@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"os/exec"
 	"slices"
 	"strconv"
@@ -91,8 +92,9 @@ type ReviewSource interface {
 
 // ReviewOptions configure the review view.
 type ReviewOptions struct {
-	TaskID   string // not empty: only this task's pending review
-	Embedded bool   // inside the dashboard: closing sends ReviewClosedMsg instead of quitting
+	TaskID   string  // not empty: only this task's pending review
+	Embedded bool    // inside the dashboard: closing sends ReviewClosedMsg instead of quitting
+	PR       PRFetch // not nil: the view shows the task branch's PR state once it is read in the background
 }
 
 // ReviewClosedMsg is sent when an embedded review view closes.
@@ -123,7 +125,9 @@ type ReviewModel struct {
 	err             error  // the last queue read's error
 	issued, applied int    // sequence numbers of the last queue read started and applied
 
-	detail    ReviewDetail // the last good detail read
+	prs       map[string]prEntry // the PR line by task id; replaced, never mutated
+	prBusy    map[string]bool    // task ids with a PR read in flight
+	detail    ReviewDetail       // the last good detail read
 	hasDetail bool
 	detailErr error     // the last detail read's error, for the shown review
 	asking    bool      // a Detail is in flight (one at a time)
@@ -185,6 +189,11 @@ type reviewDetailMsg struct {
 	id     string
 	detail ReviewDetail
 	err    error
+}
+
+type reviewPRMsg struct {
+	taskID, text string
+	at           time.Time
 }
 
 type reviewActedMsg struct {
@@ -251,6 +260,16 @@ func (m ReviewModel) update(msg tea.Msg) (ReviewModel, tea.Cmd) {
 	case reviewDetailTickMsg:
 		next, cmd := m.askDetail(true)
 		return next, tea.Batch(cmd, next.tick(reviewDetailEvery, reviewDetailTickMsg{}))
+	case reviewPRMsg:
+		prs := maps.Clone(m.prs)
+		if prs == nil {
+			prs = map[string]prEntry{}
+		}
+		prs[msg.taskID] = prEntry{text: msg.text, at: msg.at}
+		busy := maps.Clone(m.prBusy)
+		delete(busy, msg.taskID)
+		m.prs, m.prBusy = prs, busy
+		return m, nil
 	case reviewActedMsg:
 		return m.applyActed(msg)
 	case reviewDiffMsg:
@@ -453,10 +472,33 @@ func (m ReviewModel) applyDetail(msg reviewDetailMsg) (ReviewModel, tea.Cmd) {
 		}
 	}
 	m = m.observe(before)
+	m, pr := m.askPR()
 	if r, ok := m.current(); ok && (r.Review.ID != m.askedID || r.Review.UpdatedAt.After(m.askedAt)) {
-		return m.askDetail(false)
+		next, cmd := m.askDetail(false)
+		return next, tea.Batch(cmd, pr)
 	}
-	return m, nil
+	return m, pr
+}
+
+// askPR starts the background read of the shown task branch's PR line when it is missing or older than prTTL.
+func (m ReviewModel) askPR() (ReviewModel, tea.Cmd) {
+	d, ok := m.shownDetail()
+	id := d.Task.ID
+	if !ok || m.opts.PR == nil || d.Task.Repo == "" || d.Task.Branch == "" || m.prBusy[id] || m.now().Sub(m.prs[id].at) < prTTL {
+		return m, nil
+	}
+	busy := maps.Clone(m.prBusy)
+	if busy == nil {
+		busy = map[string]bool{}
+	}
+	busy[id] = true
+	m.prBusy = busy
+	fetch, repo, branch, now := m.opts.PR, d.Task.Repo, d.Task.Branch, m.now()
+	return m, func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), prTimeout)
+		defer cancel()
+		return reviewPRMsg{taskID: id, text: fetch(ctx, repo, branch), at: now}
+	}
 }
 
 // updateRunes handles keys typed faster than the program reads them, which

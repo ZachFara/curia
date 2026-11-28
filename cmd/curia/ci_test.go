@@ -6,9 +6,13 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ZachFara/curia/internal/model"
 	"github.com/ZachFara/curia/internal/review"
+	"github.com/ZachFara/curia/internal/store"
+	"github.com/ZachFara/curia/internal/task"
+	"github.com/ZachFara/curia/internal/testkit"
 )
 
 func TestCIPrintAndFilter(t *testing.T) {
@@ -59,5 +63,40 @@ func TestCIFetchEntriesFromFixture(t *testing.T) {
 	got := ciFetch(context.Background(), []model.Task{{ID: "T-1", Branch: "b"}, {ID: "T-2", Branch: "c"}})
 	if len(got) != 2 || got[1].Task != "T-2" || got[0].PR == nil || got[0].PR.Number != 221 {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestShowCIGivesUpOnSlowGH(t *testing.T) {
+	st, err := store.Open(testkit.HookHome(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	ctx := context.Background()
+	tk, err := st.CreateTask(ctx, task.Normalize(model.Task{Title: "x", Repo: "/src/api", BaseBranch: "main", Status: model.TaskReady, CreatedAt: clock()}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tk, err = st.UpdateTask(ctx, tk.ID, func(cur model.Task) (model.Task, error) { cur.Branch = "b"; return cur, nil }); err != nil {
+		t.Fatal(err)
+	}
+	prev, prevWait := review.GH, showCIWait
+	review.GH = func(ctx context.Context, _ string, _ ...string) ([]byte, error) {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(10 * time.Second):
+			return nil, nil
+		}
+	}
+	showCIWait = 100 * time.Millisecond
+	t.Cleanup(func() { review.GH, showCIWait = prev, prevWait })
+	start := time.Now()
+	r, ok := ciOfTask(ctx, st, tk.ID)
+	if !ok || time.Since(start) > 2*time.Second {
+		t.Fatalf("ok=%v after %v", ok, time.Since(start))
+	}
+	if got := ciLine(r); got != "PR status: still checking" {
+		t.Fatalf("line = %q", got)
 	}
 }

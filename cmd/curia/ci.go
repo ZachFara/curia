@@ -162,6 +162,9 @@ func ciDuration(s int64) string {
 
 // ciLine is the one line `curia show` prints: the PR and its checks, or why there is none.
 func ciLine(r review.CIResult) string {
+	if r.Slow {
+		return "PR status: still checking"
+	}
 	if r.PR == nil {
 		return "Pull request: " + r.Note
 	}
@@ -174,5 +177,8 @@ func ciOfTask(ctx context.Context, st *store.Store, id string) (review.CIResult,
 	if id == "" || err != nil || !ok {
 		return review.CIResult{}, false
 	}
-	return review.FetchCI(ctx, t, clock()), true
+	return review.FetchCIWithin(ctx, t, clock(), showCIWait), true
 }
+
+// showCIWait is how long `curia show` waits for gh before it says the PR status is still being checked.
+var showCIWait = 3 * time.Second

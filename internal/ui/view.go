@@ -24,6 +24,7 @@ const (
 	colWindow
 	colRepo
 	colTask
+	colPR
 	colModel
 	colContext
 	colSubagents
@@ -48,6 +49,7 @@ var specs = map[column]colSpec{
 	colWindow:    {title: "SESSION:WINDOW", flex: true},
 	colRepo:      {title: "REPO@BRANCH", flex: true},
 	colTask:      {title: "TASK", flex: true},
+	colPR:        {title: "PR", flex: true},
 	colModel:     {title: "MODEL", flex: true},
 	colContext:   {title: "CTX", right: true},
 	colSubagents: {title: "SUB", right: true},
@@ -66,12 +68,12 @@ var specs = map[column]colSpec{
 // and AGE. The sidebar always has its four.
 var (
 	popupColumns = []column{
-		colState, colWindow, colRepo, colTask, colModel, colContext, colSubagents, colDecisions, colCost, colCache, colUpdate, colAge,
+		colState, colWindow, colRepo, colTask, colPR, colModel, colContext, colSubagents, colDecisions, colCost, colCache, colUpdate, colAge,
 	}
 	costColumns = []column{
-		colState, colWindow, colRepo, colTask, colContext, colDecisions, colCost, colCache, colUpdate, colAge,
+		colState, colWindow, colRepo, colTask, colPR, colContext, colDecisions, colCost, colCache, colUpdate, colAge,
 	}
-	midColumns     = []column{colState, colWindow, colRepo, colTask, colContext, colDecisions, colUpdate, colAge}
+	midColumns     = []column{colState, colWindow, colRepo, colTask, colPR, colContext, colDecisions, colUpdate, colAge}
 	narrowColumns  = []column{colState, colWindow, colRepo, colTask, colContext, colDecisions, colAge}
 	tinyColumns    = []column{colState, colWindow, colTask, colDecisions, colAge}
 	sidebarColumns = []column{colState, colWindow, colContext, colAge}
@@ -272,6 +274,14 @@ func (m Model) layout(now time.Time) tableLayout {
 // columns are the columns at the window's width and the gap between them;
 // an unknown width (0) gets every column.
 func (m Model) columns() ([]column, int) {
+	cols, gap := m.columnsByWidth()
+	if m.fetchPR == nil { // no PR source: no PR column
+		cols = slices.DeleteFunc(slices.Clone(cols), func(c column) bool { return c == colPR })
+	}
+	return cols, gap
+}
+
+func (m Model) columnsByWidth() ([]column, int) {
 	if m.mode == ModeSidebar {
 		return sidebarColumns, 1
 	}
@@ -328,6 +338,8 @@ func (m Model) cells(r row, cols []column, now time.Time) []string {
 			out[i] = m.windowCell(r)
 		case colTask:
 			out[i] = m.taskText(r.s)
+		case colPR:
+			out[i] = Cell(m.prs[prKey(r.s.Repo, r.s.Branch)].text)
 		case colDecisions:
 			out[i] = decText(m.rowCount(r))
 		case colCost:
@@ -407,15 +419,30 @@ func (m Model) windowCell(r row) string {
 // taskText is the TASK cell of s: its task's id and title, the id alone
 // below narrowWidth or when the task is not known, and empty without one.
 func (m Model) taskText(s model.Session) string {
-	if s.TaskID == "" {
+	taskID := s.TaskID
+	t, ok := m.tasks[taskID]
+	if taskID == "" { // a session started by hand inside a task's worktree
+		t, ok = m.taskInWorktree(s)
+		taskID = t.ID
+	}
+	if taskID == "" {
 		return ""
 	}
-	id := Cell(s.TaskID)
-	t, ok := m.tasks[s.TaskID]
+	id := Cell(taskID)
 	if !ok || t.Title == "" || (m.width > 0 && m.width < narrowWidth) {
 		return id
 	}
 	return id + " " + Cell(t.Title)
+}
+
+// taskInWorktree is the task whose live worktree holds s's directory, for a session without CURIA_TASK_ID.
+func (m Model) taskInWorktree(s model.Session) (model.Task, bool) {
+	for _, t := range m.tasks {
+		if w := t.Worktree; w != "" && t.CleanedAt.IsZero() && (s.Worktree == w || s.Cwd == w || strings.HasPrefix(s.Cwd, w+"/")) {
+			return t, true
+		}
+	}
+	return model.Task{}, false
 }
 
 // rowCount is the open tickets and undelivered answers of r's session, or
