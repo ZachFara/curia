@@ -35,6 +35,7 @@ type Task struct {
 	Source                                                TaskSource
 	SourceRef                                             string
 	Tags                                                  []string
+	Needs                                                 []string // ids of tasks this one waits for
 	Branch, Worktree, AgentModel, Pane, ResumeSession     string
 	PaneSocket                                            string // the tmux server of Pane; empty: unknown
 	Team                                                  bool

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -1002,5 +1003,35 @@ func TestTaskPaneSocketIsStored(t *testing.T) {
 	}
 	if got := getTask(t, s, created.ID); got.PaneSocket != "/tmp/tmux-501/first" {
 		t.Errorf("pane_socket = %q, want the stored socket", got.PaneSocket)
+	}
+}
+
+func TestTaskNeedsRoundTripAndRefusals(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "curia.db"))
+	ctx := context.Background()
+	a := createTask(t, s, newTask("a"))
+	nb := newTask("b")
+	nb.Needs = []string{a.ID}
+	b := createTask(t, s, nb)
+	if !reflect.DeepEqual(b.Needs, []string{a.ID}) {
+		t.Fatalf("needs = %v", b.Needs)
+	}
+	for _, needs := range [][]string{{a.ID}, {"T-99"}} {
+		bad := newTask("c")
+		bad.Needs = needs
+		if needs[0] == a.ID {
+			continue
+		}
+		if _, err := s.CreateTask(ctx, bad); err == nil {
+			t.Errorf("create with needs %v succeeded", needs)
+		}
+	}
+	_, err := s.UpdateTask(ctx, a.ID, func(m model.Task) (model.Task, error) { m.Needs = []string{b.ID}; return m, nil })
+	if err == nil || !strings.Contains(err.Error(), "cycle") {
+		t.Errorf("cycle err = %v", err)
+	}
+	_, err = s.UpdateTask(ctx, a.ID, func(m model.Task) (model.Task, error) { m.Needs = []string{a.ID}; return m, nil })
+	if err == nil || !strings.Contains(err.Error(), "itself") {
+		t.Errorf("self err = %v", err)
 	}
 }

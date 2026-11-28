@@ -61,6 +61,9 @@ func (d detailSource) Detail(ctx context.Context, id string) (ui.DetailData, err
 	}
 	if t, ok, _ := d.st.GetTask(ctx, s.TaskID); ok && s.TaskID != "" {
 		out.TaskCostUSD, out.TaskCostKnown = costlensTaskCost(d.cfg, t)
+		if out.WaitingOn, err = d.waitingOn(ctx, t); err != nil {
+			return out, err
+		}
 	}
 	if out.Budget, err = d.st.TaskBudget(ctx, s.TaskID, d.cfg.Cost.TaskBudgetDefault); err != nil {
 		return out, err
@@ -68,6 +71,23 @@ func (d detailSource) Detail(ctx context.Context, id string) (ui.DetailData, err
 	out.Activity, out.ActivityOK = d.activity(ctx, s)
 	out.Resources = d.resources(ctx, s)
 	return out, nil
+}
+
+// waitingOn is the needs of t not done yet.
+func (d detailSource) waitingOn(ctx context.Context, t model.Task) ([]string, error) {
+	if len(t.Needs) == 0 {
+		return nil, nil
+	}
+	cards, err := taskCards(ctx, d.st, clock())
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range cards {
+		if c.Task.ID == t.ID {
+			return c.WaitingOn, nil
+		}
+	}
+	return nil, nil
 }
 
 // tickets are the session's decisions and its task's, newest first by id order, without repeats.

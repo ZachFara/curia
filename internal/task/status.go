@@ -54,6 +54,8 @@ type Card struct {
 	Pane     string          // the first session's pane, "" when none
 	Review   model.Review    // the newest review; zero when none
 	Budget   model.Budget    // F16: filled by the caller (cmd's taskBudgets); zero when none
+	// WaitingOn is the part of Task.Needs not done yet (a dropped or unknown task is not done).
+	WaitingOn []string
 }
 
 // columns is the order of the board's columns.
@@ -89,6 +91,17 @@ func Cards(tasks []model.Task, sessions []model.Session, openBlocking map[string
 			c.Pane = ss[0].Pane
 		}
 		cards = append(cards, c)
+	}
+	status := make(map[string]model.TaskStatus, len(cards))
+	for _, c := range cards {
+		status[c.Task.ID] = c.Status
+	}
+	for i := range cards {
+		for _, n := range cards[i].Task.Needs {
+			if status[n] != model.TaskDone {
+				cards[i].WaitingOn = append(cards[i].WaitingOn, n)
+			}
+		}
 	}
 	sort.SliceStable(cards, func(i, j int) bool {
 		ci, cj := columns[cards[i].Status], columns[cards[j].Status]

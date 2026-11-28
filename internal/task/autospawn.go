@@ -1,6 +1,7 @@
 package task
 
 import (
+	"strings"
 	"time"
 
 	"github.com/ZachFara/curia/internal/model"
@@ -44,6 +45,7 @@ type AutoCand struct {
 	Task            model.Task
 	Status          model.TaskStatus // derived (Derive)
 	OpenBlocking    int
+	WaitingOn       []string // needs not done (Card.WaitingOn)
 	BudgetOver      bool
 	SetupUnapproved bool
 }
@@ -98,6 +100,8 @@ func autoTaskRule(c AutoCand) (AutoVerdict, bool) {
 		return autoNo(false, AutoEdited, "its title or body changed after it was marked ready: mark it ready again"), true
 	case c.OpenBlocking > 0:
 		return autoNo(false, AutoBlocked, "it has an open blocking ticket"), true
+	case len(c.WaitingOn) > 0:
+		return autoNo(false, AutoBlocked, "it waits for "+strings.Join(c.WaitingOn, ", ")+", not done"), true
 	}
 	return AutoVerdict{}, false
 }

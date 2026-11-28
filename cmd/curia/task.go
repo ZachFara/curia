@@ -30,12 +30,12 @@ import (
 var (
 	taskAddRepo, taskAddBody, taskAddBase string
 	taskAddPriority, taskEditPriority     string
-	taskAddTags                           []string
+	taskAddTags, taskAddNeeds             []string
 	taskLsStatus, taskLsRepo              string
 	taskLsJSON                            bool
 	taskEditTitle, taskEditBody           string
 	taskEditBase, taskEditStatus          string
-	taskEditTags                          []string
+	taskEditTags, taskEditNeeds           []string
 	taskAddBudget, taskEditBudget         float64
 )
 
@@ -69,6 +69,7 @@ func init() {
 	add.Flags().StringVar(&taskAddBody, "body", "", "a file holding the brief, or - for stdin")
 	add.Flags().StringVar(&taskAddBase, "base", "", "the branch the task starts from (default: the checked-out branch)")
 	add.Flags().StringArrayVar(&taskAddTags, "tag", nil, "a tag (repeatable)")
+	add.Flags().StringArrayVar(&taskAddNeeds, "needs", nil, "a task id this task waits for (repeatable)")
 	add.Flags().StringVar(&taskAddPriority, "priority", "P2", "P1, P2 or P3 (also 1, 2, 3)")
 	add.Flags().Float64Var(&taskAddBudget, "budget", 0, "a budget in dollars (0: none; the default is cost.task_budget_default)")
 	ls := &cobra.Command{
@@ -98,6 +99,7 @@ func init() {
 	edit.Flags().StringVar(&taskEditBody, "body", "", "a file holding the new brief, or - for stdin")
 	edit.Flags().StringVar(&taskEditBase, "base", "", "the new base branch")
 	edit.Flags().StringArrayVar(&taskEditTags, "tag", nil, "a tag (repeatable; replaces the tags)")
+	edit.Flags().StringArrayVar(&taskEditNeeds, "needs", nil, "a task id this task waits for (repeatable; replaces the list, --needs '' clears it)")
 	edit.Flags().StringVar(&taskEditStatus, "status", "", "backlog, ready or dropped")
 	edit.Flags().StringVar(&taskEditPriority, "priority", "", "P1, P2 or P3 (also 1, 2, 3)")
 	edit.Flags().Float64Var(&taskEditBudget, "budget", 0, "the new budget in dollars (0: none, the default applies)")
@@ -251,7 +253,7 @@ func runTaskAdd(cmd *cobra.Command, args []string) error {
 	logger, closeLog := taskLogger(cfg)
 	defer closeLog()
 	t := model.Task{
-		Title: args[0], BaseBranch: taskAddBase, Tags: taskAddTags, Priority: priority,
+		Title: args[0], BaseBranch: taskAddBase, Tags: taskAddTags, Needs: taskAddNeeds, Priority: priority,
 		Status: model.TaskBacklog, Source: model.SourceLocal, CreatedAt: clock(), BudgetUSD: taskAddBudget,
 	}
 	var early []task.Problem
@@ -396,6 +398,8 @@ type taskRow struct {
 	Source        model.TaskSource `json:"source"`
 	SourceRef     string           `json:"source_ref"`
 	Tags          []string         `json:"tags"`
+	Needs         []string         `json:"needs"`      // task ids it waits for
+	WaitingOn     []string         `json:"waiting_on"` // the part of needs not done
 	Branch        string           `json:"branch"`
 	Worktree      string           `json:"worktree"`
 	Team          bool             `json:"team"`
@@ -426,12 +430,19 @@ func taskToRow(c task.Card) taskRow {
 	if tags == nil {
 		tags = []string{}
 	}
+	needs, waiting := t.Needs, c.WaitingOn
+	if needs == nil {
+		needs = []string{}
+	}
+	if waiting == nil {
+		waiting = []string{}
+	}
 	for _, s := range c.Sessions {
 		sessions = append(sessions, s.ID)
 	}
 	return taskRow{
 		ID: t.ID, Title: t.Title, Body: t.Body, Repo: t.Repo, BaseBranch: t.BaseBranch,
-		Status: c.Status, StoredStatus: t.Status, Priority: t.Priority, Agent: t.Agent, Source: t.Source, SourceRef: t.SourceRef, Tags: tags,
+		Status: c.Status, StoredStatus: t.Status, Priority: t.Priority, Agent: t.Agent, Source: t.Source, SourceRef: t.SourceRef, Tags: tags, Needs: needs, WaitingOn: waiting,
 		Branch: t.Branch, Worktree: t.Worktree, Team: t.Team, AgentModel: t.AgentModel, Pane: t.Pane,
 		ResumeSession: t.ResumeSession, Sessions: sessions,
 		CreatedAt: jsonTime(t.CreatedAt), UpdatedAt: jsonTime(t.UpdatedAt), LaunchedAt: jsonTime(t.LaunchedAt),
@@ -465,6 +476,9 @@ func taskStatusText(c task.Card) string {
 	}
 	if !c.Task.AutoSpawnedAt.IsZero() {
 		notes = append(notes, "auto")
+	}
+	if len(c.WaitingOn) > 0 {
+		notes = append(notes, "blocked by "+strings.Join(c.WaitingOn, " "))
 	}
 	if len(notes) == 0 {
 		return string(c.Status)
@@ -565,7 +579,7 @@ func runTaskEdit(cmd *cobra.Command, args []string) error {
 			return taskNoEditorError()
 		}
 		if !taskIsTerminal(cmd.InOrStdin()) {
-			return errors.New("nothing to change: give --title, --body, --base, --tag, --status, --priority or --budget, or run on a terminal to open the editor")
+			return errors.New("nothing to change: give --title, --body, --base, --tag, --needs, --status, --priority or --budget, or run on a terminal to open the editor")
 		}
 		return taskEditInEditor(cmd, cfg, id)
 	}
@@ -593,7 +607,7 @@ func runTaskEdit(cmd *cobra.Command, args []string) error {
 
 // taskEditAnyFlag reports whether any flag that changes a task was given.
 func taskEditAnyFlag(changed func(name string) bool) bool {
-	for _, n := range []string{"title", "body", "base", "tag", "status", "priority", "budget"} {
+	for _, n := range []string{"title", "body", "base", "tag", "needs", "status", "priority", "budget"} {
 		if changed(n) {
 			return true
 		}
@@ -623,6 +637,9 @@ func taskEditChange(changed func(name string) bool, body string, status model.Ta
 		}
 		if changed("tag") {
 			t.Tags = taskEditTags
+		}
+		if changed("needs") {
+			t.Needs = taskEditNeeds
 		}
 		if status != "" {
 			t.Status = status

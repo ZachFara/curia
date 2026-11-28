@@ -204,7 +204,15 @@ func markCard(s string, selected bool) string {
 
 // cardTitle is c's title as drawn.
 func cardTitle(c task.Card) string {
-	return cardFiledTag(c) + sanitize.Line(c.Task.Title, task.MaxTitle)
+	return cardBlockedTag(c) + cardFiledTag(c) + sanitize.Line(c.Task.Title, task.MaxTitle)
+}
+
+// cardBlockedTag is "[blocked by T-1 T-2] " for a task waiting on others, else "".
+func cardBlockedTag(c task.Card) string {
+	if len(c.WaitingOn) == 0 {
+		return ""
+	}
+	return "[blocked by " + sanitize.Line(strings.Join(c.WaitingOn, " "), maxWhyCells) + "] "
 }
 
 // cardBudget is c's budget mark and a space, or "" with no budget (F16).
