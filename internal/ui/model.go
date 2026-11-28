@@ -575,6 +575,10 @@ func (m Model) updateChild(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.openBoard("")
 		}
 		return m, m.refresh()
+	case InboxEmptyMsg:
+		m.child, m.inboxFrom.open, m.chain = nil, false, m.chain+1
+		m.notice = inboxEmpty
+		return m, m.refresh()
 	case DecideClosedMsg, ReviewClosedMsg:
 		if m.inboxFrom.open && m.inbox != nil { // back to the list the item came from
 			return m.showChild(m.rebuiltInbox())
