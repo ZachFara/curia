@@ -38,7 +38,7 @@ func TestHistogramLabelsAreCleaned(t *testing.T) {
 func TestHistogramSeriesSplitsSpans(t *testing.T) {
 	now := time.Date(2026, 11, 28, 12, 30, 0, 0, time.UTC)
 	since := now.Add(-2 * time.Hour) // 10:30
-	sp := []Span{{time.Date(2026, 11, 28, 10, 45, 0, 0, time.UTC), time.Date(2026, 11, 28, 11, 15, 0, 0, time.UTC)}}
+	sp := []Span{{time.Date(2026, 11, 28, 10, 45, 0, 0, time.UTC), time.Date(2026, 11, 28, 11, 15, 0, 0, time.UTC), ""}}
 	b, err := SpanSeries(sp, "hour", since, now)
 	if err != nil || len(b) != 3 {
 		t.Fatalf("buckets = %v, %v", b, err)

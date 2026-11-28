@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ZachFara/curia/internal/config"
 	"github.com/ZachFara/curia/internal/notify"
 	"github.com/ZachFara/curia/internal/sanitize"
 	"github.com/ZachFara/curia/internal/store"
@@ -61,10 +62,11 @@ type servewebOpts struct {
 	Store     *store.Store
 	Log       *slog.Logger
 	Now       func() time.Time
-	TTL       time.Duration // a session cookie's lifetime
-	PublicURL string        // serve.public_url, or the listener's own URL
-	Tmux      tmux.Client   // delivers a confirmed message
-	Write     bool          // serve.web_write
+	TTL       time.Duration   // a session cookie's lifetime
+	PublicURL string          // serve.public_url, or the listener's own URL
+	Tmux      tmux.Client     // delivers a confirmed message
+	Write     bool            // serve.web_write
+	Activity  config.Activity // the timeline classifies time as `curia time` does
 }
 
 type servewebSession struct {

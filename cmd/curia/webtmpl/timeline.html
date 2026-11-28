@@ -1,5 +1,16 @@
-{{define "body"}}<p>The last 24 hours, newest first. A turn's last line is not shown here.</p>
-<div data-panel="timeline/main">{{template "panel-main" .}}</div>{{end}}
-{{define "panel-main"}}<table><tr><th>Time (UTC)</th><th>Who</th><th>Kind</th><th>Line</th></tr>
-{{range .Data}}<tr><td>{{.At}}</td><td>{{.Who}}</td><td>{{.Kind}}</td><td>{{.Line}}</td></tr>
-{{end}}</table>{{end}}
+{{define "body"}}<p>{{range .Data.Links}}{{if .Current}}<strong>{{.Label}}</strong>{{else}}<a href="{{.Href}}">{{.Label}}</a>{{end}} {{end}}Lanes of work: green is working, amber is waiting on you, grey is idle. Markers: ticket raised, answered, review opened. The line at the right is now.</p>
+<div data-panel="timeline/main{{.Data.Query}}">{{template "panel-main" .}}</div>{{end}}
+{{define "panel-main"}}{{with .Data}}{{if .Groups}}<svg class="lanes" viewBox="0 0 {{.Width}} {{.Height}}" role="img" aria-label="Timeline lanes, one per task">
+{{range .Groups}}<text class="group" x="2" y="{{.Y}}">{{.Name}}</text>
+{{range .Rows}}<text class="lane" x="2" y="{{.Y}}" dy="15">{{.Label}}</text>
+{{range .Bars}}<rect class="bar {{.Class}}" x="{{.X}}" y="{{.Y}}" width="{{.W}}" height="14"/>
+{{end}}{{range .Marks}}<rect class="mark {{.Class}}" x="{{.X}}" y="{{.Y}}" width="3" height="22"/>
+{{end}}{{end}}{{end}}<rect class="now" x="{{.NowX}}" y="0" width="2" height="{{.Height}}"/>
+</svg>
+<table><tr><th>Group</th><th>Lane</th><th>Working</th><th>Waiting on you</th><th>Idle</th><th>Tickets</th><th>Answers</th><th>Reviews</th></tr>
+{{range .Lanes}}<tr><td>{{.Group}}</td><td>{{.Label}}</td><td>{{.WorkingT}}</td><td>{{.WaitingT}}</td><td>{{.IdleT}}</td><td>{{.Tickets}}</td><td>{{.Answers}}</td><td>{{.Reviews}}</td></tr>
+{{end}}</table>{{else}}<p>No work in this window.</p>{{end}}
+<h2>Events, last 24 hours</h2>
+<table><tr><th>Time (UTC)</th><th>Who</th><th>Kind</th><th>Line</th></tr>
+{{range .Events}}<tr><td>{{.At}}</td><td>{{.Who}}</td><td>{{.Kind}}</td><td>{{.Line}}</td></tr>
+{{end}}</table>{{end}}{{end}}

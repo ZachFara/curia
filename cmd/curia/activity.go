@@ -107,13 +107,28 @@ type activityItem struct {
 // rulesFor gives the rules table for a repository (see activityRulesFor).
 func activityBuild(ctx context.Context, st *store.Store, now time.Time, rulesFor func(repo string) *usage.ActivityRules, idleCap time.Duration, types []string) (activityReport, error) {
 	since := now.Add(-activitySince)
-	evs, err := st.ActivityEvents(ctx, since, "")
+	items, err := activityItems(ctx, st, now, since, rulesFor, idleCap, types)
 	if err != nil {
 		return activityReport{}, err
 	}
+	rep := activitySummarize(items, since)
+	if activityOver != "" {
+		rep.Over = activityOver
+		rep.Buckets, err = activitySeries(items, since, now)
+	}
+	return rep, err
+}
+
+// activityItems classifies every session with events since the given time
+// (the web timeline reads the same items).
+func activityItems(ctx context.Context, st *store.Store, now, since time.Time, rulesFor func(repo string) *usage.ActivityRules, idleCap time.Duration, types []string) ([]activityItem, error) {
+	evs, err := st.ActivityEvents(ctx, since, "")
+	if err != nil {
+		return nil, err
+	}
 	sessions, err := st.ListSessions(ctx, store.ListFilter{IncludeEnded: true})
 	if err != nil {
-		return activityReport{}, err
+		return nil, err
 	}
 	var items []activityItem
 	for _, s := range sessions {
@@ -128,12 +143,7 @@ func activityBuild(ctx context.Context, st *store.Store, now time.Time, rulesFor
 		}
 		items = append(items, it)
 	}
-	rep := activitySummarize(items, since)
-	if activityOver != "" {
-		rep.Over = activityOver
-		rep.Buckets, err = activitySeries(items, since, now)
-	}
-	return rep, err
+	return items, nil
 }
 
 // activitySeries is the agent seconds of all items per --over bucket.
