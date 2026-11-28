@@ -37,6 +37,10 @@ type SpawnOptions struct {
 	// ReadyOnly refuses a task whose stored status is not ready: the caller
 	// is an agent (Ruling 113).
 	ReadyOnly bool
+	// FiledOK lets an agent spawn a task an agent filed: the user switched
+	// agent.spawn on for the repository (decision 0046, which replaces
+	// Ruling 141's refusal). Off, only the user spawns one.
+	FiledOK bool
 	// AfterPause tells the agent that its branch ends in the pause's WIP
 	// commit (curia resume).
 	AfterPause bool
@@ -260,7 +264,7 @@ func spawnCheckTask(ctx context.Context, st *store.Store, id string, o *SpawnOpt
 		return model.Task{}, fmt.Errorf("%s is dropped", id)
 	case !t.PausedAt.IsZero() && o.Resume == "":
 		return model.Task{}, fmt.Errorf("%s is paused: use curia resume", id)
-	case o.ReadyOnly && t.FiledBy != "":
+	case spawnFiledRefused(t, *o):
 		return model.Task{}, fmt.Errorf("%s was filed by an agent: only the user spawns it (curia spawn %s at a terminal)", id, id)
 	case o.ReadyOnly && t.Status != model.TaskReady:
 		return model.Task{}, fmt.Errorf("%s is %s: an agent may spawn only a task the user marked ready (curia task ready %s)",
@@ -272,6 +276,12 @@ func spawnCheckTask(ctx context.Context, st *store.Store, id string, o *SpawnOpt
 		}
 	}
 	return t, spawnCheckAgent(t, o)
+}
+
+// spawnFiledRefused is Ruling 141: an agent does not spawn a task an agent
+// filed, unless the user switched agent.spawn on (decision 0046).
+func spawnFiledRefused(t model.Task, o SpawnOptions) bool {
+	return o.ReadyOnly && t.FiledBy != "" && !o.FiledOK
 }
 
 // spawnCheckReviewed refuses a task whose newest review makes it review or

@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/ZachFara/curia/internal/model"
+	"github.com/ZachFara/curia/internal/task"
 )
 
 // Errors of the task operations. They are returned as they are, never
@@ -40,24 +42,27 @@ const selectTasks = `
 SELECT n, id, title, body, repo, base_branch, status, source, source_ref, tags, branch, worktree,
   team, agent_model, pane, resume_session, created_at, updated_at, launched_at, paused_at, cleaned_at,
   priority, agent, COALESCE(filed_by, ''), COALESCE(filed_reason, ''), COALESCE(filer_lineage, ''), budget_usd, pane_socket,
-  COALESCE(ready_hash, ''), auto_spawned_at
+  COALESCE(ready_hash, ''), auto_spawned_at, needs, cairn_status
 FROM tasks`
 
 // scanTask reads one row of selectTasks.
 func scanTask(sc scanner) (model.Task, error) {
 	var t model.Task
-	var tags string
+	var tags, needs string
 	var created, updated, launched, paused, cleaned, autoAt sql.NullString
 	var budget sql.NullFloat64
 	err := sc.Scan(&t.N, &t.ID, &t.Title, &t.Body, &t.Repo, &t.BaseBranch, &t.Status, &t.Source, &t.SourceRef,
 		&tags, &t.Branch, &t.Worktree, &t.Team, &t.AgentModel, &t.Pane, &t.ResumeSession,
 		&created, &updated, &launched, &paused, &cleaned, &t.Priority, &t.Agent,
-		&t.FiledBy, &t.FiledReason, &t.FiledLineage, &budget, &t.PaneSocket, &t.ReadyHash, &autoAt)
+		&t.FiledBy, &t.FiledReason, &t.FiledLineage, &budget, &t.PaneSocket, &t.ReadyHash, &autoAt, &needs, &t.CairnStatus)
 	if err != nil {
 		return model.Task{}, err
 	}
 	t.BudgetUSD = budget.Float64
 	t.Tags = strings.Fields(tags)
+	if needs != "" { // nil, not an empty slice, for a task with no needs
+		t.Needs = strings.Fields(needs)
+	}
 	for _, f := range []struct {
 		dst *time.Time
 		src sql.NullString
@@ -156,15 +161,15 @@ func insertTask(ctx context.Context, tx *sql.Tx, t model.Task) (string, error) {
 INSERT INTO tasks (
   id, title, body, repo, base_branch, status, source, source_ref, tags, branch, worktree,
   team, agent_model, pane, resume_session, created_at, updated_at, launched_at, paused_at, cleaned_at,
-  priority, agent, budget_usd, pane_socket
+  priority, agent, budget_usd, pane_socket, needs
 ) VALUES (
   'T-' || (SELECT COALESCE(MAX(n), 0) + 1 FROM tasks), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-  ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+  ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 ) RETURNING id`,
 		t.Title, t.Body, t.Repo, t.BaseBranch, t.Status, t.Source, t.SourceRef, strings.Join(t.Tags, " "),
 		t.Branch, t.Worktree, t.Team, t.AgentModel, t.Pane, t.ResumeSession,
 		formatTime(t.CreatedAt), formatTime(t.CreatedAt), formatTime(t.LaunchedAt), formatTime(t.PausedAt),
-		formatTime(t.CleanedAt), t.Priority, t.Agent, budgetArg(t.BudgetUSD), t.PaneSocket).Scan(&id)
+		formatTime(t.CleanedAt), t.Priority, t.Agent, budgetArg(t.BudgetUSD), t.PaneSocket, strings.Join(t.Needs, " ")).Scan(&id)
 	return id, err
 }
 
@@ -181,6 +186,9 @@ func (s *Store) CreateTask(ctx context.Context, t model.Task) (model.Task, error
 		return model.Task{}, fail("create task", "", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err = checkNeeds(ctx, tx, "", t.Needs); err != nil {
+		return model.Task{}, err
+	}
 	id, err := insertTask(ctx, tx, t)
 	if err != nil {
 		return model.Task{}, fail("create task", "", err)
@@ -226,6 +234,18 @@ RETURNING id`, t.Title, t.Body, strings.Join(t.Tags, " "), t.Repo, t.Source, t.S
 		return model.Task{}, false, fail("import task", id, err)
 	}
 	return stored, created, nil
+}
+
+// ClaimCairnStatus records that task id's status was last written to Cairn as
+// to, only while it is still from: true means the caller owns that write.
+// Putting from back (the same call, swapped) releases a claim whose write failed.
+func (s *Store) ClaimCairnStatus(ctx context.Context, id, from, to string) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET cairn_status = ? WHERE id = ? AND cairn_status = ?`, to, id, from)
+	if err != nil {
+		return false, fail("claim cairn status", id, err)
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
 }
 
 // GetTask returns the task with the given id, and false if there is none.
@@ -302,17 +322,22 @@ func (s *Store) UpdateTask(ctx context.Context, id string, fn func(model.Task) (
 	if next.Agent == "" {
 		next.Agent = cur.Agent
 	}
+	if !slices.Equal(next.Needs, cur.Needs) {
+		if err = checkNeeds(ctx, tx, id, next.Needs); err != nil {
+			return model.Task{}, err
+		}
+	}
 	if err = checkStored(next.Status); err == nil {
 		_, err = tx.ExecContext(ctx, `
 UPDATE tasks SET title = ?, body = ?, repo = ?, base_branch = ?, status = ?, source = ?, source_ref = ?,
   tags = ?, branch = ?, worktree = ?, team = ?, agent_model = ?, pane = ?, resume_session = ?,
-  updated_at = ?, launched_at = ?, paused_at = ?, cleaned_at = ?, priority = ?, agent = ?, budget_usd = ?, pane_socket = ?,
+  updated_at = ?, launched_at = ?, paused_at = ?, cleaned_at = ?, priority = ?, agent = ?, budget_usd = ?, pane_socket = ?, needs = ?,
   ready_hash = CASE WHEN ? = 'ready' AND launched_at IS ? THEN ready_hash END
 WHERE n = ?`,
 			next.Title, next.Body, next.Repo, next.BaseBranch, next.Status, next.Source, next.SourceRef,
 			strings.Join(next.Tags, " "), next.Branch, next.Worktree, next.Team, next.AgentModel, next.Pane,
 			next.ResumeSession, formatTime(next.UpdatedAt), formatTime(next.LaunchedAt), formatTime(next.PausedAt),
-			formatTime(next.CleanedAt), next.Priority, next.Agent, budgetArg(next.BudgetUSD), next.PaneSocket, next.Status, formatTime(next.LaunchedAt), cur.N)
+			formatTime(next.CleanedAt), next.Priority, next.Agent, budgetArg(next.BudgetUSD), next.PaneSocket, strings.Join(next.Needs, " "), next.Status, formatTime(next.LaunchedAt), cur.N)
 	}
 	if err != nil {
 		return model.Task{}, failTask("update task", id, err)
@@ -407,4 +432,33 @@ GROUP BY d.task_id`, formatTime(now))
 		return nil, fail("open blocking by task", "", err)
 	}
 	return out, nil
+}
+
+// checkNeeds refuses needs for task id ("" for a task not yet stored) that
+// name an unknown task, the task itself, or close a cycle. The message is
+// returned as it is, for the user.
+func checkNeeds(ctx context.Context, tx *sql.Tx, id string, needs []string) error {
+	if len(needs) == 0 {
+		return nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id, needs FROM tasks`)
+	if err != nil {
+		return fail("check needs", id, err)
+	}
+	defer func() { _ = rows.Close() }()
+	all := map[string][]string{}
+	for rows.Next() {
+		var tid, ns string
+		if err = rows.Scan(&tid, &ns); err != nil {
+			return fail("check needs", id, err)
+		}
+		all[tid] = strings.Fields(ns)
+	}
+	if err = rows.Err(); err != nil {
+		return fail("check needs", id, err)
+	}
+	if p := task.NeedsProblem(id, needs, all); p != "" {
+		return errors.New(p)
+	}
+	return nil
 }

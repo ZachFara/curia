@@ -52,7 +52,9 @@ var keyPolicy = map[string]Policy{
 	"obsidian.dir":                         PolicyNone,
 	"linear.url":                           PolicyNone,
 	"linear.team":                          PolicyNone,
-	"costlens.analyzer":                    PolicyNone,  // an exec path
+	"costlens.analyzer":                    PolicyNone, // an exec path
+	"cairn.cli":                            PolicyNone, // an exec path
+	"cairn.write_status":                   PolicyNone,
 	"cost.task_budget_default":             PolicyLower, // lower, if nonzero (F28; 0 = none counts as the loosest)
 	"cost.budget_hard_stop":                PolicyTrue,  // set true only (F28)
 	"activity.idle_cap":                    PolicyNone,
@@ -61,6 +63,17 @@ var keyPolicy = map[string]Policy{
 	"resources.enabled":                    PolicyNone,      // the spec's F28 table: nothing
 	"resources.interval":                   PolicyNone,      // monitor.* and resources.*: a repository cannot change when Curia samples
 	"monitor.autostart":                    PolicyNone,
+	"agent.create_task":                    PolicyFalse,
+	"agent.edit_task":                      PolicyFalse,
+	"agent.mark_ready":                     PolicyFalse,
+	"agent.spawn":                          PolicyFalse,
+	"agent.pause":                          PolicyFalse,
+	"agent.resume":                         PolicyFalse,
+	"agent.clean":                          PolicyFalse,
+	"agent.approve_merge":                  PolicyFalse,
+	"agent.push":                           PolicyFalse,
+	"agent.answer_ticket":                  PolicyFalse,
+	"agent.repos":                          PolicyNone, // the loosening table lives in the user file only (decision 0046)
 	"tasks.agent_filed.level":              PolicyLevel,
 	"tasks.agent_filed.max_per_day":        PolicyLower,
 	"serve.web":                            PolicyNone, // widens the network surface (F26)
@@ -73,6 +86,9 @@ var keyPolicy = map[string]Policy{
 	"schedule.late_window":                 PolicyLower, // F28: lower the window
 	"schedule.reset_grace":                 PolicyLower,
 	"schedule.limited_pct":                 PolicyNone,
+	"agent_retry.enabled":                  PolicyFalse,
+	"agent_retry.max_per_session":          PolicyLower,
+	"agent_retry.backoff":                  PolicyRaise,
 	"serve.web_write":                      PolicyNone, // lets a device token move tasks and type into agents (F26)
 	"rc.launch":                            PolicyNone, // Remote Control is a reach extension (F21, F28)
 	"mode.default":                         PolicyNone, // a repository can never raise a mode (F20)
@@ -83,4 +99,6 @@ var keyPolicy = map[string]Policy{
 	"tasks.auto_spawn.max_agents":          PolicyLower,
 	"tasks.auto_spawn.max_per_day":         PolicyLower,
 	"tasks.auto_spawn.interval":            PolicyRaise, // lengthen only
+	"pr_watch.enabled":                     PolicyFalse, // P1: a repository can turn it off, never on
+	"pr_watch.interval":                    PolicyRaise,
 }

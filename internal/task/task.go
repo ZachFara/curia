@@ -22,6 +22,8 @@ const (
 	MaxSlug  = 40
 	// MaxTags is the most tags a task may hold.
 	MaxTags = 8
+	// MaxNeeds is the most tasks a task may wait for.
+	MaxNeeds = 16
 
 	maxBranch  = 200
 	maxSession = 40
@@ -58,6 +60,7 @@ func Normalize(t model.Task) model.Task {
 	t.Title = sanitize.Line(t.Title, MaxTitle+1)
 	t.Body = sanitize.Block(t.Body, MaxBody)
 	t.Tags = normTags(t.Tags)
+	t.Needs = normNeeds(t.Needs)
 	if t.Priority == 0 {
 		t.Priority = model.PriorityNormal
 	}
@@ -108,12 +111,73 @@ func normTags(raw []string) []string {
 	return out
 }
 
+// normNeeds uppercases, dedupes and sorts task ids, dropping empty ones (so
+// --needs ” clears the list); cut one past MaxNeeds so Validate sees more.
+func normNeeds(raw []string) []string {
+	if raw == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(raw))
+	for _, r := range raw {
+		s := strings.ToUpper(sanitize.Line(r, 12))
+		if s == "" || seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, s)
+		if len(out) > MaxNeeds {
+			break
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// NeedsProblem says why id may not wait for needs, or "" when it may. all
+// maps every existing task id to the ids it waits for (id's own entry is
+// ignored: needs replaces it). A task cannot need itself, an unknown task,
+// or a task that, directly or not, already needs it.
+func NeedsProblem(id string, needs []string, all map[string][]string) string {
+	for _, n := range needs {
+		if n == id {
+			return id + " cannot need itself"
+		}
+		if _, ok := all[n]; !ok {
+			return n + " does not exist"
+		}
+	}
+	for _, n := range needs {
+		if path := needsPath(n, id, all, map[string]bool{}); path != nil {
+			return fmt.Sprintf("%s needs %s, which already needs %s (cycle: %s)", id, n, id, strings.Join(append([]string{id}, path...), " -> "))
+		}
+	}
+	return ""
+}
+
+// needsPath is the chain of needs from "from" to "to" in all, or nil.
+func needsPath(from, to string, all map[string][]string, seen map[string]bool) []string {
+	if from == to {
+		return []string{from}
+	}
+	if seen[from] {
+		return nil
+	}
+	seen[from] = true
+	for _, n := range all[from] {
+		if p := needsPath(n, to, all, seen); p != nil {
+			return append([]string{from}, p...)
+		}
+	}
+	return nil
+}
+
 // Validate reports every problem of t, in field order. t is already
 // normalised. It does not look at the file system.
 func Validate(t model.Task) []Problem {
 	var ps []Problem
 	for _, check := range []func(model.Task) []Problem{
-		checkTitle, checkBody, checkRepo, checkBase, checkTags, checkModel, checkPriority, checkAgent, checkBudget,
+		checkTitle, checkBody, checkRepo, checkBase, checkTags, checkNeeds, checkModel, checkPriority, checkAgent, checkBudget,
 	} {
 		ps = append(ps, check(t)...)
 	}
@@ -164,6 +228,19 @@ func checkTags(t model.Task) []Problem {
 	for _, tag := range t.Tags {
 		if !tagRe.MatchString(tag) {
 			ps = append(ps, one("tags", fmt.Sprintf("tag %q must be 1 to 32 of a-z, 0-9, _ and -, starting with a letter or digit", tag))...)
+		}
+	}
+	return ps
+}
+
+func checkNeeds(t model.Task) []Problem {
+	var ps []Problem
+	if len(t.Needs) > MaxNeeds {
+		ps = one("needs", fmt.Sprintf("must hold at most %d tasks", MaxNeeds))
+	}
+	for _, n := range t.Needs {
+		if !ValidID(n) {
+			ps = append(ps, one("needs", fmt.Sprintf("%q is not a task id (want T-<number>)", n))...)
 		}
 	}
 	return ps

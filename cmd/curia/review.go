@@ -240,8 +240,13 @@ const (
 )
 
 func runReview(cmd *cobra.Command, args []string) error {
-	// Only the user approves, sends back or drops work (spec section 7).
-	if err := userOnly("review", reviewWhat); err != nil {
+	// Only the user approves, sends back or drops work (spec section 7);
+	// an approval is also open to an agent the user gave agent.approve_merge.
+	action, target := "", ""
+	if reviewApproveFlag && len(args) == 1 {
+		action, target = "approve_merge", args[0]
+	}
+	if err := userOrSwitch(cmd.Context(), "review", reviewWhat, action, target); err != nil {
 		return err
 	}
 	act, err := reviewFlags(args)
@@ -444,7 +449,7 @@ func reviewRunView(cmd *cobra.Command, arg string) error {
 		return err
 	}
 	defer done()
-	opts := ui.ReviewOptions{TaskID: arg}
+	opts := ui.ReviewOptions{TaskID: arg, PR: prStatus}
 	if task.ValidReviewID(arg) {
 		r, rerr := review.Resolve(cmd.Context(), st, arg)
 		if rerr != nil {
@@ -493,7 +498,7 @@ func (c reviewCapture) View() string { return c.m.View() }
 // The three review actions check the user guard here, then call the review package.
 
 func reviewApprove(ctx context.Context, a review.Approval) (string, error) {
-	if err := userOnly("review", reviewWhat); err != nil {
+	if err := userOrSwitch(ctx, "review", reviewWhat, "approve_merge", a.ReviewID); err != nil {
 		return "", err
 	}
 	return review.Approve(ctx, a)
@@ -711,34 +716,35 @@ type reviewJSONTask struct {
 // columns (diff_stat and head as they are now, for a pending review records
 // neither), then the detail.
 type reviewJSON struct {
-	N               int64          `json:"n"`
-	ID              string         `json:"id"`
-	TaskID          string         `json:"task_id"`
-	SessionID       string         `json:"session_id"`
-	Summary         string         `json:"summary"`
-	TestsStatus     string         `json:"tests_status"`
-	TestsDetail     string         `json:"tests_detail"`
-	Status          string         `json:"status"`
-	ApprovedHow     string         `json:"approved_how"`
-	DiffStat        string         `json:"diff_stat"`
-	Head            string         `json:"head"`
-	PRURL           string         `json:"pr_url"`
-	MyNotes         string         `json:"my_notes"`
-	NoteMessage     string         `json:"note_message"`
-	ClosedVia       string         `json:"closed_via"`
-	CreatedAt       *time.Time     `json:"created_at"`
-	UpdatedAt       *time.Time     `json:"updated_at"`
-	ClosedAt        *time.Time     `json:"closed_at"`
-	Task            reviewJSONTask `json:"task"`
-	DiffNote        string         `json:"diff_note"`
-	OpenAssumptions []string       `json:"open_assumptions"`
-	OpenBlocking    []string       `json:"open_blocking"`
-	Decided         []string       `json:"decided"`
-	Sessions        int            `json:"sessions"`
-	Teammates       int            `json:"teammates"`
-	DurationSeconds int64          `json:"duration_seconds"`
-	CostUSD         *float64       `json:"cost_usd"`
-	BranchCostUSD   *float64       `json:"branch_cost_usd"`
+	N               int64           `json:"n"`
+	ID              string          `json:"id"`
+	TaskID          string          `json:"task_id"`
+	SessionID       string          `json:"session_id"`
+	Summary         string          `json:"summary"`
+	TestsStatus     string          `json:"tests_status"`
+	TestsDetail     string          `json:"tests_detail"`
+	Status          string          `json:"status"`
+	ApprovedHow     string          `json:"approved_how"`
+	DiffStat        string          `json:"diff_stat"`
+	Head            string          `json:"head"`
+	PRURL           string          `json:"pr_url"`
+	MyNotes         string          `json:"my_notes"`
+	NoteMessage     string          `json:"note_message"`
+	ClosedVia       string          `json:"closed_via"`
+	CreatedAt       *time.Time      `json:"created_at"`
+	UpdatedAt       *time.Time      `json:"updated_at"`
+	ClosedAt        *time.Time      `json:"closed_at"`
+	Task            reviewJSONTask  `json:"task"`
+	DiffNote        string          `json:"diff_note"`
+	OpenAssumptions []string        `json:"open_assumptions"`
+	OpenBlocking    []string        `json:"open_blocking"`
+	Decided         []string        `json:"decided"`
+	Sessions        int             `json:"sessions"`
+	Teammates       int             `json:"teammates"`
+	DurationSeconds int64           `json:"duration_seconds"`
+	CostUSD         *float64        `json:"cost_usd"`
+	BranchCostUSD   *float64        `json:"branch_cost_usd"`
+	CI              review.CIResult `json:"ci"`
 }
 
 // reviewIDs is the ids of ds, never nil, cleaned.
@@ -781,6 +787,7 @@ func reviewPrintJSON(ctx context.Context, w io.Writer, st *store.Store, cfg conf
 	if d.CostKnown {
 		j.CostUSD = &d.CostUSD
 	}
+	j.CI = review.FetchCI(ctx, t, clock())
 	if usd, ok := costlensTaskCostWait(ctx, cfg, t); ok {
 		j.BranchCostUSD = &usd
 	}

@@ -590,3 +590,17 @@ func TestBadgeWithForecast(t *testing.T) {
 		}
 	}
 }
+
+// The dashboard lists the sessions that need you first, in Rank's order, then
+// the rest newest activity first, whatever their state.
+func TestRecentFirstPinsNeedsYouThenNewestFirst(t *testing.T) {
+	working := sess("working-middle", model.StateWorking, "%1", t0.Add(-time.Hour))
+	idle := sess("idle-newest", model.StateIdle, "%2", t0)
+	idle.SeenAt = t0
+	stale := sess("stale-oldest", model.StateStale, "%3", t0.Add(-3*time.Hour))
+	waiting := sess("waiting-needs-you", model.StateWaiting, "%4", t0.Add(-2*time.Hour))
+	want := []string{"waiting-needs-you", "idle-newest", "working-middle", "stale-oldest"}
+	if got := ids(fleet.RecentFirst([]model.Session{working, idle, stale, waiting})); !reflect.DeepEqual(got, want) {
+		t.Errorf("RecentFirst = %v, want %v", got, want)
+	}
+}

@@ -118,4 +118,17 @@ type Event struct {
 	EndReason string
 	// Agent is the agent that sent the event; empty means Claude Code.
 	Agent string
+	// Sub-agent identity (S3), all untrusted. ToolUseID, SubagentType and
+	// SubagentDesc are a PreToolUse's tool_use_id and its tool_input's
+	// subagent_type and description; AgentID and SubagentType are a
+	// SubagentStop's agent_id and agent_type.
+	ToolUseID, AgentID, SubagentType, SubagentDesc string
+}
+
+// Subagent is one row of a session's sub-agents (S3): an Agent or Task call
+// the hook saw start, shown under the session while it is expanded.
+type Subagent struct {
+	Key, AgentType, Description string
+	Running                     bool
+	StartedAt, EndedAt          time.Time
 }

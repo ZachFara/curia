@@ -162,7 +162,7 @@ func autoRows(ctx context.Context, st *store.Store, cfg config.Config, now time.
 	rows := make([]autoRow, 0, len(cards))
 	for _, c := range cards {
 		rc := autoRepoCfg(c.Task.Repo)
-		cand := task.AutoCand{Task: c.Task, Status: c.Status, OpenBlocking: blocking[c.Task.ID]}
+		cand := task.AutoCand{Task: c.Task, Status: c.Status, OpenBlocking: blocking[c.Task.ID], WaitingOn: c.WaitingOn}
 		if c.Task.ReadyHash != "" {
 			if cand.BudgetOver, cand.SetupUnapproved, err = autoTaskSkips(ctx, st, cfg, c.Task); err != nil {
 				return nil, sh, err

@@ -31,8 +31,8 @@ var taskImportBacklogMD bool
 
 func init() {
 	c := &cobra.Command{
-		Use:         "import (--backlog-md [<dir>] | --linear [--repo <dir>] [--team <KEY>])",
-		Short:       "Import tasks from Backlog.md or Linear",
+		Use:         "import (--backlog-md [<dir>] | --linear [--repo <dir>] [--team <KEY>] | --cairn [--repo <dir>] [--project <slug>])",
+		Short:       "Import tasks from Backlog.md, Linear or Cairn",
 		Annotations: userOnlyMark(),
 		Long: "--backlog-md reads the task files in backlog/tasks/ of the repository holding\n" +
 			"<dir> (default: the current directory): at most 500 regular .md files, by name.\n" +
@@ -44,6 +44,10 @@ func init() {
 			"when given); if any page fails, nothing is imported. The issues become tasks of\n" +
 			"the repository holding --repo, starting from its checked-out branch. An issue no\n" +
 			"longer listed (closed, reassigned or deleted in Linear) leaves its task as it is.\n\n" +
+			"--cairn runs the Cairn CLI (cairn.cli of the config file, read-only commands) and reads the\n" +
+			"issues labeled For AI of --project (default curia) that are in Backlog or Todo: title, brief,\n" +
+			"priority and labels become the task, and a \"blocks\" relation between two of them becomes --needs.\n" +
+			"The Cairn key is the task's source ref. A re-import updates title, body, tags and needs, never status.\n\n" +
 			"A task imported before is updated (title, body and tags); its status and\n" +
 			"priority stay as you set them.",
 		Args: cobra.MaximumNArgs(1),
@@ -52,6 +56,8 @@ func init() {
 	c.Flags().BoolVar(&taskImportBacklogMD, "backlog-md", false, "import Backlog.md task files")
 	c.Flags().BoolVar(&linearFlag, "linear", false, "import the Linear issues assigned to you")
 	c.Flags().StringVar(&linearRepoFlag, "repo", ".", "with --linear: a directory inside the tasks' repository")
+	c.Flags().BoolVar(&cairnFlag, "cairn", false, "import the For AI issues of a Cairn project")
+	c.Flags().StringVar(&cairnProjectFlag, "project", "curia", "with --cairn: the Cairn project (slug or name)")
 	c.Flags().StringVar(&linearTeamFlag, "team", "", "with --linear: only this team's issues (a key such as ENG)")
 	taskCmd.AddCommand(c)
 }
@@ -269,16 +275,26 @@ func (r *linearResult) add(row linearRow) {
 
 // linearRunImport is `curia task import`: exactly one source, then its import.
 func linearRunImport(cmd *cobra.Command, args []string) error {
-	withLinear := cmd.Flags().Changed("repo") || cmd.Flags().Changed("team")
+	withLinear := cmd.Flags().Changed("repo") || cmd.Flags().Changed("team") || cmd.Flags().Changed("project")
+	sources := 0
+	for _, on := range []bool{taskImportBacklogMD, linearFlag, cairnFlag} {
+		if on {
+			sources++
+		}
+	}
 	switch {
-	case taskImportBacklogMD == linearFlag:
-		return errors.New("give exactly one of --backlog-md and --linear")
+	case sources != 1:
+		return errors.New("give exactly one of --backlog-md, --linear and --cairn")
 	case taskImportBacklogMD && withLinear:
-		return errors.New("--repo and --team go with --linear; --backlog-md takes the directory as <dir>")
+		return errors.New("--repo, --team and --project go with --linear or --cairn; --backlog-md takes the directory as <dir>")
 	case taskImportBacklogMD:
 		return runTaskImport(cmd, args)
 	case len(args) > 0:
-		return errors.New("--linear takes no <dir>: give --repo <dir>")
+		return errors.New("--linear and --cairn take no <dir>: give --repo <dir>")
+	case cairnFlag && cmd.Flags().Changed("team"), linearFlag && cmd.Flags().Changed("project"):
+		return errors.New("--team goes with --linear and --project with --cairn")
+	case cairnFlag:
+		return cairnImportCmd(cmd)
 	}
 	return linearImportCmd(cmd)
 }
@@ -333,7 +349,7 @@ func linearImport(ctx context.Context, st *store.Store, c linear.Client, team, r
 	if err != nil {
 		return linearResult{}, linearFetchError(err, c.Key, team)
 	}
-	prior, err := linearPrior(ctx, st, repo)
+	prior, err := linearPrior(ctx, st, repo, model.SourceLinear)
 	if err != nil {
 		return linearResult{}, err
 	}
@@ -381,16 +397,16 @@ func linearFetchError(err error, key, team string) error {
 	}
 }
 
-// linearPrior is the Linear tasks of repo by source ref, to tell an update
+// linearPrior is the tasks of repo from source, by source ref, to tell an update
 // from an import that changed nothing.
-func linearPrior(ctx context.Context, st *store.Store, repo string) (map[string]model.Task, error) {
+func linearPrior(ctx context.Context, st *store.Store, repo string, source model.TaskSource) (map[string]model.Task, error) {
 	ts, err := st.ListTasks(ctx, store.TaskFilter{Repo: repo})
 	if err != nil {
 		return nil, err
 	}
 	prior := map[string]model.Task{}
 	for _, t := range ts {
-		if t.Source == model.SourceLinear {
+		if t.Source == source {
 			prior[t.SourceRef] = t
 		}
 	}

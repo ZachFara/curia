@@ -132,7 +132,7 @@ func TestActivityRepoRulesOverrideOnlyThatRepo(t *testing.T) {
 		}
 		return def
 	}
-	rep, err := activityBuild(context.Background(), st, fleetNow, rulesFor, 30*time.Minute, []string{"feat"})
+	rep, err := activityBuild(context.Background(), st, fleetNow, rulesFor, 30*time.Minute, []string{"feat"}, activityOpts{Since: 24 * time.Hour, By: "class"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,5 +279,34 @@ func TestActivityCommandShowsUnfinishedBackground(t *testing.T) {
 	}
 	if err = json.Unmarshal([]byte(out), &rep); err != nil || rep.Unfinished != 1 || rep.Background["testing"] != 610 {
 		t.Errorf("json %v, %+v:\n%s", err, rep, out)
+	}
+}
+
+func TestActivityCommandHistogram(t *testing.T) {
+	activityHome(t)
+	t.Cleanup(func() { activityHist, activityOver, activitySess = false, "", "" })
+	t.Setenv("COLUMNS", "40")
+	out, err := runRoot(t, "time", "--histogram", "--by", "task", "--over", "hour")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// T-1 has 120s, T-2 40s; the series covers the last 24h in hour bars.
+	for _, want := range []string{"T-1 ", "2m", "T-2 ", "per hour"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	for _, l := range strings.Split(out, "\n") {
+		if n := len([]rune(l)); n > 40 {
+			t.Errorf("line of %d columns: %q", n, l)
+		}
+	}
+	js, err := runRoot(t, "time", "--json", "--session", "sb", "--over", "day", "--histogram")
+	var got activityReport
+	if err != nil || json.Unmarshal([]byte(js), &got) != nil || got.AgentSecs != 40 || got.Over != "day" || len(got.Buckets) == 0 {
+		t.Errorf("json = %q, %v", js, err)
+	}
+	if _, err = runRoot(t, "time", "--histogram=false", "--over", "hour"); err == nil {
+		t.Error("--over without --histogram is accepted")
 	}
 }

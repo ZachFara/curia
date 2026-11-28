@@ -35,3 +35,12 @@ func TestResourcesCellIsCleaned(t *testing.T) {
 		t.Errorf("a control or bidi rune of the CPU/RAM cell reached the view:\n%q", v)
 	}
 }
+
+// The monitor being stopped reads "monitor off", not the "?" of a monitor
+// that has not sampled a session yet.
+func TestResourcesColumnMonitorOff(t *testing.T) {
+	m, _ := newCostTest(t, ModePopup, 200, Budget{Res: map[string]string{}, MonitorOff: true}, costSessions()...)
+	if got := costCell(t, m, "work:@2", "CPU/RAM"); got != "monitor off" {
+		t.Errorf("CPU/RAM = %q, want monitor off", got)
+	}
+}

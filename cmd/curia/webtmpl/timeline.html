@@ -1,0 +1,15 @@
+{{define "body"}}<p class="legend">{{range .Data.Links}}{{if .Current}}<strong>{{.Label}}</strong>{{else}}<a href="{{.Href}}">{{.Label}}</a>{{end}}{{end}}<span>Lanes of work: green is working, amber is waiting on you, grey is idle. Markers: ticket raised, answered, review opened. The line at the right is now.</span></p>
+<div data-panel="timeline/main{{.Data.Query}}">{{template "panel-main" .}}</div>{{end}}
+{{define "panel-main"}}{{with .Data}}{{if .Groups}}<section class="panel"><header><h2>Lanes</h2><span class="count">{{len .Lanes}}</span></header><div class="lanewrap"><svg class="lanes" viewBox="0 0 {{.Width}} {{.Height}}" role="img" aria-label="Timeline lanes, one per task">
+{{range .Groups}}<text class="group" x="2" y="{{.Y}}">{{.Name}}</text>
+{{range .Rows}}<text class="lane" x="2" y="{{.Y}}" dy="15">{{.Label}}</text>
+{{range .Bars}}<rect class="bar {{.Class}}" x="{{.X}}" y="{{.Y}}" width="{{.W}}" height="14"/>
+{{end}}{{range .Marks}}<rect class="mark {{.Class}}" x="{{.X}}" y="{{.Y}}" width="3" height="22"/>
+{{end}}{{end}}{{end}}<rect class="now" x="{{.NowX}}" y="0" width="2" height="{{.Height}}"/>
+</svg></div></section>
+<section class="panel"><header><h2>Time per lane</h2></header><div class="scroll"><table><thead><tr><th>Group</th><th>Lane</th><th class="n">Working</th><th class="n">Waiting on you</th><th class="n">Idle</th><th class="n">Tickets</th><th class="n">Answers</th><th class="n">Reviews</th></tr></thead>
+{{range .Lanes}}<tr><td>{{.Group}}</td><td>{{.Label}}</td><td class="n">{{.WorkingT}}</td><td class="n">{{.WaitingT}}</td><td class="n">{{.IdleT}}</td><td class="n">{{.Tickets}}</td><td class="n">{{.Answers}}</td><td class="n">{{.Reviews}}</td></tr>
+{{end}}</table></div></section>{{else}}<p class="dim">No work in this window.</p>{{end}}
+<section class="panel"><header><h2>Events, last 24 hours</h2></header><div class="scroll"><table><thead><tr><th>Time (UTC)</th><th>Who</th><th>Kind</th><th>Line</th></tr></thead>
+{{range .Events}}<tr><td>{{.At}}</td><td>{{.Who}}</td><td>{{.Kind}}</td><td>{{.Line}}</td></tr>
+{{end}}</table></div></section>{{end}}{{end}}

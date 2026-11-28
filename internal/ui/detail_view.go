@@ -61,6 +61,9 @@ func (m DetailModel) head() string {
 	if s.RC == "on" {
 		parts = append(parts, "RC on")
 	}
+	if len(m.data.WaitingOn) > 0 {
+		parts = append(parts, "blocked by "+sanitize.Line(strings.Join(m.data.WaitingOn, " "), 80))
+	}
 	return truncate(strings.Join(nonEmpty(parts), " · "), m.textWidth())
 }
 

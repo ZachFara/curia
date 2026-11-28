@@ -140,7 +140,7 @@ func serveRunServer(cmd *cobra.Command, ln net.Listener, st *store.Store, cfg co
 		if pub == "" {
 			pub = "http://" + where
 		}
-		deps.Web = servewebNew(servewebOpts{Store: st, Log: logger, Now: clock, TTL: cfg.Serve.WebSession, PublicURL: pub, Tmux: deps.Tmux, Write: cfg.Serve.WebWrite})
+		deps.Web = servewebNew(servewebOpts{Store: st, Log: logger, Now: clock, TTL: cfg.Serve.WebSession, PublicURL: pub, Tmux: deps.Tmux, Write: cfg.Serve.WebWrite, Activity: cfg.Activity})
 	}
 	h := serveHandler(deps)
 	srv := serveNewServer(h, logger)
@@ -281,6 +281,10 @@ func serveHandler(d serveDeps) http.Handler {
 
 // ServeHTTP routes by the exact escaped path, never redirecting.
 func (e *serveEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if e.d.Web != nil && r.URL.EscapedPath() == "/events" { // a stream lives long: it must not hold one of the few in-flight slots
+		e.d.Web.ServeHTTP(w, r)
+		return
+	}
 	select {
 	case e.slots <- struct{}{}:
 		defer func() { <-e.slots }()

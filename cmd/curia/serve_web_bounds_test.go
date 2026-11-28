@@ -104,7 +104,7 @@ func TestServewebColumnCapAndTextLimit(t *testing.T) {
 	if _, err := f.st.CreateTask(ctx, model.Task{Title: strings.Repeat("a", 150) + "TAILMARK", Repo: "/r/api", Status: model.TaskBacklog, CreatedAt: serveT0.Add(-time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
-	board := servewebGet(t, f, f.login(f.device("phone")), "/")
+	board := servewebGet(t, f, f.login(f.device("phone")), "/board")
 	if n := strings.Count(board, "cardmark-"); n != 100 || !strings.Contains(board, "and 3 more") {
 		t.Errorf("board shows %d cards of a 103-card column (want 100, and \"and 3 more\")", n)
 	}

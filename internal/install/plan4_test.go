@@ -23,6 +23,7 @@ func TestAllowToolsAddsSixthToAPlan3Install(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := append(append([]string{"Bash(ls:*)"}, wantToolRules[:5]...), "mcp__curia__complete_task", "mcp__curia__file_task")
+	want = append(want, wantToolRules[7:]...)
 	if got := readAllow(t, path); !slices.Equal(got, want) {
 		t.Errorf("allow = %q, want %q", got, want)
 	}
@@ -42,8 +43,8 @@ func TestAllowToolsAddsSixthToAPlan3Install(t *testing.T) {
 }
 
 func TestUnhooksRemovesTheSixToolRules(t *testing.T) {
-	if len(wantToolRules) != 7 || !slices.Equal(toolRules, wantToolRules) {
-		t.Fatalf("toolRules = %q, want the seven %q", toolRules, wantToolRules)
+	if len(wantToolRules) != 15 || !slices.Equal(toolRules, wantToolRules) {
+		t.Fatalf("toolRules = %q, want the 15 %q", toolRules, wantToolRules)
 	}
 	path := settingsIn(t)
 	allow, _ := json.Marshal(append([]string{"Bash(ls:*)", "mcp__curia"}, wantToolRules...))

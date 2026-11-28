@@ -203,8 +203,8 @@ func TestServewebMovesAreExactlyTheTransition(t *testing.T) {
 		}
 		f.now.Add(int64(time.Second))
 		r := f.post("/task/move", cookie, tok, url.Values{"id": {tk.ID}, "to": {string(step.to)}})
-		if r.StatusCode != http.StatusSeeOther || r.Header.Get("Location") != "/" {
-			t.Fatalf("move to %s = %d to %q, want 303 to /", step.to, r.StatusCode, r.Header.Get("Location"))
+		if r.StatusCode != http.StatusSeeOther || r.Header.Get("Location") != "/board" {
+			t.Fatalf("move to %s = %d to %q, want 303 to /board", step.to, r.StatusCode, r.Header.Get("Location"))
 		}
 		after := f.task(tk.ID)
 		if after.Status != step.to || !after.UpdatedAt.After(before.UpdatedAt) || after.Title != before.Title || after.Body != before.Body || after.Repo != before.Repo || after.Priority != before.Priority || after.Branch != "" || !after.LaunchedAt.IsZero() {
@@ -238,7 +238,7 @@ func TestServewebIllegalMovesAreRefusedWithTheirReason(t *testing.T) {
 		if r.StatusCode != http.StatusSeeOther {
 			t.Errorf("illegal move %s to %s = %d, want 303 with the reason on the page", c.id, c.to, r.StatusCode)
 		}
-		page := f.do(http.MethodGet, "/", cookie, nil).body
+		page := f.do(http.MethodGet, "/board", cookie, nil).body
 		if !strings.Contains(page, c.id+" is ") || strings.Contains(page, "\x1b") {
 			t.Errorf("after %s to %s the page lacks a cleaned reason: %q", c.id, c.to, page)
 		}
@@ -278,8 +278,9 @@ func TestServewebForgedFieldsDoNothingElse(t *testing.T) {
 		t.Errorf("the move did more than set the status: %+v", g)
 	}
 	for _, p := range []string{"/decide", "/review/approve", "/v1/answer/web", "/spawn", "/config", "/schedule", "/mode", "/say/broadcast"} {
-		if r := f.post(p, cookie, tok, url.Values{"id": {d.ID}}); r.StatusCode != http.StatusNotFound {
-			t.Errorf("POST %s = %d, want 404", p, r.StatusCode)
+		// /review/{id} is a read-only page since W4, so a POST there is 405: still not a write
+		if r := f.post(p, cookie, tok, url.Values{"id": {d.ID}}); r.StatusCode != http.StatusNotFound && r.StatusCode != http.StatusMethodNotAllowed {
+			t.Errorf("POST %s = %d, want 404 or 405", p, r.StatusCode)
 		}
 	}
 }
@@ -476,6 +477,25 @@ func TestServewebTimelineRecordsTheDevice(t *testing.T) {
 	for _, want := range []string{"web_action", "my-phone", tk.ID + " ready", "message " + f.messages()[0].ID} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the timeline lacks %q: %q", want, page)
+		}
+	}
+}
+
+func TestServewebMoveNoticeShowsOnce(t *testing.T) {
+	f := servewebWFix(t)
+	tk := f.addTask(model.TaskBacklog, "a task")
+	f.session("")
+	cookie := f.login(f.device("phone"))
+	tok := f.csrf(cookie)
+	f.now.Add(int64(time.Second))
+	f.post("/task/move", cookie, tok, url.Values{"id": {tk.ID}, "to": {"ready"}})
+	want := tk.ID + " is now ready"
+	if b := f.do(http.MethodGet, "/board", cookie, nil).body; !strings.Contains(b, want) {
+		t.Fatalf("the board after the move lacks the notice %q", want)
+	}
+	for _, p := range []string{"/timeline", "/decisions", "/board"} {
+		if b := f.do(http.MethodGet, p, cookie, nil).body; strings.Contains(b, want) {
+			t.Errorf("GET %s shows the notice %q again, want it shown once", p, want)
 		}
 	}
 }

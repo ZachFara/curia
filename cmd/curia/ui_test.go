@@ -97,7 +97,7 @@ func TestUICommandShowsReconciledRankedSessions(t *testing.T) {
 	if !strings.Contains(lines[0], "SESSION:WINDOW") {
 		t.Errorf("header %q is not the popup's", lines[0])
 	}
-	for i, want := range []string{"model-waiting", "model-working", "model-gone"} {
+	for i, want := range []string{"model-waiting", "model-gone", "model-working"} { // needs you first, then newest activity
 		if !strings.Contains(lines[i+1], want) {
 			t.Errorf("row %d = %q, want %s:\n%s", i+1, lines[i+1], want, run.view)
 		}
@@ -814,7 +814,7 @@ func uiBudgetSource(t *testing.T, readings ...uiCost) storeSource {
 
 func TestStoreSourceBudget(t *testing.T) {
 	got, err := uiBudgetSource(t).Budget(context.Background())
-	if err != nil || !reflect.DeepEqual(got, ui.Budget{Res: map[string]string{}}) {
+	if err != nil || !reflect.DeepEqual(got, ui.Budget{Res: map[string]string{}, MonitorOff: true}) {
 		t.Errorf("Budget with no samples = %+v, %v, want the zero Budget", got, err)
 	}
 	// The five-hour window goes from 50% to 62% in 16 minutes (45%/h): the
@@ -831,9 +831,10 @@ func TestStoreSourceBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := ui.Budget{
-		Status: "5h 62% → limit ~50m (resets 1h50m)",
-		Burn:   map[string]float64{"working": 3, "waiting": 1.5},
-		Res:    map[string]string{},
+		Status:     "5h 62% → limit ~50m (resets 1h50m)",
+		Burn:       map[string]float64{"working": 3, "waiting": 1.5},
+		Res:        map[string]string{},
+		MonitorOff: true,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Budget = %+v, want %+v", got, want)

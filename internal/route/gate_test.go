@@ -58,6 +58,7 @@ func TestAutoTable(t *testing.T) {
 			i.Suggestion.RunnerUpConfidence = 0.9
 		}, "close call", false},
 		{"rule", func(i *AutoInput) { i.Suggestion.Kind = model.KindRule }, "rule", false},
+		{"session", func(i *AutoInput) { i.Suggestion.Kind = model.KindSession }, "new session is always confirmed", false},
 		{"dead", func(i *AutoInput) { i.TargetAlive = false }, "not alive", false},
 	}
 	for _, tc := range cases {

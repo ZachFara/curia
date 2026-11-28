@@ -57,17 +57,21 @@ type Config struct {
 	Obsidian Obsidian `toml:"obsidian"`
 	Linear   Linear   `toml:"linear"`
 	CostLens CostLens `toml:"costlens"`
+	Cairn    Cairn    `toml:"cairn"`
 
 	// Plan 6 additions.
-	Activity  Activity  `toml:"activity"`
-	Tasks     Tasks     `toml:"tasks"`
-	Resources Resources `toml:"resources"`
-	Monitor   Monitor   `toml:"monitor"`
-	Schedule  Schedule  `toml:"schedule"`
-	Cost      Cost      `toml:"cost"`
-	Mode      Mode      `toml:"mode"`
-	Away      Away      `toml:"away"`
-	RC        RC        `toml:"rc"`
+	Activity   Activity   `toml:"activity"`
+	Tasks      Tasks      `toml:"tasks"`
+	Resources  Resources  `toml:"resources"`
+	Monitor    Monitor    `toml:"monitor"`
+	Schedule   Schedule   `toml:"schedule"`
+	Cost       Cost       `toml:"cost"`
+	Mode       Mode       `toml:"mode"`
+	Away       Away       `toml:"away"`
+	Agent      Agent      `toml:"agent"`
+	RC         RC         `toml:"rc"`
+	AgentRetry AgentRetry `toml:"agent_retry"`
+	PRWatch    PRWatch    `toml:"pr_watch"`
 }
 
 // maxEditor bounds the editor option, in bytes.
@@ -149,13 +153,16 @@ func Default() Config {
 		Linear: Linear{URL: DefaultLinearURL},
 
 		// Plan 6 additions.
-		Activity:  defaultActivity(),
-		Resources: defaultResources(),
-		Monitor:   Monitor{Autostart: true},
-		Schedule:  defaultSchedule(),
-		Tasks:     defaultTasks(),
-		Mode:      defaultMode(),
-		Away:      defaultAway(),
+		Activity:   defaultActivity(),
+		Resources:  defaultResources(),
+		Monitor:    Monitor{Autostart: true},
+		Schedule:   defaultSchedule(),
+		Tasks:      defaultTasks(),
+		Mode:       defaultMode(),
+		Away:       defaultAway(),
+		Agent:      defaultAgent(),
+		AgentRetry: defaultAgentRetry(),
+		PRWatch:    defaultPRWatch(),
 	}
 }
 
@@ -190,10 +197,19 @@ func (c *Config) validate() error {
 	if err := c.Resources.validate(); err != nil {
 		return err
 	}
+	if err := c.PRWatch.validate(); err != nil {
+		return err
+	}
 	if err := c.Mode.validate(); err != nil {
 		return err
 	}
 	if err := c.Away.validate(); err != nil {
+		return err
+	}
+	if err := c.Agent.validate(); err != nil {
+		return err
+	}
+	if err := c.AgentRetry.validate(); err != nil {
 		return err
 	}
 	if err := c.Schedule.validate(); err != nil {
@@ -472,6 +488,12 @@ type CostLens struct {
 	Analyzer string `toml:"analyzer"` // "~" expanded
 }
 
+// Cairn configures `curia task import --cairn` and the status write-back.
+type Cairn struct {
+	CLI         string `toml:"cli"`          // "~" expanded; the absolute path of the taskapp binary, "" means not set
+	WriteStatus bool   `toml:"write_status"` // the monitor writes a task's status back to Cairn
+}
+
 // maxPath bounds the Plan 5 path options, in bytes.
 const maxPath = 1024
 
@@ -502,7 +524,9 @@ func (c *Config) validatePlan5() error {
 		return fmt.Errorf("costlens.analyzer must end in .js or .ts, got %q", c.CostLens.Analyzer)
 	}
 	c.CostLens.Analyzer = an
-	return nil
+	cli, err := absPathOption("cairn.cli", c.Cairn.CLI)
+	c.Cairn.CLI = cli
+	return err
 }
 
 // absPathOption expands "~" in v and requires an absolute path of at most

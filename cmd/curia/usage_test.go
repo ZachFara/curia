@@ -12,6 +12,7 @@ import (
 	"github.com/ZachFara/curia/internal/model"
 	"github.com/ZachFara/curia/internal/store"
 	"github.com/ZachFara/curia/internal/tmux"
+	"github.com/ZachFara/curia/internal/usage"
 )
 
 // usageSeries stores five_hour samples (the spec example when pcts is
@@ -343,7 +344,7 @@ func usageCheckWindow(t *testing.T, windows []map[string]any) {
 func TestUsageJSONEscapesUnprintable(t *testing.T) {
 	var buf bytes.Buffer
 	rep := usageReport{Burn: []usageBurnRow{{SessionID: "s\x1b[31m\u202e\u009b", TaskID: "T-1"}}}
-	if err := usagePrintJSON(&buf, rep); err != nil {
+	if err := usagePrintJSON(&buf, rep, nil); err != nil {
 		t.Fatal(err)
 	}
 	if out := buf.String(); strings.ContainsAny(out, "\x1b\u202e\u009b") || !strings.Contains(out, `"burn":[{`) {
@@ -396,5 +397,29 @@ func TestUsagePauseSuggestionNeedsIdleAgent(t *testing.T) {
 	b, err := storeSource{st: st2, tm: &tmux.Fake{}, cfg: config.Default()}.Budget(ctx)
 	if err != nil || b.PauseTask != "T-2" || !b.PauseBusy {
 		t.Errorf("Budget = %+v, %v; want T-2 marked busy", b, err)
+	}
+}
+
+func TestUsageHistogram(t *testing.T) {
+	db := usageWarningHome(t)
+	usageTask(t, db, "/src/api", 3, "sb", "w2")
+	usageCost(t, db, "sb", 12)
+	t.Cleanup(func() { usageHist, usageBy, usageOver, usageOnlySession = false, "task", "", "" })
+	t.Setenv("COLUMNS", "40")
+	out, err := runRoot(t, "usage", "--histogram")
+	if err != nil || !strings.Contains(out, "T-1 ") || !strings.Contains(out, "█") || !strings.Contains(out, "12") {
+		t.Errorf("histogram = %q, %v", out, err)
+	}
+	js, err := runRoot(t, "usage", "--histogram", "--json", "--by", "session", "--over", "hour")
+	t.Cleanup(func() { usageJSON = false })
+	var got struct {
+		Histogram *usage.Hist `json:"histogram"`
+	}
+	if err != nil || json.Unmarshal([]byte(js), &got) != nil || got.Histogram == nil ||
+		len(got.Histogram.Rows) != 1 || got.Histogram.Rows[0].Key != "sb" || len(got.Histogram.Buckets) < 24 {
+		t.Errorf("json = %q, %v", js, err)
+	}
+	if _, err = runRoot(t, "usage", "--histogram", "--by", "repo"); err == nil {
+		t.Error("--by repo accepted")
 	}
 }

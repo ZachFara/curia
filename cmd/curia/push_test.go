@@ -1114,8 +1114,8 @@ func TestMCPHelpNamesEveryRegisteredTool(t *testing.T) {
 		t.Fatal(err)
 	}
 	tools := mcp.Tools(mcp.Deps{})
-	if len(tools) != 7 || !strings.Contains(cmd.Long, "seven tools") {
-		t.Errorf("%d tools registered; mcp help = %q, want seven tools", len(tools), cmd.Long)
+	if len(tools) != 15 || !strings.Contains(cmd.Long, "15 tools") {
+		t.Errorf("%d tools registered; mcp help = %q, want 15 tools", len(tools), cmd.Long)
 	}
 	for _, tl := range tools {
 		if !strings.Contains(cmd.Long, tl.Name) {

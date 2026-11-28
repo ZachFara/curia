@@ -1,0 +1,217 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/ZachFara/curia/internal/gitops"
+	"github.com/ZachFara/curia/internal/model"
+	"github.com/ZachFara/curia/internal/review"
+	"github.com/ZachFara/curia/internal/store"
+	"github.com/ZachFara/curia/internal/task"
+	"github.com/ZachFara/curia/internal/ui"
+)
+
+// The review screens (roadmap W4, decision 0045): /review lists the pending
+// reviews, /review/{id} shows one. The writes call the same review package
+// functions as `curia review`. Merge is not offered: 0045 keeps it at a
+// terminal, so approve always opens a pull request, whatever review.approve
+// says. Only the diff stat is shown, not the diff body.
+
+const (
+	webReviewSummaryLimit = 2000
+	webReviewCIWait       = 4 * time.Second // the page never waits longer for gh
+)
+
+// webReviewCITimeout is a variable so that a test can make gh time out.
+var webReviewCITimeout = webReviewCIWait
+
+func init() {
+	registerWebScreen(webScreen{
+		Name: "review", Path: "/review", Title: "Review", Order: 40, Tmpl: webTmpl("review"),
+		Page: webReviewList, Panels: map[string]webData{"main": webReviewList},
+		Writes: map[string]webWrite{
+			"approve": {Prepare: webReviewPrepareApprove, Run: webReviewRunApprove},
+			"changes": {Prepare: webReviewPrepareChanges, Run: webReviewRunChanges},
+			"drop":    {Prepare: webReviewPrepareDrop, Run: webReviewRunDrop},
+		},
+	})
+	// No panels: the page runs git and gh, so it is not refetched every beat.
+	registerWebScreen(webScreen{Name: "review-one", Path: "/review/{id}", Title: "Review", Tmpl: webTmpl("review_one"), Page: webReviewOne})
+}
+
+type webReviewRow struct{ ID, Task, Title, Age, Tests, Summary string }
+
+func webReviewList(w *serveWeb, c *webCtx) (any, error) {
+	rs, err := w.Store.ListReviews(c.Ctx, store.ReviewFilter{Statuses: []model.ReviewStatus{model.ReviewPending}})
+	var rows []webReviewRow
+	for _, r := range rs[:min(len(rs), servewebRowCap)] {
+		t, found, terr := w.Store.GetTask(c.Ctx, r.TaskID)
+		if terr != nil {
+			return nil, terr
+		}
+		if !found || t.Status == model.TaskDropped {
+			continue
+		}
+		rows = append(rows, webReviewRow{
+			servewebText(r.ID, 20), servewebText(r.TaskID, 20), servewebText(t.Title, servewebTextLimit), ui.Age(r.CreatedAt, c.Now),
+			servewebText(reviewsTestsText(r), 30), servewebText(reviewsFirstLine(r.Summary), servewebTextLimit),
+		})
+	}
+	return rows, err
+}
+
+type webReviewDecision struct{ ID, Question, Assumption string }
+
+type webReviewCI struct {
+	Line, Note string
+	Checks     []struct{ Name, Result string }
+}
+
+type webReviewPage struct {
+	Missing                            string // why there is nothing to show
+	ID, Task, Title, Status, Tests, PR string
+	Summary, TestsDetail               string
+	DiffStat, DiffNote, Head, Branch   string
+	CI                                 webReviewCI
+	Assumptions, Blocking, Decided     []webReviewDecision
+	Pending                            bool
+}
+
+func webReviewDecisions(ds []model.Decision) []webReviewDecision {
+	var out []webReviewDecision
+	for _, d := range ds {
+		out = append(out, webReviewDecision{servewebText(d.ID, 20), servewebText(d.Question, servewebTextLimit), servewebText(d.Assumption, servewebTextLimit)})
+	}
+	return out
+}
+
+func webReviewOne(w *serveWeb, c *webCtx) (any, error) {
+	if !task.ValidReviewID(c.Param) {
+		return webReviewPage{Missing: "not a review id"}, nil
+	}
+	r, found, err := w.Store.GetReview(c.Ctx, c.Param)
+	if err != nil {
+		return nil, err
+	}
+	t, tfound, err := w.Store.GetTask(c.Ctx, r.TaskID)
+	if err != nil {
+		return nil, err
+	}
+	if !found || !tfound {
+		return webReviewPage{Missing: "no such review"}, nil
+	}
+	ds, err := w.Store.TaskDecisions(c.Ctx, t.ID)
+	if err != nil {
+		return nil, err
+	}
+	p := webReviewPage{
+		ID: r.ID, Task: servewebText(t.ID, 20), Title: servewebText(t.Title, servewebTextLimit), Status: reviewsStatusText(r),
+		Tests: servewebText(reviewsTestsText(r), 30), TestsDetail: servewebText(r.TestsDetail, servewebTextLimit),
+		Summary: servewebText(r.Summary, webReviewSummaryLimit), PR: servewebText(r.PRURL, 200), Branch: servewebText(t.Branch, 100),
+		Pending: r.Status == model.ReviewPending,
+	}
+	a, b, d := review.Split(ds, c.Now)
+	p.Assumptions, p.Blocking, p.Decided = webReviewDecisions(a), webReviewDecisions(b), webReviewDecisions(d)
+	stat, note, head := review.DiffStat(c.Ctx, t, gitops.StatWidth)
+	p.DiffStat, p.DiffNote, p.Head = stat, servewebText(note, 300), head
+	p.CI = webReviewFetchCI(c.Ctx, t, c.Now)
+	return p, nil
+}
+
+// webReviewFetchCI reads the pull request and its checks, for at most
+// webReviewCITimeout.
+func webReviewFetchCI(ctx context.Context, t model.Task, now time.Time) webReviewCI {
+	cctx, cancel := context.WithTimeout(ctx, webReviewCITimeout)
+	defer cancel()
+	res := review.FetchCI(cctx, t, now)
+	if cctx.Err() != nil {
+		return webReviewCI{Note: "checking…"}
+	}
+	out := webReviewCI{Note: servewebText(res.Note, 300)}
+	if res.PR != nil {
+		out.Line = servewebText(res.PR.Line(), 200)
+		for _, k := range res.PR.Checks[:min(len(res.PR.Checks), servewebRowCap)] {
+			out.Checks = append(out.Checks, struct{ Name, Result string }{servewebText(k.Name, 80), servewebText(k.Result, 20)})
+		}
+	}
+	return out
+}
+
+// webReviewPending is the pending review and task the form names.
+func webReviewPending(w *serveWeb, c *webCtx, f url.Values) (model.Review, model.Task, error) {
+	return review.Pending(c.Ctx, w.Store, f.Get("id"))
+}
+
+func webReviewPrepareApprove(w *serveWeb, c *webCtx, f url.Values) (string, error) {
+	r, t, err := webReviewPending(w, c, f)
+	if err != nil {
+		return "", err
+	}
+	if f.Get("head") == "" {
+		return "", errors.New("the review shows no branch head to approve")
+	}
+	return "Approve " + servewebText(r.ID, 20) + ": open a pull request for branch " + servewebText(t.Branch, 100) +
+		" at commit " + servewebText(f.Get("head"), 12) + ". Nothing is merged.", nil
+}
+
+func webReviewPrepareChanges(w *serveWeb, c *webCtx, f url.Values) (string, error) {
+	r, _, err := webReviewPending(w, c, f)
+	if err != nil {
+		return "", err
+	}
+	note, err := task.NormalizeNote(strings.TrimSpace(f.Get("note")))
+	if err != nil {
+		return "", errors.New("the note must be 1 to 600 characters once cleaned")
+	}
+	return "Request changes on " + servewebText(r.ID, 20) + " and send the agent this note: " + servewebText(note, 600), nil
+}
+
+func webReviewPrepareDrop(w *serveWeb, c *webCtx, f url.Values) (string, error) {
+	r, t, err := webReviewPending(w, c, f)
+	if err != nil {
+		return "", err
+	}
+	return "Drop " + servewebText(r.ID, 20) + " and task " + servewebText(t.ID, 20) + ". Its agent is not stopped.", nil
+}
+
+// webReviewAfter logs a review action's outcome and, once it closed the
+// review, re-applies the task's window markers.
+func webReviewAfter(w *serveWeb, c *webCtx, id, line string, err error) (string, error) {
+	reviewLogOutcome(w.Log, id, line, err)
+	if err == nil {
+		if cfg, cerr := loadConfig(); cerr == nil {
+			if r, found, gerr := w.Store.GetReview(c.Ctx, id); gerr == nil && found {
+				reviewMarkers(c.Ctx, w.Store, w.Tmux, cfg.LogPath, r.TaskID)
+			}
+		}
+	}
+	return line, err
+}
+
+func webReviewRunApprove(w *serveWeb, c *webCtx, f url.Values) (string, error) {
+	cfg, err := loadConfig()
+	if err != nil {
+		return "", err
+	}
+	if err = reconcile(c.Ctx, w.Store, w.Tmux, cfg.LogPath, c.Now); err != nil {
+		return "", err
+	}
+	line, err := review.Approve(c.Ctx, review.Approval{
+		Store: w.Store, Config: cfg, ReviewID: f.Get("id"), How: model.ApprovePR, Seen: f.Get("head"), Via: model.AnsweredSSH, Now: c.Now,
+	})
+	return webReviewAfter(w, c, f.Get("id"), line, err)
+}
+
+func webReviewRunChanges(w *serveWeb, c *webCtx, f url.Values) (string, error) {
+	line, err := review.RequestChanges(c.Ctx, w.Store, w.Tmux, w.Log, f.Get("id"), f.Get("note"), model.AnsweredSSH, c.Now)
+	return webReviewAfter(w, c, f.Get("id"), line, err)
+}
+
+func webReviewRunDrop(w *serveWeb, c *webCtx, f url.Values) (string, error) {
+	line, err := review.Drop(c.Ctx, w.Store, f.Get("id"), model.AnsweredSSH, c.Now)
+	return webReviewAfter(w, c, f.Get("id"), line, err)
+}

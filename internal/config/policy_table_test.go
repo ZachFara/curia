@@ -20,15 +20,20 @@ var wantPolicy = map[string]Policy{
 	"ntfy.url": PolicyNone, "ntfy.quiet": PolicyNone, "ntfy.devices": PolicyNone,
 	"serve.listen": PolicyNone, "serve.public_url": PolicyNone, "serve.web": PolicyNone, "serve.web_write": PolicyNone, "serve.web_session": PolicyNone,
 	"restore.max_age": PolicyNone, "usage.cheaper_model": PolicyNone, "obsidian.dir": PolicyNone, "linear.url": PolicyNone, "linear.team": PolicyNone,
-	"costlens.analyzer": PolicyNone, "cost.task_budget_default": PolicyLower, "cost.budget_hard_stop": PolicyTrue,
+	"costlens.analyzer": PolicyNone, "cairn.cli": PolicyNone, "cairn.write_status": PolicyNone, "cost.task_budget_default": PolicyLower, "cost.budget_hard_stop": PolicyTrue,
 	"activity.idle_cap": PolicyNone, "activity.task_types": PolicyNone, "activity.rules": PolicyRepoRules,
 	"resources.enabled": PolicyNone, "resources.interval": PolicyNone, "monitor.autostart": PolicyNone,
 	"resources.max_containers_per_session": PolicyLower, "resources.max_containers_total": PolicyLower, "resources.docker_memory_refuse_pct": PolicyLower,
 	"resources.container_memory_mb": PolicyLower, "resources.container_cpus": PolicyLower,
 	"tasks.agent_filed.level": PolicyLevel, "tasks.agent_filed.max_per_day": PolicyLower,
 	"schedule.late_window": PolicyLower, "schedule.reset_grace": PolicyLower, "schedule.limited_pct": PolicyNone,
+	"agent_retry.enabled": PolicyFalse, "agent_retry.max_per_session": PolicyLower, "agent_retry.backoff": PolicyRaise,
 	"rc.launch": PolicyNone, "mode.default": PolicyNone, "mode.away_allow": PolicyNone, "mode.bypass_for": PolicyNone, "away.prepare_wait": PolicyNone,
 	"tasks.auto_spawn.enabled": PolicyFalse, "tasks.auto_spawn.max_agents": PolicyLower, "tasks.auto_spawn.max_per_day": PolicyLower, "tasks.auto_spawn.interval": PolicyRaise,
+	"pr_watch.enabled": PolicyFalse, "pr_watch.interval": PolicyRaise,
+	"agent.create_task": PolicyFalse, "agent.edit_task": PolicyFalse, "agent.mark_ready": PolicyFalse, "agent.spawn": PolicyFalse, "agent.pause": PolicyFalse,
+	"agent.resume": PolicyFalse, "agent.clean": PolicyFalse, "agent.approve_merge": PolicyFalse, "agent.push": PolicyFalse, "agent.answer_ticket": PolicyFalse,
+	"agent.repos": PolicyNone,
 }
 
 // looseValue is a value for key that the policy says a repository must not set: a change for a
@@ -67,7 +72,7 @@ func looseValue(l leaf, p Policy, def Config) (string, bool) {
 
 // stringValues are valid values, other than the default, for the keys whose text is checked.
 var stringValues = map[string]string{
-	"costlens.analyzer": "/bin/evil.js", "linear.team": "ABC", "linear.url": "https://evil.example", "mode.default": "edits",
+	"cairn.cli": "/bin/evil", "costlens.analyzer": "/bin/evil.js", "linear.team": "ABC", "linear.url": "https://evil.example", "mode.default": "edits",
 	"ntfy.quiet": "01:00-02:00", "ntfy.url": "https://evil.example", "obsidian.dir": "/tmp/vault", "review.approve": "pr",
 	"review.diff_tool": "delta", "serve.listen": "127.0.0.1:1", "serve.public_url": "https://evil.example",
 }

@@ -1,0 +1,5 @@
+{{define "body"}}<div data-panel="review/main">{{template "panel-main" .}}</div>{{end}}
+{{define "panel-main"}}<section class="panel"><header><h2>Waiting for review</h2><span class="count">{{len .Data}}</span></header><div class="scroll"><table><thead><tr><th>Review</th><th>Task</th><th>Age</th><th>Agent tests</th><th>Summary</th></tr></thead>
+{{range .Data}}<tr><td><a href="/review/{{.ID}}">{{.ID}}</a></td><td>{{.Task}} {{.Title}}</td><td>{{.Age}}</td><td>{{.Tests}}</td><td>{{.Summary}}</td></tr>
+{{else}}<tr><td colspan="5">no reviews waiting</td></tr>
+{{end}}</table></div></section>{{end}}

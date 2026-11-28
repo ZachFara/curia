@@ -24,6 +24,7 @@ const (
 	colWindow
 	colRepo
 	colTask
+	colPR
 	colModel
 	colContext
 	colSubagents
@@ -48,6 +49,7 @@ var specs = map[column]colSpec{
 	colWindow:    {title: "SESSION:WINDOW", flex: true},
 	colRepo:      {title: "REPO@BRANCH", flex: true},
 	colTask:      {title: "TASK", flex: true},
+	colPR:        {title: "PR", flex: true},
 	colModel:     {title: "MODEL", flex: true},
 	colContext:   {title: "CTX", right: true},
 	colSubagents: {title: "SUB", right: true},
@@ -66,12 +68,12 @@ var specs = map[column]colSpec{
 // and AGE. The sidebar always has its four.
 var (
 	popupColumns = []column{
-		colState, colWindow, colRepo, colTask, colModel, colContext, colSubagents, colDecisions, colCost, colCache, colUpdate, colAge,
+		colState, colWindow, colRepo, colTask, colPR, colModel, colContext, colSubagents, colDecisions, colCost, colCache, colUpdate, colAge,
 	}
 	costColumns = []column{
-		colState, colWindow, colRepo, colTask, colContext, colDecisions, colCost, colCache, colUpdate, colAge,
+		colState, colWindow, colRepo, colTask, colPR, colContext, colDecisions, colCost, colCache, colUpdate, colAge,
 	}
-	midColumns     = []column{colState, colWindow, colRepo, colTask, colContext, colDecisions, colUpdate, colAge}
+	midColumns     = []column{colState, colWindow, colRepo, colTask, colPR, colContext, colDecisions, colUpdate, colAge}
 	narrowColumns  = []column{colState, colWindow, colRepo, colTask, colContext, colDecisions, colAge}
 	tinyColumns    = []column{colState, colWindow, colTask, colDecisions, colAge}
 	sidebarColumns = []column{colState, colWindow, colContext, colAge}
@@ -112,19 +114,38 @@ func reviewReady(s model.Session) bool {
 	return s.ReviewPending && s.State == model.StateIdle
 }
 
-// rowIcon is the state cell of s: a review-ready session's "◆", else its
+// rowIcon is the state cell of s: a review-ready session's "✓", else its
 // state's icon.
 func rowIcon(s model.Session) string {
 	if reviewReady(s) {
-		return "◆"
+		return "✓"
 	}
 	return stateIcon(s.State)
 }
 
-// stateStyle colors the state cell of s: blue when it is review-ready.
-func stateStyle(s model.Session) lipgloss.Style {
+// SessionGlyph is the state glyph of s and its word, for views that cannot
+// rely on color (the web app): "review ready" for a review-ready session.
+func SessionGlyph(s model.Session) (glyph, label string) {
 	if reviewReady(s) {
+		return rowIcon(s), "review ready"
+	}
+	return rowIcon(s), strings.ReplaceAll(string(s.State), "_", " ")
+}
+
+// stateStyle colors the state cell of s: blue when review-ready, green
+// working, yellow when it waits on the user; the glyphs differ too, so the
+// colors are never the only cue. Idle stays plain; ended and stale are
+// faint (stale rows through the row's base style).
+func stateStyle(s model.Session) lipgloss.Style {
+	switch {
+	case reviewReady(s):
 		return reviewStyle
+	case s.State == model.StateWorking:
+		return lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
+	case s.State == model.StateWaiting || s.State == model.StateNeedsDecision:
+		return lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
+	case s.State == model.StateEnded:
+		return staleStyle
 	}
 	return lipgloss.NewStyle()
 }
@@ -262,6 +283,14 @@ func (m Model) layout(now time.Time) tableLayout {
 // columns are the columns at the window's width and the gap between them;
 // an unknown width (0) gets every column.
 func (m Model) columns() ([]column, int) {
+	cols, gap := m.columnsByWidth()
+	if m.fetchPR == nil { // no PR source: no PR column
+		cols = slices.DeleteFunc(slices.Clone(cols), func(c column) bool { return c == colPR })
+	}
+	return cols, gap
+}
+
+func (m Model) columnsByWidth() ([]column, int) {
 	if m.mode == ModeSidebar {
 		return sidebarColumns, 1
 	}
@@ -307,6 +336,9 @@ func (m Model) titles(cols []column) []string {
 // and the TASK cell is empty without a task.
 func (m Model) cells(r row, cols []column, now time.Time) []string {
 	out := make([]string, len(cols))
+	if r.kind == rowSub {
+		return m.subCells(r.sub, cols, now)
+	}
 	for i, c := range cols {
 		switch c {
 		case colState:
@@ -315,6 +347,8 @@ func (m Model) cells(r row, cols []column, now time.Time) []string {
 			out[i] = m.windowCell(r)
 		case colTask:
 			out[i] = m.taskText(r.s)
+		case colPR:
+			out[i] = Cell(m.prs[prKey(r.s.Repo, r.s.Branch)].text)
 		case colDecisions:
 			out[i] = decText(m.rowCount(r))
 		case colCost:
@@ -330,6 +364,31 @@ func (m Model) cells(r row, cols []column, now time.Time) []string {
 	return out
 }
 
+// subCells are the cells of a sub-agent row: its state glyph, its type
+// indented under the window cell, its description in the update column and
+// its age (while it runs, else how long it ran).
+func (m Model) subCells(sub model.Subagent, cols []column, now time.Time) []string {
+	out := make([]string, len(cols))
+	glyph, end := "✓", sub.EndedAt
+	if sub.Running {
+		glyph, end = "◐", now
+	}
+	for i, c := range cols {
+		switch c {
+		case colWindow:
+			out[i] = "  " + glyph + " " + Cell(sub.AgentType)
+			if !slices.Contains(cols, colUpdate) { // the narrow tables have no update column
+				out[i] += " " + Cell(sub.Description)
+			}
+		case colUpdate:
+			out[i] = Cell(sub.Description)
+		case colAge:
+			out[i] = Age(sub.StartedAt, end)
+		}
+	}
+	return out
+}
+
 // resText is the CPU/RAM cell of r: the source's text, "?" when it reports
 // resources and has none current for this session, blank for a group row or
 // a source with no resource data.
@@ -339,6 +398,9 @@ func (m Model) resText(r row) string {
 	}
 	if t, ok := m.budget.Res[r.s.ID]; ok {
 		return clean(t)
+	}
+	if m.budget.MonitorOff {
+		return "monitor off"
 	}
 	return "?"
 }
@@ -366,15 +428,30 @@ func (m Model) windowCell(r row) string {
 // taskText is the TASK cell of s: its task's id and title, the id alone
 // below narrowWidth or when the task is not known, and empty without one.
 func (m Model) taskText(s model.Session) string {
-	if s.TaskID == "" {
+	taskID := s.TaskID
+	t, ok := m.tasks[taskID]
+	if taskID == "" { // a session started by hand inside a task's worktree
+		t, ok = m.taskInWorktree(s)
+		taskID = t.ID
+	}
+	if taskID == "" {
 		return ""
 	}
-	id := Cell(s.TaskID)
-	t, ok := m.tasks[s.TaskID]
+	id := Cell(taskID)
 	if !ok || t.Title == "" || (m.width > 0 && m.width < narrowWidth) {
 		return id
 	}
 	return id + " " + Cell(t.Title)
+}
+
+// taskInWorktree is the task whose live worktree holds s's directory, for a session without CURIA_TASK_ID.
+func (m Model) taskInWorktree(s model.Session) (model.Task, bool) {
+	for _, t := range m.tasks {
+		if w := t.Worktree; w != "" && t.CleanedAt.IsZero() && (s.Worktree == w || s.Cwd == w || strings.HasPrefix(s.Cwd, w+"/")) {
+			return t, true
+		}
+	}
+	return model.Task{}, false
 }
 
 // rowCount is the open tickets and undelivered answers of r's session, or
@@ -661,7 +738,7 @@ func (m Model) helpText() string {
 			text += "  tab inbox"
 		}
 	}
-	return text
+	return text + "  ◐work ○idle ●ask ◆decide ✓ready ×stale" // last: a narrow window cuts it first
 }
 
 // fit truncates s to w cells and pads it to exactly w, on the left when

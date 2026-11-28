@@ -1,0 +1,7 @@
+{{define "body"}}<div data-panel="sessions/main">{{template "panel-main" .}}</div>{{end}}
+{{define "panel-main"}}<div class="pills"><span class="pill warn"><b>{{.Data.Needs}}</b> needs you</span><span class="pill info"><b>{{.Data.Review}}</b> review ready</span><span class="pill ok"><b>{{.Data.Working}}</b> working</span><span class="pill"><b>{{len .Data.Rows}}</b> total</span></div>
+<section class="panel"><header><h2>Sessions</h2><span class="count">{{len .Data.Rows}}</span></header>
+{{if .Data.Rows}}<div class="scroll"><table><thead><tr><th>State</th><th>Repo</th><th>Task</th><th>Model</th><th class="n">Context</th><th class="n">Cost</th><th class="n">Age</th></tr></thead>
+{{range .Data.Rows}}<tr id="s-{{.ID}}"><td><span class="st" data-s="{{.State}}">{{.Glyph}} {{.State}}</span></td><td>{{.Repo}}{{if .Subs}}<details><summary>{{len .Subs}} sub-agents</summary><ul>{{range .Subs}}<li>{{.Glyph}} {{.Label}} {{.Type}} {{.Desc}} ({{.Age}})</li>{{end}}</ul></details>{{end}}</td><td>{{.Task}}</td><td>{{.Model}}</td><td class="n">{{.Context}}</td><td class="n">{{.Cost}}</td><td class="n">{{.Age}}</td></tr>
+{{end}}</table></div>{{else}}<p class="empty">none</p>{{end}}</section>
+{{end}}

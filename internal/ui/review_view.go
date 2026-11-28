@@ -154,6 +154,9 @@ func (m ReviewModel) bodyKey() string {
 	if d, ok := m.shownDetail(); ok && d.BranchCostKnown {
 		k += field(strconv.FormatFloat(d.BranchCostUSD, 'g', -1, 64))
 	}
+	if d, ok := m.shownDetail(); ok {
+		k += field(m.prs[d.Task.ID].text)
+	}
 	return k
 }
 
@@ -285,7 +288,11 @@ func (m ReviewModel) buildBody(w int) (body []bodyLine, alerts int) {
 	body = append(body, summaryLines(d.Review, w)...)
 	body = append(body, diffLines(d, w)...)
 	body = append(body, decidedLines(d.Decided, w)...)
-	return append(body, rowLines(linePlain, sessionsText(d), w, 0)...), alerts
+	body = append(body, rowLines(linePlain, sessionsText(d), w, 0)...)
+	if pr := m.prs[d.Task.ID].text; pr != "" {
+		body = append(body, rowLines(linePlain, "PR: "+sanitize.Line(pr, 80), w, 0)...)
+	}
+	return body, alerts
 }
 
 func assumptionText(a model.Decision) string {

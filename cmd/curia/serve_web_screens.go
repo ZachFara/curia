@@ -1,0 +1,280 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"html/template"
+	"net/http"
+	"net/url"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/ZachFara/curia/internal/sanitize"
+)
+
+// The web app's screen registry (decision 0045, docs/web-app.md). A screen is
+// one file, serve_web_<name>.go, that calls registerWebScreen from its own
+// init; the router, the navigation and the panel and write routes are built
+// from the registry and nowhere else.
+
+// webCtx is what a screen's code gets about the request.
+type webCtx struct {
+	Ctx    context.Context
+	Now    time.Time
+	Device string
+	CSRF   string
+	Param  string // the {x} segment of a path such as /sessions/{id}
+	Write  bool   // serve.web_write
+	Query  url.Values
+}
+
+// errWebNotFound is what a screen's data returns for an id that does not exist: a 404.
+var errWebNotFound = errors.New("not found")
+
+// webData returns the data a template shows.
+type webData func(*serveWeb, *webCtx) (any, error)
+
+// webWrite is one held action: Prepare checks the form and returns the exact
+// text the person confirms; Run, after the confirmation, calls the same
+// package function the terminal command calls and returns the result line.
+type webWrite struct {
+	Prepare func(*serveWeb, *webCtx, url.Values) (string, error)
+	Run     func(*serveWeb, *webCtx, url.Values) (string, error)
+}
+
+type webScreen struct {
+	Name, Path, Title string
+	Order             int    // nav position; 0 means no nav entry
+	Tmpl              string // template text defining "body" and one "panel-<name>" per panel
+	Assets            []string
+	WriteOnly         bool // exists only with serve.web_write
+	Page              webData
+	Panels            map[string]webData // each is also an SSE panel name
+	Writes            map[string]webWrite
+	tmpl              *template.Template
+}
+
+// webView is the dot of every template: the layout's fields and the screen's Data.
+type webView struct {
+	Title, Active string
+	Nav           []webNav
+	Write         bool
+	CSRF, Flash   string
+	Refresh       bool // no script: refetch every 5 s
+	CSS, JS       []string
+	Data          any
+}
+
+type webNav struct{ Path, Title string }
+
+var (
+	webLayout  = template.Must(template.ParseFS(servewebFiles, "webtmpl/layout.html"))
+	webScreens = &webRegistry{}
+	webPathRe  = regexp.MustCompile(`^/[a-z0-9/_-]*(/\{[a-z]+\})?$`)
+	webStatic  = regexp.MustCompile(`^[a-z0-9_-]+\.(css|js)$`)
+)
+
+type webRegistry struct{ screens []*webScreen }
+
+// webTmpl reads a screen's template from webtmpl/<name>.html.
+func webTmpl(name string) string { return string(mustRead(servewebFiles, "webtmpl/"+name+".html")) }
+
+func registerWebScreen(s webScreen) { webScreens.add(s) }
+
+// add panics on a bad screen or a name, path or non-zero order another has:
+// it runs from init, so a collision stops the binary at start-up.
+func (g *webRegistry) add(s webScreen) {
+	g.check(s)
+	for _, o := range g.screens {
+		if o.Name == s.Name || o.Path == s.Path || s.Order != 0 && o.Order == s.Order {
+			panic(fmt.Sprintf("web screen %q (%s, order %d) collides with %q (%s, order %d)", s.Name, s.Path, s.Order, o.Name, o.Path, o.Order))
+		}
+	}
+	t, err := webLayout.Clone()
+	if err == nil {
+		t, err = t.Parse(s.Tmpl)
+	}
+	if err != nil {
+		panic(fmt.Sprintf("web screen %q: %v", s.Name, err))
+	}
+	for name := range s.Panels {
+		if t.Lookup("panel-"+name) == nil {
+			panic(fmt.Sprintf("web screen %q: no template panel-%s", s.Name, name))
+		}
+	}
+	s.tmpl = t
+	g.screens = append(g.screens, &s)
+}
+
+// check panics on a screen that is malformed on its own.
+func (g *webRegistry) check(s webScreen) {
+	if s.Name == "" || s.Title == "" || s.Page == nil || !webPathRe.MatchString(s.Path) {
+		panic(fmt.Sprintf("web screen %q: needs a name, title, page and a path like /x or /x/{id}", s.Name))
+	}
+	for _, p := range []string{"/login", "/events", "/static", "/p", "/w"} {
+		if s.Path == p || strings.HasPrefix(s.Path, p+"/") {
+			panic(fmt.Sprintf("web screen %q: path %s is reserved", s.Name, s.Path))
+		}
+	}
+	for _, a := range s.Assets {
+		if !webStatic.MatchString(a) {
+			panic(fmt.Sprintf("web screen %q: asset %q is not a .css or .js file name", s.Name, a))
+		}
+	}
+}
+
+// lookup finds the screen for a path: exact, else one {x} segment.
+func (g *webRegistry) lookup(p string) (*webScreen, string) {
+	for _, s := range g.screens {
+		if s.Path == p {
+			return s, ""
+		}
+		if dir, _, ok := strings.Cut(s.Path, "{"); ok && strings.HasPrefix(p, dir) {
+			if rest := p[len(dir):]; rest != "" && !strings.Contains(rest, "/") {
+				return s, rest
+			}
+		}
+	}
+	return nil, ""
+}
+
+func (g *webRegistry) byName(name string) *webScreen {
+	for _, s := range g.screens {
+		if s.Name == name {
+			return s
+		}
+	}
+	return nil
+}
+
+func (g *webRegistry) nav(write bool) []webNav {
+	var ss []*webScreen
+	for _, s := range g.screens {
+		if s.Order > 0 && (write || !s.WriteOnly) {
+			ss = append(ss, s)
+		}
+	}
+	slices.SortFunc(ss, func(a, b *webScreen) int { return a.Order - b.Order })
+	out := make([]webNav, len(ss))
+	for i, s := range ss {
+		out[i] = webNav{s.Path, s.Title}
+	}
+	return out
+}
+
+func (w *serveWeb) ctx(r *http.Request, sess servewebSession, param string) *webCtx {
+	return &webCtx{Ctx: r.Context(), Now: w.Now(), Device: sess.device, CSRF: sess.csrf, Param: param, Write: w.Write, Query: r.URL.Query()}
+}
+
+func (w *serveWeb) view(s *webScreen, c *webCtx, data any) webView {
+	v := webView{Title: s.Title, Active: s.Path, Nav: w.reg.nav(w.Write), Write: w.Write, CSRF: c.CSRF, Refresh: len(s.Panels) > 0, Data: data}
+	for _, a := range s.Assets {
+		if strings.HasSuffix(a, ".css") {
+			v.CSS = append(v.CSS, a)
+		} else {
+			v.JS = append(v.JS, a)
+		}
+	}
+	return v
+}
+
+// read answers a GET after the session check: a static file, the event
+// stream, one panel's fragment or a screen's page.
+func (w *serveWeb) read(rw http.ResponseWriter, r *http.Request, route string, key [32]byte, sess servewebSession) {
+	switch {
+	case strings.HasPrefix(route, "/static/"):
+		w.static(rw, r, route)
+		return
+	case route == "/events":
+		w.events(rw, r, key)
+		return
+	}
+	now := w.Now()
+	if w.rlim.limited(fmt.Sprintf("%x", key[:8]), now) {
+		w.text(rw, r, route, http.StatusTooManyRequests, "too many requests")
+		return
+	}
+	w.rlim.failed(fmt.Sprintf("%x", key[:8]), now) // counts every read
+	var s *webScreen
+	var param string
+	var data webData
+	panel := ""
+	if rest, ok := strings.CutPrefix(route, "/p/"); ok { // /p/<screen>/<panel>
+		name, pn, _ := strings.Cut(rest, "/")
+		if s = w.reg.byName(name); s != nil {
+			panel, data = pn, s.Panels[pn]
+		}
+	} else {
+		s, param = w.reg.lookup(route)
+		if s != nil {
+			data = s.Page
+		}
+	}
+	if s == nil || data == nil || s.WriteOnly && !w.Write {
+		w.text(rw, r, route, http.StatusNotFound, "not found")
+		return
+	}
+	c := w.ctx(r, sess, param)
+	d, err := data(w, c)
+	v := w.view(s, c, d)
+	var buf bytes.Buffer
+	if err == nil && panel != "" {
+		err = s.tmpl.ExecuteTemplate(&buf, "panel-"+panel, v)
+	} else if err == nil {
+		v.Flash = w.takeFlash(key, sess)
+		err = s.tmpl.ExecuteTemplate(&buf, "layout", v)
+	}
+	if err != nil {
+		w.pageFailed(rw, r, route, err)
+		return
+	}
+	w.reply(rw, r, route, http.StatusOK, "text/html; charset=utf-8", buf.Bytes())
+}
+
+// pageFailed answers a page whose data or template failed: 404 for an id that does not exist, else 500.
+func (w *serveWeb) pageFailed(rw http.ResponseWriter, r *http.Request, route string, err error) {
+	if errors.Is(err, errWebNotFound) {
+		w.text(rw, r, route, http.StatusNotFound, "not found")
+		return
+	}
+	w.Log.Error("serve: web page failed", "path", route, "err", sanitize.Line(err.Error(), 200))
+	w.text(rw, r, route, http.StatusInternalServerError, "internal")
+}
+
+// takeFlash is the last write's result, shown once.
+func (w *serveWeb) takeFlash(key [32]byte, sess servewebSession) string {
+	if !w.Write || !w.Now().Before(sess.flashUntil) {
+		return ""
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if s, ok := w.sessions[key]; ok {
+		s.flash, s.flashUntil = "", time.Time{}
+		w.sessions[key] = s
+	}
+	return sess.flash
+}
+
+// static serves one embedded .css or .js file of webtmpl/, found by listing
+// the directory so that the request never names a path.
+func (w *serveWeb) static(rw http.ResponseWriter, r *http.Request, route string) {
+	name := strings.TrimPrefix(route, "/static/")
+	es, _ := servewebFiles.ReadDir("webtmpl")
+	for _, e := range es {
+		if e.Name() != name || !webStatic.MatchString(name) {
+			continue
+		}
+		ctype := "text/css; charset=utf-8"
+		if path.Ext(name) == ".js" {
+			ctype = "text/javascript; charset=utf-8"
+		}
+		w.reply(rw, r, route, http.StatusOK, ctype, mustRead(servewebFiles, "webtmpl/"+e.Name()))
+		return
+	}
+	w.text(rw, r, route, http.StatusNotFound, "not found")
+}

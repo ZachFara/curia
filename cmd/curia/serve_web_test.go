@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"io"
 	"log/slog"
@@ -24,9 +25,13 @@ import (
 
 // serveweb tests: the authenticated read-only pages (spec F26, part 1).
 
-var servewebPages = []string{"/", "/timeline", "/decisions", "/usage", "/settings", "/web.css"}
+var servewebPages = []string{"/", "/timeline", "/decisions", "/charts", "/settings", "/static/web.css"}
+
+// servewebFixReg, when set by a test, replaces the screen registry of fixtures.
+var servewebFixReg *webRegistry
 
 type servewebFix struct {
+	web  *serveWeb
 	t    *testing.T
 	st   *store.Store
 	db   string
@@ -63,6 +68,10 @@ func servewebNewFixW(t *testing.T, on bool, scheme string, write bool) *serveweb
 			PublicURL: scheme + "://" + srv.Listener.Addr().String(),
 		})
 	}
+	if servewebFixReg != nil {
+		deps.Web.reg = servewebFixReg
+	}
+	f.web = deps.Web
 	h := serveHandler(deps)
 	srv.Config = serveNewServer(h, logger)
 	srv.Start()
@@ -451,7 +460,7 @@ func TestServewebPagesEscapeHostileText(t *testing.T) {
 	servewebSeed(t, f.st)
 	cookie := f.login(f.device("phone"))
 	seen := false
-	for _, p := range []string{"/", "/timeline", "/decisions", "/usage", "/settings"} {
+	for _, p := range []string{"/", "/timeline", "/decisions", "/charts", "/settings"} {
 		r := f.do(http.MethodGet, p, cookie, nil)
 		b := servewebBody(t, r)
 		if r.StatusCode != http.StatusOK {
@@ -521,7 +530,7 @@ func TestServewebPagesHoldNoForbiddenData(t *testing.T) {
 		}
 	}
 	// the pages do show the data they are for
-	if b := servewebBody(t, f.do(http.MethodGet, "/", cookie, nil)); !strings.Contains(b, "plain task") {
+	if b := servewebBody(t, f.do(http.MethodGet, "/board", cookie, nil)); !strings.Contains(b, "plain task") {
 		t.Errorf("the board does not show the task")
 	}
 	if b := servewebBody(t, f.do(http.MethodGet, "/timeline", cookie, nil)); !strings.Contains(b, "Which index?") {
@@ -541,7 +550,7 @@ func TestServewebHeadersOnEveryResponse(t *testing.T) {
 	}
 	rs := map[string]*servewebResp{
 		"page":         f.do(http.MethodGet, "/", cookie, nil),
-		"css":          f.do(http.MethodGet, "/web.css", cookie, nil),
+		"css":          f.do(http.MethodGet, "/static/web.css", cookie, nil),
 		"login form":   f.do(http.MethodGet, "/login", "", nil),
 		"401":          f.do(http.MethodGet, "/", "", nil),
 		"403":          f.do(http.MethodGet, "/", cookie, nil, func(r *http.Request) { r.Host = "evil.example" }),
@@ -555,9 +564,9 @@ func TestServewebHeadersOnEveryResponse(t *testing.T) {
 		"settings 200": f.do(http.MethodGet, "/settings", cookie, nil),
 	}
 	want := map[string]string{
-		"Content-Security-Policy": "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+		"Content-Security-Policy": "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 		"X-Content-Type-Options":  "nosniff",
-		"Referrer-Policy":         "no-referrer",
+		"Referrer-Policy":         "same-origin",
 		"X-Frame-Options":         "DENY",
 		"Cache-Control":           "no-store",
 	}
@@ -568,10 +577,13 @@ func TestServewebHeadersOnEveryResponse(t *testing.T) {
 			}
 		}
 	}
-	// no inline script, no third-party origin in any page
+	// no inline script (only the embedded app.js), no third-party origin in any page
 	for _, p := range servewebPages[:5] {
 		b := servewebBody(t, f.do(http.MethodGet, p, cookie, nil))
-		for _, bad := range []string{"<script", `src="http`, `href="http`, " style=", " onclick="} {
+		if strings.Count(b, "<script") != 1 || !strings.Contains(b, `<script src="/static/app.js" defer></script>`) {
+			t.Errorf("%s: want exactly the one app.js script tag", p)
+		}
+		for _, bad := range []string{"<script>", `src="http`, `href="http`, " style=", " onclick="} {
 			if strings.Contains(b, bad) {
 				t.Errorf("%s holds %q", p, bad)
 			}
@@ -621,4 +633,15 @@ func TestServewebSettingsHoldNoPathsOrCommands(t *testing.T) {
 	if !strings.Contains(b, "(set)") {
 		t.Errorf("the settings page does not say a path key is set")
 	}
+}
+
+func (f *servewebFix) srvWeb() *serveWeb { return f.web }
+
+// csrfOf reads a session's CSRF token from the server's memory (a test screen has no form to read it from).
+func (f *servewebFix) csrfOf(cookie string) string {
+	f.t.Helper()
+	key := sha256.Sum256([]byte(strings.TrimPrefix(cookie, servewebCookie+"=")))
+	f.web.mu.Lock()
+	defer f.web.mu.Unlock()
+	return f.web.sessions[key].csrf
 }

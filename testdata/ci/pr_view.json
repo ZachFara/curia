@@ -1,0 +1,5 @@
+{"number":221,"state":"OPEN","mergeable":"MERGEABLE","url":"https://github.com/ZachFara/curia/pull/221","statusCheckRollup":[
+{"__typename":"CheckRun","name":"static","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-28T10:00:00Z","completedAt":"2026-11-28T10:01:05Z","detailsUrl":"https://github.com/ZachFara/curia/actions/runs/1/job/1"},
+{"__typename":"CheckRun","name":"unit (2)","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-11-28T10:00:00Z","completedAt":"2026-11-28T10:04:30Z","detailsUrl":"https://github.com/ZachFara/curia/actions/runs/1/job/2"},
+{"__typename":"CheckRun","name":"latency","status":"IN_PROGRESS","conclusion":"","startedAt":"2026-11-28T10:03:00Z","completedAt":"0001-01-01T00:00:00Z","detailsUrl":"https://github.com/ZachFara/curia/actions/runs/1/job/3"},
+{"__typename":"StatusContext","context":"ci/legacy","state":"PENDING","targetUrl":"https://example.com/legacy"}]}

@@ -16,6 +16,7 @@ import (
 	"github.com/ZachFara/curia/internal/fleet"
 	"github.com/ZachFara/curia/internal/lifecycle"
 	"github.com/ZachFara/curia/internal/model"
+	"github.com/ZachFara/curia/internal/review"
 	"github.com/ZachFara/curia/internal/sanitize"
 	"github.com/ZachFara/curia/internal/store"
 	"github.com/ZachFara/curia/internal/task"
@@ -88,6 +89,7 @@ func runDashboard(mode ui.Mode, opts ...tea.ProgramOption) error {
 	src := storeSource{st: st, tm: client, cfg: cfg, refused: refused}
 	m := ui.New(src, client, cfg, clock, mode)
 	if mode == ui.ModePopup {
+		m = m.WithPRStatus(prStatus)
 		bsrc := boardSource{st: st, tm: client, cfg: cfg, refused: refused}
 		m = m.WithBoard(func() tea.Model { return ui.NewBoard(bsrc, client, clock, true) })
 		m = m.WithTimeline(func() tea.Model { return ui.NewTimeline(timelineSource(st), clock).WithText(st.TimelineText) })
@@ -149,12 +151,22 @@ func dashboardPopupViews(m ui.Model, st *store.Store, client tmux.Client, cfg co
 	}
 	rsrc := newReviewSource(st, client, cfg, logger, via, refused)
 	m = m.WithReview(func(id string) tea.Model {
-		return ui.NewReview(rsrc, clock, ui.ReviewOptions{TaskID: id, Embedded: true})
+		return ui.NewReview(rsrc, clock, ui.ReviewOptions{TaskID: id, Embedded: true, PR: prStatus})
 	})
 	return m, func() error {
 		bg.Wait() // a sweep after an answer finishes (bounded) before the log and store close
 		return closeLog()
 	}
+}
+
+// prStatus is the dashboard's PR cell for a branch: read-only through gh, "" when there is no pull
+// request or gh is missing or slow (the caller's context bounds it).
+func prStatus(ctx context.Context, repo, branch string) string {
+	r := review.FetchCI(ctx, model.Task{Repo: repo, Branch: branch}, clock())
+	if r.PR == nil {
+		return ""
+	}
+	return r.PR.Short()
 }
 
 // storeSource is the dashboard's ui.Source: on every read it reconciles
@@ -179,7 +191,7 @@ func (s storeSource) Sessions(ctx context.Context) ([]model.Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	return fleet.Rank(sessions), nil
+	return fleet.RecentFirst(sessions), nil
 }
 
 // OpenDecisions expires the assume tickets that are due, then counts the
@@ -190,6 +202,11 @@ func (s storeSource) OpenDecisions(ctx context.Context) (map[string]model.OpenCo
 		return nil, err
 	}
 	return s.st.OpenCounts(ctx, now)
+}
+
+// Subagents returns each session's sub-agent rows, for the rows Space expands.
+func (s storeSource) Subagents(ctx context.Context) (map[string][]model.Subagent, error) {
+	return s.st.ListSubagents(ctx)
 }
 
 // Tasks returns every task by id, for the TASK column.
@@ -224,6 +241,8 @@ func (s storeSource) Budget(ctx context.Context) (ui.Budget, error) {
 	}
 	// A failed read leaves the cells empty: the column is a view, not a reason to fail.
 	b.Res, _ = resourceCells(ctx, s.st, s.cfg, clock())
+	running, _ := monitorRunning(monitorLockPath(s.cfg))
+	b.MonitorOff = !running
 	return b, nil
 }
 

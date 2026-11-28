@@ -10,6 +10,7 @@ const (
 	KindInstruction MessageKind = "instruction"
 	KindRule        MessageKind = "rule"
 	KindTask        MessageKind = "task"
+	KindSession     MessageKind = "session" // open a new agent window in a repository: no task, no worktree
 )
 
 // MessageStatus is the delivery status of a message.

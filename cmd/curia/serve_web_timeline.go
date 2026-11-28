@@ -1,0 +1,258 @@
+package main
+
+import (
+	"cmp"
+	"slices"
+	"time"
+
+	"github.com/ZachFara/curia/internal/model"
+	"github.com/ZachFara/curia/internal/store"
+	"github.com/ZachFara/curia/internal/usage"
+)
+
+func init() {
+	registerWebScreen(webScreen{
+		Name: "timeline", Path: "/timeline", Title: "Timeline", Order: 60, Tmpl: webTmpl("timeline"),
+		Assets: []string{"timeline.css"},
+		Page:   webTimeline, Panels: map[string]webData{"main": webTimeline},
+	})
+}
+
+type servewebEvent struct{ At, Who, Kind, Line string }
+
+// The drawing's geometry, in SVG units (the page scales it).
+const (
+	tlLabelW, tlPlotW = 150, 650
+	tlRowH, tlHeadH   = 22, 20
+)
+
+// tlWindows are the windows the links offer; the first is the default.
+var tlWindows = []struct {
+	Label string
+	Span  time.Duration
+}{{"6h", 6 * time.Hour}, {"24h", 24 * time.Hour}, {"7d", 7 * 24 * time.Hour}}
+
+// tlGroups are the lane groups in the order shown.
+var tlGroups = []string{"Running", "Needs decision", "Review", "Blocked", "Done", "Other tasks", "Sessions without a task"}
+
+type servewebBar struct {
+	X, W, Y int
+	Class   string // working, waiting or idle
+}
+
+type servewebMark struct {
+	X, Y  int
+	Class string // ticket, answer or review
+}
+
+type servewebLane struct {
+	Label                     string
+	Y                         int
+	Group                     string
+	Bars                      []servewebBar
+	Marks                     []servewebMark
+	Working, Waiting, Idle    time.Duration
+	Tickets, Answers, Reviews int
+	spans                     []usage.Span
+}
+
+type servewebGroup struct {
+	Name string
+	Y    int
+	Rows []*servewebLane
+}
+
+type servewebWindowLink struct {
+	Label, Href string
+	Current     bool
+}
+
+type servewebLanes struct {
+	Links  []servewebWindowLink
+	Query  string // "" or "?since=...", so a refetch of the panel keeps the window
+	Height int
+	Width  int
+	LabelW int
+	NowX   int
+	Groups []servewebGroup
+	Lanes  []*servewebLane // the table fallback, in drawing order
+	Events []servewebEvent
+}
+
+func webTimeline(w *serveWeb, c *webCtx) (any, error) {
+	win := tlWindows[0]
+	for _, o := range tlWindows {
+		if c.Query.Get("since") == o.Label {
+			win = o
+		}
+	}
+	out := servewebLanes{Width: tlLabelW + tlPlotW, LabelW: tlLabelW, NowX: tlLabelW + tlPlotW}
+	if win != tlWindows[0] {
+		out.Query = "?since=" + win.Label
+	}
+	for _, o := range tlWindows {
+		out.Links = append(out.Links, servewebWindowLink{o.Label, "/timeline?since=" + o.Label, o == win})
+	}
+	lanes, err := tlBuild(w, c, win.Span)
+	if err != nil {
+		return out, err
+	}
+	y := 0
+	for _, g := range tlGroups {
+		var rows []*servewebLane
+		for _, l := range lanes {
+			if l.Group == g {
+				rows = append(rows, l)
+			}
+		}
+		if len(rows) == 0 {
+			continue
+		}
+		grp := servewebGroup{Name: g, Y: y + 14}
+		y += tlHeadH
+		for _, l := range rows {
+			l.Y = y
+			tlDraw(l, c.Now.Add(-win.Span), win.Span)
+			y += tlRowH
+		}
+		grp.Rows = rows
+		out.Groups = append(out.Groups, grp)
+		out.Lanes = append(out.Lanes, rows...)
+	}
+	out.Height = y
+	evs, err := w.Store.Timeline(c.Ctx, store.TimelineQuery{Since: c.Now.Add(-servewebSince), Limit: servewebRowCap})
+	for _, e := range evs {
+		line := servewebText(e.Line, servewebTextLimit)
+		if e.Kind == "turn_end" { // the agent's last words come from its transcript
+			line = "turn ended"
+		}
+		out.Events = append(out.Events, servewebEvent{e.At.UTC().Format("01-02 15:04:05"), servewebText(timelineWho(e), 12), servewebText(e.Kind, 30), line})
+	}
+	return out, err
+}
+
+// tlBuild makes one lane per task and per session without a task: the spans
+// come from `curia time`'s own classifier, the markers from the timeline's
+// events, the group from the task's derived status.
+func tlBuild(w *serveWeb, c *webCtx, span time.Duration) ([]*servewebLane, error) {
+	cards, err := taskCards(c.Ctx, w.Store, c.Now)
+	if err != nil {
+		return nil, err
+	}
+	since := c.Now.Add(-span)
+	items, err := activityItems(c.Ctx, w.Store, c.Now, since, activityRulesFor(w.Activity.Rules), max(cmp.Or(w.Activity.IdleCap, 30*time.Minute), time.Minute), w.Activity.TaskTypes, activityOpts{})
+	if err != nil {
+		return nil, err
+	}
+	evs, err := w.Store.Timeline(c.Ctx, store.TimelineQuery{Since: since, Limit: 1000})
+	if err != nil {
+		return nil, err
+	}
+	byKey := map[string]*servewebLane{}
+	var lanes []*servewebLane
+	for _, k := range cards {
+		g := tlGroupOf(k.Status, len(k.WaitingOn) > 0)
+		l := &servewebLane{Group: g, Label: servewebText(k.Task.ID+" "+k.Task.Title, 40)}
+		byKey[k.Task.ID] = l
+		lanes = append(lanes, l)
+	}
+	for _, it := range items {
+		key := it.s.TaskID
+		if byKey[key] == nil || key == "" {
+			key = it.s.ID
+			if byKey[key] == nil {
+				byKey[key] = &servewebLane{Group: tlGroups[6], Label: servewebText(it.s.ID, 20)}
+				lanes = append(lanes, byKey[key])
+			}
+		}
+		byKey[key].spans = append(byKey[key].spans, it.t.Spans...)
+	}
+	for _, e := range evs {
+		l := byKey[e.TaskID]
+		if l == nil {
+			l = byKey[e.SessionID]
+		}
+		if l != nil {
+			tlMark(l, e, since, span)
+		}
+	}
+	// A task with nothing in the window is shown only while it needs attention.
+	return slices.DeleteFunc(lanes, func(l *servewebLane) bool {
+		return len(l.spans) == 0 && len(l.Marks) == 0 && !slices.Contains(tlGroups[:4], l.Group)
+	}), nil
+}
+
+// tlGroupOf names the lane group of a task status; a task waiting on others
+// that are not done is Blocked unless it is done, dropped or still backlog.
+func tlGroupOf(st model.TaskStatus, blocked bool) string {
+	switch {
+	case blocked && st != model.TaskDone && st != model.TaskDropped && st != model.TaskBacklog:
+		return "Blocked"
+	case st == model.TaskRunning:
+		return "Running"
+	case st == model.TaskNeedsDecision:
+		return "Needs decision"
+	case st == model.TaskReview:
+		return "Review"
+	case st == model.TaskDone:
+		return "Done"
+	}
+	return "Other tasks"
+}
+
+func tlX(at, since time.Time, span time.Duration) int {
+	f := float64(at.Sub(since)) / float64(span)
+	return tlLabelW + int(max(0, min(1, f))*tlPlotW)
+}
+
+func tlMark(l *servewebLane, e model.TimelineEvent, since time.Time, span time.Duration) {
+	class := ""
+	switch e.Kind {
+	case "ticket_raised":
+		class, l.Tickets = "ticket", l.Tickets+1
+	case string(model.StatusAnswered), string(model.StatusConfirmed), string(model.StatusOverridden):
+		class, l.Answers = "answer", l.Answers+1
+	case "review_opened":
+		class, l.Reviews = "review", l.Reviews+1
+	default:
+		return
+	}
+	l.Marks = append(l.Marks, servewebMark{X: tlX(e.At, since, span), Class: class})
+}
+
+// tlDraw turns a lane's spans into bars: working and waiting from the
+// classes, idle for the gaps between them.
+func tlDraw(l *servewebLane, since time.Time, span time.Duration) {
+	slices.SortFunc(l.spans, func(a, b usage.Span) int { return a.Start.Compare(b.Start) })
+	var end time.Time
+	bar := func(a, b time.Time, class string) {
+		if x0, x1 := tlX(a, since, span), tlX(b, since, span); x1 > x0 {
+			l.Bars = append(l.Bars, servewebBar{X: x0, W: x1 - x0, Y: l.Y + 4, Class: class})
+		}
+	}
+	for _, s := range l.spans {
+		class := "working"
+		if s.Class == usage.ClassWaitingMe {
+			class = "waiting"
+			l.Waiting += s.End.Sub(s.Start)
+		} else {
+			l.Working += s.End.Sub(s.Start)
+		}
+		if !end.IsZero() && s.Start.After(end) {
+			bar(end, s.Start, "idle")
+			l.Idle += s.Start.Sub(end)
+		}
+		bar(s.Start, s.End, class)
+		if s.End.After(end) {
+			end = s.End
+		}
+	}
+	for i := range l.Marks {
+		l.Marks[i].Y = l.Y
+	}
+}
+
+// WorkingT, WaitingT and IdleT are the lane's durations as `curia time` prints them.
+func (l *servewebLane) WorkingT() string { return usage.ActivityDuration(l.Working) }
+func (l *servewebLane) WaitingT() string { return usage.ActivityDuration(l.Waiting) }
+func (l *servewebLane) IdleT() string    { return usage.ActivityDuration(l.Idle) }

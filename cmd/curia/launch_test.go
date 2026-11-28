@@ -487,3 +487,31 @@ func TestLaunchClaudeUnchanged(t *testing.T) {
 		}
 	}
 }
+
+// A new-session message launches claude with its text as the one prompt,
+// and the agent gets no task id, not even an inherited one.
+func TestLaunchSessionMessage(t *testing.T) {
+	db := testkit.HookHome(t)
+	st := sayOpen(t, db)
+	prompt := "--make a new window; $(rm -rf ~)"
+	if _, err := st.CreateMessage(context.Background(), model.Message{
+		Text: prompt, Kind: model.KindSession, Sender: model.SenderUser, RoutedBy: model.RoutedConfirmed,
+		Status: model.MsgQueued, TargetRepo: "/src/api", CreatedAt: sayNow,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rec := launchRecord(t)
+	t.Setenv("CURIA_TASK_ID", "T-99")
+	if _, stderr, err := launchRun(t, &launchEnter{}, "M-1"); err != nil {
+		t.Fatalf("launch: %v\n%s", err, stderr)
+	}
+	if want := []string{"claude", "Request: " + prompt}; !slices.Equal(rec.argv, want) {
+		t.Errorf("argv = %q, want %q", rec.argv, want)
+	}
+	if slices.ContainsFunc(rec.envv, func(kv string) bool { return strings.HasPrefix(kv, "CURIA_TASK_ID") }) {
+		t.Errorf("env has a task id: %q", rec.envv)
+	}
+	if _, _, err := launchRun(t, &launchEnter{}, "M-2"); err == nil {
+		t.Error("launch of a message that does not exist succeeded")
+	}
+}
