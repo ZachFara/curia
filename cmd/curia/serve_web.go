@@ -368,6 +368,7 @@ type servewebColumn struct {
 
 type servewebCard struct {
 	ID, Title, Repo, Priority string
+	BlockedBy                 string   // ids of the needs not done, "" when none
 	Moves                     []string // the drop targets this card may go to (writes on)
 }
 
@@ -472,7 +473,7 @@ func (w *serveWeb) board(ctx context.Context, now time.Time) (servewebPage, erro
 			if pri == 0 {
 				pri = model.PriorityNormal
 			}
-			card := servewebCard{ID: c.Task.ID, Title: servewebText(c.Task.Title, servewebTextLimit), Repo: servewebText(filepath.Base(c.Task.Repo), 40), Priority: fmt.Sprint(pri)}
+			card := servewebCard{ID: c.Task.ID, Title: servewebText(c.Task.Title, servewebTextLimit), Repo: servewebText(filepath.Base(c.Task.Repo), 40), Priority: fmt.Sprint(pri), BlockedBy: servewebText(strings.Join(c.WaitingOn, " "), 80)}
 			if w.Write {
 				card.Moves = servewebMovesFrom(st)
 			}
