@@ -33,5 +33,9 @@
   "teammates": 0,
   "duration_seconds": "<n>",
   "cost_usd": 4.12,
-  "branch_cost_usd": 5.03
+  "branch_cost_usd": 5.03,
+  "ci": {
+    "pr": null,
+    "note": "gh is not logged in (run gh auth login), so there is no pull request or CI state"
+  }
 }

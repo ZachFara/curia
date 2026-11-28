@@ -271,8 +271,8 @@ func TestViewShowsRankedRows(t *testing.T) {
 	if prev != 0 {
 		t.Fatalf("header not on the first line:\n%s", view)
 	}
-	if len(popupColumns) != 12 {
-		t.Errorf("popup has %d columns, want 12", len(popupColumns))
+	if len(popupColumns) != 13 { // 12 plus PR, which shows only with a PR source (WithPRStatus)
+		t.Errorf("popup has %d columns, want 13", len(popupColumns))
 	}
 	if h := strings.Fields(strings.Split(view, "\n")[0]); !slices.Equal(h, []string{
 		"SESSION:WINDOW", "REPO@BRANCH", "TASK", "MODEL", "CTX", "SUB", "DEC", "COST", "CACHE", "LAST", "UPDATE", "AGE",
