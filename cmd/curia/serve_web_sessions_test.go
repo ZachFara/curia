@@ -47,7 +47,7 @@ func TestServewebSessionsScreen(t *testing.T) {
 	if pos("sneed") < 0 || pos("sneed") > pos("snew") || pos("snew") > pos("sbad") || pos("sbad") > pos("sold") {
 		t.Errorf("order wrong: needs %d, new %d, bad %d, old %d", pos("sneed"), pos("snew"), pos("sbad"), pos("sold"))
 	}
-	for _, want := range []string{"needs decision", "◆", "◐", "api@main", "opus", "50%", "1m", "1 needs you"} {
+	for _, want := range []string{"needs decision", "◆", "◐", "api@main", "opus", "50%", "1m", "<b>1</b> needs you"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q", want)
 		}
@@ -76,7 +76,7 @@ func TestServewebTodayScreen(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := servewebGet(t, f, cookie, "/")
-	for _, want := range []string{"In progress (1)", "Up next (1)", "Done since yesterday (0)", "next one", "&lt;i&gt;run me&lt;/i&gt;", `href="/sessions#s-slive"`} {
+	for _, want := range []string{`<h2>In progress</h2><span class="count">1</span>`, `<h2>Up next</h2><span class="count">1</span>`, `<h2>Done since yesterday</h2><span class="count">0</span>`, "next one", "&lt;i&gt;run me&lt;/i&gt;", `href="/sessions#s-slive"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("today lacks %q", want)
 		}

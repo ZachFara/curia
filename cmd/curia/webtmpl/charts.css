@@ -1,4 +1,7 @@
-.chart { margin: 1rem 0; }
-.bar { display: grid; grid-template-columns: minmax(6rem, 14rem) 1fr auto; gap: .5rem; align-items: center; }
-.bar svg { width: 100%; height: .8rem; }
-.bar rect { fill: currentColor; opacity: .6; }
+.chart{margin:0 0 16px}
+.chart .bar{display:grid;grid-template-columns:minmax(5rem,12rem) 1fr auto;gap:10px;align-items:center;padding:4px 12px}
+.chart .bar svg{width:100%;height:14px;border-radius:7px;background:var(--panel2);overflow:hidden}
+.chart .bar rect{fill:var(--accent)}
+.chart .val{color:var(--dim);font-variant-numeric:tabular-nums;text-align:right}
+.chart>p{padding:0 12px}
+@media(max-width:600px){.chart .bar{grid-template-columns:1fr auto}.chart .bar svg{grid-column:1/-1;grid-row:2}}

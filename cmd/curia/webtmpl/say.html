@@ -1,9 +1,9 @@
-{{define "body"}}<form method="post" action="/say/send">
+{{define "body"}}<section class="panel"><header><h2>Message an agent</h2></header><div class="body"><form method="post" action="/say/send">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <p><label>To <select name="target">{{range .Data.Targets}}<option value="{{.Ref}}">{{.Label}}</option>{{end}}</select></label></p>
 <p><label>Message (up to 800 characters)<br><textarea name="text" rows="4" cols="40" maxlength="800"></textarea></label></p>
-<button type="submit">Queue it</button>
-</form>
-<h2>Waiting for your confirmation</h2>
-{{range .Data.Held}}<form method="post" action="/say/confirm"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><p>{{.ID}} to {{.Target}}: {{.Text}} <button type="submit">Send</button></p></form>
-{{else}}<p>none</p>{{end}}{{end}}
+<button type="submit" class="primary">Queue it</button>
+</form></div></section>
+<section class="panel"><header><h2>Waiting for your confirmation</h2><span class="count">{{len .Data.Held}}</span></header><div class="body">
+{{range .Data.Held}}<form method="post" action="/say/confirm"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><p>{{.ID}} to {{.Target}}: {{.Text}} <button type="submit" class="primary">Send</button></p></form>
+{{else}}<p class="dim">none</p>{{end}}</div></section>{{end}}

@@ -79,7 +79,7 @@ func TestServewebTimelineLanes(t *testing.T) {
 	// The table fallback: T-1 waited 25 minutes (turn end to prompt), within the idle cap; the gap between its sessions is idle.
 	_, row, _ := strings.Cut(page, "<td>T-1")
 	row, _, _ = strings.Cut(row, "</tr>")
-	if !strings.Contains(row, "25m") || !strings.Contains(row, "<td>1</td><td>1</td><td>1</td>") {
+	if !strings.Contains(row, "25m") || !strings.Contains(row, `<td class="n">1</td><td class="n">1</td><td class="n">1</td>`) {
 		t.Errorf("T-1 row = %s", row)
 	}
 	// Groups, in order: T-1 has a pending review, T-2 is blocked, the loose session has no task.

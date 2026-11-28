@@ -1,10 +1,16 @@
-svg.lanes { width: 100%; height: auto; max-width: 60rem; }
-svg.lanes text { font: 11px sans-serif; fill: currentColor; }
-svg.lanes text.group { font-weight: bold; }
-svg.lanes .bar.working { fill: #2e8b57; }
-svg.lanes .bar.waiting { fill: #d9a21b; }
-svg.lanes .bar.idle { fill: #b5b5b5; }
-svg.lanes .mark.ticket { fill: #c0392b; }
-svg.lanes .mark.answer { fill: #2c6fbb; }
-svg.lanes .mark.review { fill: #7d3c98; }
-svg.lanes .now { fill: currentColor; }
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:0 0 12px;color:var(--dim);font-size:12px}
+.legend a,.legend strong{padding:1px 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel)}
+.legend strong{color:var(--fg);background:var(--panel2)}
+.lanewrap{overflow-x:auto}
+svg.lanes{width:100%;max-width:60rem;min-width:640px;height:auto;display:block}
+svg.lanes text{font:11px ui-monospace,Menlo,Consolas,monospace;fill:var(--fg)}
+svg.lanes text.group{font-weight:700;fill:var(--dim)}
+svg.lanes .bar{rx:4px;ry:4px}
+svg.lanes .bar.working{fill:var(--ok)}
+svg.lanes .bar.waiting{fill:var(--warn)}
+svg.lanes .bar.idle{fill:var(--line)}
+svg.lanes .mark{rx:1px}
+svg.lanes .mark.ticket{fill:var(--bad)}
+svg.lanes .mark.answer{fill:var(--accent)}
+svg.lanes .mark.review{fill:var(--info)}
+svg.lanes .now{fill:var(--fg);opacity:.8}
