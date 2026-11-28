@@ -68,6 +68,7 @@ type Config struct {
 	Mode      Mode      `toml:"mode"`
 	Away      Away      `toml:"away"`
 	RC        RC        `toml:"rc"`
+	PRWatch   PRWatch   `toml:"pr_watch"`
 }
 
 // maxEditor bounds the editor option, in bytes.
@@ -156,6 +157,7 @@ func Default() Config {
 		Tasks:     defaultTasks(),
 		Mode:      defaultMode(),
 		Away:      defaultAway(),
+		PRWatch:   defaultPRWatch(),
 	}
 }
 
@@ -188,6 +190,9 @@ func (c *Config) validate() error {
 		return err
 	}
 	if err := c.Resources.validate(); err != nil {
+		return err
+	}
+	if err := c.PRWatch.validate(); err != nil {
 		return err
 	}
 	if err := c.Mode.validate(); err != nil {

@@ -1,0 +1,5 @@
+{"comments":[
+{"id":"IC_1","author":{"login":"alice"},"body":"Please rename\nthis helper.","createdAt":"2026-11-28T10:00:00Z"}],
+"reviews":[
+{"id":"PRR_1","author":{"login":"bob"},"body":"","state":"COMMENTED","submittedAt":"2026-11-28T10:01:00Z"},
+{"id":"PRR_2","author":{"login":"bob"},"body":"draft","state":"PENDING","submittedAt":"2026-11-28T10:02:00Z"}]}
