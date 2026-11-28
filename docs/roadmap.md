@@ -1,6 +1,6 @@
 # Roadmap (2026-11-28)
 
-From the owner's drawing (Obsidian, `6 - Other/6.10 - Excalidraw/Curia Features Drawing.md`), the T3 Code and cmux research (`docs/research/2026-11-28-t3-code-and-cmux.md`) and owner tickets D-17, D-18 and D-19. Every task is in Curia's backlog tagged `by-ai` and `for-ai`; its brief ends with a `Needs:` line naming the T-ids it waits for. Curia has no task dependencies yet (task D1 adds them), so this file is where the order lives until then.
+From the owner's drawing (Obsidian, `6 - Other/6.10 - Excalidraw/Curia Features Drawing.md`), the T3 Code and cmux research (`docs/research/2026-11-28-t3-code-and-cmux.md`) and owner tickets D-17, D-18 and D-19. The tasks live in Cairn, project **Curia** (labels By AI and For AI), as MIT-362 to MIT-387, with start and due dates and a `blocks` relation for every dependency, so Cairn's Gantt shows the schedule. Cairn is the source of truth. Curia's own backlog has no task dependencies yet (task D1 adds them).
 
 ## Order
 
@@ -10,7 +10,7 @@ A task can start once everything in its Needs column has merged. Everything in o
 | --- | --- | --- | --- |
 | 1 | H1 | Chrome test harness: browser terminal and web page | none |
 | 1 | D1 | Task dependencies: blocked-by between tasks | none |
-| 1 | G1 | Agents run tasks: per-action settings (D-19) | the D-19 answer |
+| 1 | G1 | Agents run tasks: per-project settings over global defaults (D-19) | none |
 | 1 | W1 | Web app: decision record and design | none |
 | 1 | S1 | Dashboard: sort sessions by recency | none |
 | 1 | S2 | Dashboard: agent state (idle, working, waiting) | none |
@@ -22,6 +22,8 @@ A task can start once everything in its Needs column has merged. Everything in o
 | 1 | E1 | Experiment: tickets without the skill | none |
 | 1 | A1 | Auto-continue on retryable errors | none |
 | 1 | X1 | Cursor as a third agent (stretch) | none |
+| 1 | L1 | `make check-local`: the whole check, sharded, on this Mac | none |
+| 1 | B1 | Web page: the move notice stays on every page | none |
 | 2 | P1 | PR watch: wake the agent on CI failure or conflict | C1 |
 | 2 | M1 | Dashboard rows: branch, PR status, task column | C1 |
 | 2 | T1 | CLI today view (in progress, up next, done) | D1 |
