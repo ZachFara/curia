@@ -174,6 +174,9 @@ func TestSettleTable(t *testing.T) {
 		{"task task", model.KindTask, "T-42", Target{Repo: "/w/api-server"}, ""},
 		{"task repo", model.KindTask, "r1", Target{Repo: "/w/api-server"}, ""},
 		{"task global", model.KindTask, "global", Target{}, "global"},
+		{"session session", model.KindSession, "s3", Target{Repo: "/w/web"}, ""},
+		{"session repo", model.KindSession, "r1", Target{Repo: "/w/api-server"}, ""},
+		{"session global", model.KindSession, "global", Target{}, "global"},
 	}
 	for _, tc := range cases {
 		got, err := Settle(tc.kind, by[tc.key], cands)

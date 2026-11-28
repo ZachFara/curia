@@ -3,9 +3,11 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"syscall"
 
 	"github.com/spf13/cobra"
@@ -32,7 +34,7 @@ const launchFailMax = 300
 
 func init() {
 	cmd := &cobra.Command{
-		Use:    "launch <id>",
+		Use:    "launch <id>", // a task id, or the id of a new-session message
 		Short:  "Start a task's agent, claude or codex (run by curia spawn inside the task's window)",
 		Hidden: true,
 		Args:   cobra.ArbitraryArgs,
@@ -96,6 +98,9 @@ func launchCheckArgs(args []string) (string, error) {
 // lifecycle.LaunchCodexArgv in lifecycle.LaunchEnv. The binary is one of two fixed names chosen
 // by the task's stored agent; the team switch is only ever Claude Code's.
 func launchAgent(ctx context.Context, cfg config.Config, args []string) error {
+	if len(args) == 1 && launchMessageID.MatchString(args[0]) {
+		return launchSession(ctx, cfg, args[0])
+	}
 	id, err := launchCheckArgs(args)
 	if err != nil {
 		return err
@@ -122,6 +127,39 @@ func launchAgent(ctx context.Context, cfg config.Config, args []string) error {
 		return fmt.Errorf("%s not found: %w", argv[0], err)
 	}
 	if err = launchExec(path, argv, dockerLaunchEnv(cfg, lifecycle.LaunchEnv(os.Environ(), id, launchTeam && argv[0] == model.AgentClaude))); err != nil {
+		return fmt.Errorf("start %s: %w", path, err)
+	}
+	return nil
+}
+
+// launchMessageID is the id of a new-session message (curia say), which
+// launch starts instead of a task.
+var launchMessageID = regexp.MustCompile(`^M-[1-9][0-9]{0,17}$`)
+
+// launchSession execs claude with the text of new-session message id as its
+// one prompt, in an environment with no task id. It takes no flags.
+func launchSession(ctx context.Context, cfg config.Config, id string) error {
+	if launchModel != "" || launchTeam || launchResume != "" || launchAfterPause {
+		return errors.New("a new session takes no options")
+	}
+	st, err := openStore(cfg)
+	if err != nil {
+		return err
+	}
+	m, found, err := st.GetMessage(ctx, id)
+	_ = st.Close() // nothing of the store stays open in the agent
+	switch {
+	case err != nil:
+		return err
+	case !found || m.Kind != model.KindSession:
+		return fmt.Errorf("%s is not a new-session message", id)
+	}
+	argv := lifecycle.LaunchWithRC(lifecycle.LaunchSessionArgv(m.Text), cfg.RC.Launch, rcName(model.Session{Repo: m.TargetRepo}, ""))
+	path, err := lifecycle.LaunchLookPath(argv[0])
+	if err != nil {
+		return fmt.Errorf("%s not found: %w", argv[0], err)
+	}
+	if err = launchExec(path, argv, dockerLaunchEnv(cfg, lifecycle.LaunchEnv(os.Environ(), "", false))); err != nil {
 		return fmt.Errorf("start %s: %w", path, err)
 	}
 	return nil

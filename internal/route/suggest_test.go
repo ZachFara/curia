@@ -54,6 +54,17 @@ func TestParseSuggestionAcceptsCaptured(t *testing.T) {
 	}
 }
 
+func TestParseSuggestionNewSession(t *testing.T) {
+	in := `{"target":"r1","kind":"session","confidence":0.9,"runner_up":"","runner_up_confidence":0}`
+	got, err := ParseSuggestion(wrap(t, in, false), capturedCands())
+	if err != nil || got.Kind != model.KindSession || got.Target.Key != "r1" {
+		t.Errorf("got %+v, %v; want kind session on r1", got, err)
+	}
+	if p := Prompt("make a new window in api-server", capturedCands()); !strings.Contains(p, "session") {
+		t.Errorf("the prompt does not offer the session kind:\n%s", p)
+	}
+}
+
 func TestParseSuggestionRejects(t *testing.T) {
 	ok := `{"target":"s1","kind":"instruction","confidence":0.9,"runner_up":"","runner_up_confidence":0}`
 	if _, err := ParseSuggestion(wrap(t, ok, false), capturedCands()); err != nil {

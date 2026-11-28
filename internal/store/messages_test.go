@@ -1098,3 +1098,43 @@ func TestCreateBroadcastRefusesAnAgentAndNothingStored(t *testing.T) {
 		t.Errorf("%d messages stored, want none", len(ms))
 	}
 }
+
+// 0028_message_kind_session rebuilds messages to allow the session kind: a
+// database at 0026 keeps its rows (broadcast id included) and every index,
+// and now takes a session message and still refuses an unknown kind.
+func TestMessageKindSessionMigration(t *testing.T) {
+	path := dbPath(t)
+	db := migratedDatabase(t, path, allMigrations[:len(allMigrations)-1]...)
+	if _, err := db.Exec(`INSERT INTO messages (id, text, kind, routed_by, status, created_at, broadcast_id, target_repo)
+		VALUES ('M-1', 'old', 'task', 'manual', 'queued', '2026-11-14T09:00:00.000000000Z', 'B-1', '/r')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	db = rawDB(t, path)
+	var kind, bid, repo string
+	if err = db.QueryRow(`SELECT kind, broadcast_id, target_repo FROM messages WHERE text = 'old'`).Scan(&kind, &bid, &repo); err != nil ||
+		kind != "task" || bid != "B-1" || repo != "/r" {
+		t.Errorf("old row = %q %q %q, %v; want it kept", kind, bid, repo, err)
+	}
+	if _, err = db.Exec(`INSERT INTO messages (id, text, kind, routed_by, status, created_at)
+		VALUES ('M-2', 'new window', 'session', 'confirmed', 'queued', '2026-11-28T09:00:00.000000000Z')`); err != nil {
+		t.Errorf("a session message was refused: %v", err)
+	}
+	if _, err = db.Exec(`INSERT INTO messages (id, text, kind, routed_by, status, created_at)
+		VALUES ('M-3', 'x', 'bogus', 'confirmed', 'queued', '2026-11-28T09:00:00.000000000Z')`); err == nil {
+		t.Error("an unknown kind was accepted")
+	}
+	for _, idx := range []string{"messages_undelivered", "messages_labels", "messages_agent_sends", "messages_delivered", "messages_broadcast"} {
+		var n int
+		if err = db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = ?`, idx).Scan(&n); err != nil || n != 1 {
+			t.Errorf("index %s after the rebuild: %d, %v; want 1", idx, n, err)
+		}
+	}
+}
