@@ -273,3 +273,16 @@ func Next(s []model.Session) (model.Session, bool) {
 	}
 	return model.Session{}, false
 }
+
+// RecentFirst is the dashboard's order: the sessions that need the user (the
+// groups Next jumps to) keep Rank's order, and the rest follow newest
+// UpdatedAt first. Rank itself, and so curia ls and curia next, is unchanged.
+func RecentFirst(s []model.Session) []model.Session {
+	out := Rank(s)
+	n := 0
+	for n < len(out) && group(out[n]) <= groupJump {
+		n++
+	}
+	slices.SortStableFunc(out[n:], func(a, b model.Session) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+	return out
+}

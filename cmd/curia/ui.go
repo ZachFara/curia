@@ -179,7 +179,7 @@ func (s storeSource) Sessions(ctx context.Context) ([]model.Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	return fleet.Rank(sessions), nil
+	return fleet.RecentFirst(sessions), nil
 }
 
 // OpenDecisions expires the assume tickets that are due, then counts the
