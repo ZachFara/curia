@@ -49,7 +49,7 @@ It follows that the tool should do four things: make "who needs me" ambient, mak
 **Non-goals for V1**
 
 - A terminal emulator or GUI app. tmux is the UI.
-- A built-in browser surface (cmux has one; agents can use Playwright MCP instead).
+- A built-in browser surface (cmux has one; agents can use Playwright MCP instead). After V1, F26 added a small web page, and decision 0044 (2026-11-28) turns it into a full read-write web app.
 - Multi-user or team sharing. One person, one machine or one remote box.
 - A custom orchestrator or executor agent. Coordination inside a job belongs to Claude Code's Agent Teams, which Curia shows and routes as first-class units (F14); a natural-language assistant across the portfolio is a skill over Curia's CLI and MCP tools, not new code.
 - Replacing Linear. Linear stays the source of truth for work tracking; `curia` only reads it.
