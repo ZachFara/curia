@@ -67,12 +67,18 @@ func histWidth() int {
 	return 80
 }
 
+// usageHistOpts is the selection of the cost histogram (the --histogram flags).
+type usageHistOpts struct {
+	By, Over, Task, Session string
+	Since                   time.Duration
+}
+
 // usageHistogram is the cost histogram of the --histogram flags.
-func usageHistogram(ctx context.Context, st *store.Store, now time.Time) (*usage.Hist, error) {
-	if usageSince <= 0 {
-		return nil, fmt.Errorf("--since %v: must be above zero", usageSince)
+func usageHistogram(ctx context.Context, st *store.Store, now time.Time, o usageHistOpts) (*usage.Hist, error) {
+	if o.Since <= 0 {
+		return nil, fmt.Errorf("--since %v: must be above zero", o.Since)
 	}
-	since := now.Add(-usageSince)
+	since := now.Add(-o.Since)
 	cost, err := st.CostSince(ctx, since)
 	if err != nil {
 		return nil, err
@@ -85,7 +91,7 @@ func usageHistogram(ctx context.Context, st *store.Store, now time.Time) (*usage
 	for _, s := range sessions {
 		taskOf[s.ID] = s.TaskID
 	}
-	h, err := usage.CostHist(cost, taskOf, usageBy, usageOnlyTask, usageOnlySession, usageOver, since, now)
+	h, err := usage.CostHist(cost, taskOf, o.By, o.Task, o.Session, o.Over, since, now)
 	return &h, err
 }
 
@@ -249,7 +255,7 @@ func runUsage(cmd *cobra.Command, _ []string) error {
 	}
 	var hist *usage.Hist
 	if usageHist {
-		if hist, err = usageHistogram(cmd.Context(), st, now); err != nil {
+		if hist, err = usageHistogram(cmd.Context(), st, now, usageHistOpts{usageBy, usageOver, usageOnlyTask, usageOnlySession, usageSince}); err != nil {
 			return err
 		}
 	}

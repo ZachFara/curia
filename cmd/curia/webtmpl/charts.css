@@ -1,0 +1,4 @@
+.chart { margin: 1rem 0; }
+.bar { display: grid; grid-template-columns: minmax(6rem, 14rem) 1fr auto; gap: .5rem; align-items: center; }
+.bar svg { width: 100%; height: .8rem; }
+.bar rect { fill: currentColor; opacity: .6; }

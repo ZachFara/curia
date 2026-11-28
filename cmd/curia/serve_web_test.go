@@ -25,7 +25,7 @@ import (
 
 // serveweb tests: the authenticated read-only pages (spec F26, part 1).
 
-var servewebPages = []string{"/", "/timeline", "/decisions", "/usage", "/settings", "/static/web.css"}
+var servewebPages = []string{"/", "/timeline", "/decisions", "/charts", "/settings", "/static/web.css"}
 
 // servewebFixReg, when set by a test, replaces the screen registry of fixtures.
 var servewebFixReg *webRegistry
@@ -460,7 +460,7 @@ func TestServewebPagesEscapeHostileText(t *testing.T) {
 	servewebSeed(t, f.st)
 	cookie := f.login(f.device("phone"))
 	seen := false
-	for _, p := range []string{"/", "/timeline", "/decisions", "/usage", "/settings"} {
+	for _, p := range []string{"/", "/timeline", "/decisions", "/charts", "/settings"} {
 		r := f.do(http.MethodGet, p, cookie, nil)
 		b := servewebBody(t, r)
 		if r.StatusCode != http.StatusOK {
