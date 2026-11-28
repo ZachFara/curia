@@ -7,10 +7,10 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"strings"
 
 	"github.com/ZachFara/curia/internal/config"
 	"github.com/ZachFara/curia/internal/deliver"
-	"github.com/ZachFara/curia/internal/gitops"
 	"github.com/ZachFara/curia/internal/lifecycle"
 	"github.com/ZachFara/curia/internal/mcp"
 	"github.com/ZachFara/curia/internal/model"
@@ -123,25 +123,52 @@ func (l *bytesLine) last(fallback string) string {
 	return s
 }
 
-// agentSwitchOn reports whether the user switched action on for the
-// repository of the working directory.
-func agentSwitchOn(action string) bool {
+// agentMayAct says whether the user switched action on for the repository
+// of target (a task id, or a review id), and the caller's own session works
+// in that same repository (decision 0046). The switch is the target's, never
+// the working directory's, and anything undetermined refuses.
+func agentMayAct(ctx context.Context, action, target string) error {
+	refuse := errors.New("agent." + action + " is not on for the repository of " + sanitize.Line(target, 40))
 	home, err := os.UserHomeDir()
-	wd, werr := os.Getwd()
-	if err != nil || werr != nil {
-		return false
+	cfg, cerr := loadConfig()
+	if err != nil || cerr != nil || action == "" || target == "" {
+		return refuse
 	}
-	repo, _, _ := gitops.Info(context.Background(), wd, nil, subprocessTimeout)
-	return config.AgentFor(configFile(home), repo).Allows(action)
+	if _, serr := os.Stat(cfg.DBPath); serr != nil {
+		return refuse
+	}
+	st, err := openStore(cfg)
+	if err != nil {
+		return refuse
+	}
+	defer func() { _ = st.Close() }()
+	repo, err := mcpActRepo(ctx, st, action, target)
+	if err != nil || repo == "" {
+		return refuse
+	}
+	sess, _ := mcpSession(ctx, st, slog.New(slog.DiscardHandler))
+	if sess.Repo != repo || !config.AgentFor(configFile(home), repo).Allows(action) {
+		return refuse
+	}
+	return nil
+}
+
+// agentSwitchOn is agentMayAct as a bool.
+func agentSwitchOn(ctx context.Context, action, target string) bool {
+	return agentMayAct(ctx, action, target) == nil
 }
 
 // userOrSwitch is userOnly, except that when the user switched action on for
-// this repository, any caller may (decision 0046). With the switch off,
-// as before.
-func userOrSwitch(command, what, action string) error {
+// the target's repository, an agent of that repository may (decision 0046).
+// The safe options only: unsafe names the options the caller set that only
+// the user may use (--force, --no-verify). With the switch off, as before.
+func userOrSwitch(ctx context.Context, command, what, action, target string, unsafe ...string) error {
 	err := userOnly(command, what)
-	if err != nil && agentSwitchOn(action) {
-		return nil
+	if err == nil || agentMayAct(ctx, action, target) != nil {
+		return err
 	}
-	return err
+	if len(unsafe) > 0 {
+		return fmt.Errorf("curia %s %s cannot run inside an agent session: only the user may use it", command, strings.Join(unsafe, " "))
+	}
+	return nil
 }

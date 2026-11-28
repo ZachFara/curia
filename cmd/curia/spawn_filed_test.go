@@ -9,7 +9,6 @@ import (
 
 	"github.com/ZachFara/curia/internal/mcp"
 	"github.com/ZachFara/curia/internal/model"
-	"github.com/ZachFara/curia/internal/testkit"
 )
 
 // spawnFiled stores a task filed by session by, at status.
@@ -74,25 +73,62 @@ func TestAgentSpawnOfFiledTaskFollowsTheSwitch(t *testing.T) {
 		t.Fatalf("switch off: %v, want the refusal", err)
 	}
 	writeAgentConfig(t, "[agent]\nspawn = true\n")
+	agentSession(t, f, f.Repo)
 	if out, err := spawnRun(t, id); err != nil {
 		t.Fatalf("switch on: %v\n%s", err, out)
 	}
 }
 
+// agentSession makes the calling shell the agent session S1 working in repo.
+func agentSession(t *testing.T, f *spawnFixture, repo string) {
+	t.Helper()
+	t.Setenv("CURIA_SESSION_ID", "S1")
+	if err := f.St.UpdateSession(context.Background(), "S1", func(cur model.Session, _ bool) model.Session {
+		cur.ID, cur.Repo, cur.State, cur.UpdatedAt = "S1", repo, model.StateWorking, f.Now
+		return cur
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // userOrSwitch lets an agent through only for an action the user switched
-// on, and keeps the user guard's message otherwise.
+// on in the TARGET's repository, when the agent's own session works there
+// (a working directory in another repository counts for nothing), refuses
+// the unsafe options, and leaves the user at a terminal alone.
 func TestUserOrSwitch(t *testing.T) {
-	testkit.HookHome(t)
+	f := spawnNewFixture(t)
+	id := f.Task("Fix it", "Body.").ID
+	ctx := context.Background()
 	userTerminalAs(t, false)
-	if err := userOrSwitch("clean", "clean a task", "clean"); err == nil || !strings.Contains(err.Error(), "only the user may clean a task") {
+	if err := userOrSwitch(ctx, "clean", "clean a task", "clean", id); err == nil || !strings.Contains(err.Error(), "only the user may clean a task") {
 		t.Errorf("off: %v", err)
 	}
-	writeAgentConfig(t, "[agent]\nclean = true\n")
-	if err := userOrSwitch("clean", "clean a task", "clean"); err != nil {
-		t.Errorf("on: %v", err)
+	// On only for a repository that is not the task's: the cwd's repository is irrelevant.
+	writeAgentConfig(t, "[agent]\nclean = false\n[agent.repos.\"/other/repo\"]\nclean = true\n")
+	agentSession(t, f, "/other/repo")
+	if err := userOrSwitch(ctx, "clean", "clean a task", "clean", id); err == nil {
+		t.Error("a switch on in repository A let an agent clean a task of repository B")
 	}
-	if err := userOrSwitch("pause", "pause a task", "pause"); err == nil {
+	writeAgentConfig(t, "[agent]\nclean = true\n")
+	if err := userOrSwitch(ctx, "clean", "clean a task", "clean", id); err == nil {
+		t.Error("an agent session in another repository cleaned this task")
+	}
+	agentSession(t, f, f.Repo)
+	if err := userOrSwitch(ctx, "clean", "clean a task", "clean", id); err != nil {
+		t.Errorf("on, own repository: %v", err)
+	}
+	if err := userOrSwitch(ctx, "clean", "clean a task", "clean", id, "--force"); err == nil || !strings.Contains(err.Error(), "--force") {
+		t.Errorf("--force from an agent: %v", err)
+	}
+	if err := userOrSwitch(ctx, "pause", "pause a task", "pause", id); err == nil {
 		t.Error("another action's switch let pause through")
+	}
+	if err := userOrSwitch(ctx, "clean", "clean a task", "clean", "T-99"); err == nil {
+		t.Error("an unknown target was let through")
+	}
+	userTerminalAs(t, true)
+	if err := userOrSwitch(ctx, "clean", "clean a task", "clean", "T-99", "--force"); err != nil {
+		t.Errorf("the user at a terminal: %v", err)
 	}
 }
 
