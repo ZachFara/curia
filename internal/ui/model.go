@@ -68,6 +68,9 @@ type Budget struct {
 	// current sample; nil when the source has no resource data, empty when
 	// the monitor has none (the column then shows "?").
 	Res map[string]string
+	// MonitorOff is set when curia monitor is not running: a session with
+	// no cell then shows "monitor off" instead of "?".
+	MonitorOff bool
 
 	// The pause suggestion (section 4.4), only while a limit forecast is in
 	// force; PauseTask is "" when there is none.
