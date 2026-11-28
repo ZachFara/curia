@@ -26,6 +26,15 @@ func TestHistogramBarsScale(t *testing.T) {
 	}
 }
 
+func TestHistogramLabelsAreCleaned(t *testing.T) {
+	h := Hist{By: "task", Rows: []HistRow{{"\x1b]0;pwned\x07evil\u202e\x1b[31mred", 2}, {"ok", 1}}}
+	for _, l := range h.Lines(40, f1) {
+		if strings.ContainsAny(l, "\x1b\x07\u202e") {
+			t.Errorf("line %q keeps a control or bidi rune", l)
+		}
+	}
+}
+
 func TestHistogramSeriesSplitsSpans(t *testing.T) {
 	now := time.Date(2026, 11, 28, 12, 30, 0, 0, time.UTC)
 	since := now.Add(-2 * time.Hour) // 10:30

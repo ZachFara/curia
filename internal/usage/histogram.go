@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ZachFara/curia/internal/model"
+	"github.com/ZachFara/curia/internal/sanitize"
 )
 
 // Text histograms of cost and activity time: one row per task or session, or
@@ -190,7 +191,7 @@ func (h Hist) Lines(width int, format func(float64) string) []string {
 func bars(labels []string, vals []Bucket, width int, format func(float64) string) []string {
 	lw, vw, top := 0, 0, 0.0
 	for i, v := range vals {
-		labels[i] = truncRunes(labels[i], histMaxLabel)
+		labels[i] = sanitize.Line(labels[i], histMaxLabel) // labels are task titles and session names, which agents can write
 		lw, vw, top = max(lw, utf8.RuneCountInString(labels[i])), max(vw, len(format(v.Value))), max(top, v.Value)
 	}
 	room := max(width-lw-vw-2, 1)
@@ -204,11 +205,4 @@ func bars(labels []string, vals []Bucket, width int, format func(float64) string
 		out[i] = fmt.Sprintf("%s%s %s%s %s", labels[i], pad, strings.Repeat("█", n), strings.Repeat(" ", room-n), format(v.Value))
 	}
 	return out
-}
-
-func truncRunes(s string, n int) string {
-	if utf8.RuneCountInString(s) <= n {
-		return s
-	}
-	return string([]rune(s)[:n-1]) + "…"
 }
