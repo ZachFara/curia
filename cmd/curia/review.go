@@ -242,11 +242,11 @@ const (
 func runReview(cmd *cobra.Command, args []string) error {
 	// Only the user approves, sends back or drops work (spec section 7);
 	// an approval is also open to an agent the user gave agent.approve_merge.
-	action := ""
-	if reviewApproveFlag {
-		action = "approve_merge"
+	action, target := "", ""
+	if reviewApproveFlag && len(args) == 1 {
+		action, target = "approve_merge", args[0]
 	}
-	if err := userOrSwitch("review", reviewWhat, action); err != nil {
+	if err := userOrSwitch(cmd.Context(), "review", reviewWhat, action, target); err != nil {
 		return err
 	}
 	act, err := reviewFlags(args)
@@ -498,7 +498,7 @@ func (c reviewCapture) View() string { return c.m.View() }
 // The three review actions check the user guard here, then call the review package.
 
 func reviewApprove(ctx context.Context, a review.Approval) (string, error) {
-	if err := userOrSwitch("review", reviewWhat, "approve_merge"); err != nil {
+	if err := userOrSwitch(ctx, "review", reviewWhat, "approve_merge", a.ReviewID); err != nil {
 		return "", err
 	}
 	return review.Approve(ctx, a)

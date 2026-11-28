@@ -38,7 +38,11 @@ func init() {
 
 func runClean(cmd *cobra.Command, args []string) error {
 	// No agent may delete a task's work (spec section 7).
-	if err := userOrSwitch("clean", "clean a task", "clean"); err != nil {
+	var unsafe []string
+	if cleanForce {
+		unsafe = append(unsafe, "--force")
+	}
+	if err := userOrSwitch(cmd.Context(), "clean", "clean a task", "clean", args[0], unsafe...); err != nil {
 		return err
 	}
 	force := cleanForce

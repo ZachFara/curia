@@ -28,7 +28,7 @@ func init() {
 
 func runResume(cmd *cobra.Command, args []string) error {
 	// No agent may spawn or resume anything (spec section 7).
-	if err := userOrSwitch("resume", "resume a task", "resume"); err != nil {
+	if err := userOrSwitch(cmd.Context(), "resume", "resume a task", "resume", args[0]); err != nil {
 		return err
 	}
 	return lifecycleRunCmd(cmd, args[0], func(ctx context.Context, st *store.Store, cfg config.Config, out io.Writer) error {

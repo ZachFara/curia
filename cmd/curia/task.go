@@ -746,7 +746,7 @@ func taskRunEditor(ctx context.Context, argv []string, id, content string) (stri
 }
 
 func runTaskReady(cmd *cobra.Command, args []string) error {
-	if err := userOrSwitch("task ready", "mark a task ready", "mark_ready"); err != nil {
+	if err := userOrSwitch(cmd.Context(), "task ready", "mark a task ready", "mark_ready", args[0]); err != nil {
 		return err
 	}
 	id := args[0]

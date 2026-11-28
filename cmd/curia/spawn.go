@@ -51,7 +51,7 @@ func runSpawn(cmd *cobra.Command, args []string) error {
 	// An agent (anything but the user at a terminal) may spawn only what the
 	// user marked ready (Ruling 113).
 	r, err := lifecycle.SpawnTask(cmd.Context(), st, newTmuxClient(), cfg, args[0],
-		lifecycle.SpawnOptions{Agent: spawnAgent, Model: spawnFlagModel, Team: spawnTeam, Wait: lifecycle.SpawnWait, Out: out, ReadyOnly: !userAtTerminal(), FiledOK: agentSwitchOn("spawn")})
+		lifecycle.SpawnOptions{Agent: spawnAgent, Model: spawnFlagModel, Team: spawnTeam, Wait: lifecycle.SpawnWait, Out: out, ReadyOnly: !userAtTerminal(), FiledOK: !userAtTerminal() && agentSwitchOn(cmd.Context(), "spawn", args[0])})
 	if err != nil {
 		return err
 	}

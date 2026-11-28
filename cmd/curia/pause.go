@@ -44,7 +44,14 @@ func init() {
 
 func runPause(cmd *cobra.Command, args []string) error {
 	// No agent may pause anything (spec section 7).
-	if err := userOrSwitch("pause", "pause a task", "pause"); err != nil {
+	var unsafe []string
+	if pauseForce {
+		unsafe = append(unsafe, "--force")
+	}
+	if pauseNoVerify {
+		unsafe = append(unsafe, "--no-verify")
+	}
+	if err := userOrSwitch(cmd.Context(), "pause", "pause a task", "pause", args[0], unsafe...); err != nil {
 		return err
 	}
 	o := lifecycle.PauseOptions{Force: pauseForce, NoVerify: pauseNoVerify}
