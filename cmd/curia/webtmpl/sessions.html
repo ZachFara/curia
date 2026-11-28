@@ -1,0 +1,6 @@
+{{define "body"}}<div data-panel="sessions/main">{{template "panel-main" .}}</div>{{end}}
+{{define "panel-main"}}<p>{{.Data.Needs}} needs you, {{.Data.Review}} review ready, {{.Data.Working}} working, {{len .Data.Rows}} total</p>
+{{if .Data.Rows}}<table><tr><th>State</th><th>Repo</th><th>Task</th><th>Model</th><th>Context</th><th>Cost</th><th>Age</th></tr>
+{{range .Data.Rows}}<tr id="s-{{.ID}}"><td>{{.Glyph}} {{.State}}</td><td>{{.Repo}}{{if .Subs}}<details><summary>{{len .Subs}} sub-agents</summary><ul>{{range .Subs}}<li>{{.Glyph}} {{.Label}} {{.Type}} {{.Desc}} ({{.Age}})</li>{{end}}</ul></details>{{end}}</td><td>{{.Task}}</td><td>{{.Model}}</td><td>{{.Context}}</td><td>{{.Cost}}</td><td>{{.Age}}</td></tr>
+{{end}}</table>{{else}}<p>none</p>{{end}}
+{{end}}

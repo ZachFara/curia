@@ -530,7 +530,7 @@ func TestServewebPagesHoldNoForbiddenData(t *testing.T) {
 		}
 	}
 	// the pages do show the data they are for
-	if b := servewebBody(t, f.do(http.MethodGet, "/", cookie, nil)); !strings.Contains(b, "plain task") {
+	if b := servewebBody(t, f.do(http.MethodGet, "/board", cookie, nil)); !strings.Contains(b, "plain task") {
 		t.Errorf("the board does not show the task")
 	}
 	if b := servewebBody(t, f.do(http.MethodGet, "/timeline", cookie, nil)); !strings.Contains(b, "Which index?") {

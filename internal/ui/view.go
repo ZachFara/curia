@@ -121,6 +121,15 @@ func rowIcon(s model.Session) string {
 	return stateIcon(s.State)
 }
 
+// SessionGlyph is the state glyph of s and its word, for views that cannot
+// rely on color (the web app): "review ready" for a review-ready session.
+func SessionGlyph(s model.Session) (glyph, label string) {
+	if reviewReady(s) {
+		return rowIcon(s), "review ready"
+	}
+	return rowIcon(s), strings.ReplaceAll(string(s.State), "_", " ")
+}
+
 // stateStyle colors the state cell of s: blue when review-ready, green
 // working, yellow when it waits on the user; the glyphs differ too, so the
 // colors are never the only cue. Idle stays plain; ended and stale are
