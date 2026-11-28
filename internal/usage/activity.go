@@ -179,7 +179,10 @@ type ActivityOpts struct {
 }
 
 // Span is a closed stretch of agent time.
-type Span struct{ Start, End time.Time }
+type Span struct {
+	Start, End time.Time
+	Class      string // the activity class of the stretch
+}
 
 // ActivityTime is one session's time per class and the spans it came from.
 type ActivityTime struct {
@@ -389,7 +392,7 @@ func (r *activityRun) add(class string, a, b time.Time) {
 	a, b = laterOf(a, r.o.Since), earlierOf(b, r.o.Now)
 	if b.After(a) {
 		r.out.ByClass[class] += b.Sub(a)
-		r.out.Spans = append(r.out.Spans, Span{a, b})
+		r.out.Spans = append(r.out.Spans, Span{a, b, class})
 	}
 }
 

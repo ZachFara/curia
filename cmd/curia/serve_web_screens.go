@@ -29,6 +29,7 @@ type webCtx struct {
 	CSRF   string
 	Param  string // the {x} segment of a path such as /sessions/{id}
 	Write  bool   // serve.web_write
+	Query  url.Values
 }
 
 // webData returns the data a template shows.
@@ -163,7 +164,7 @@ func (g *webRegistry) nav(write bool) []webNav {
 }
 
 func (w *serveWeb) ctx(r *http.Request, sess servewebSession, param string) *webCtx {
-	return &webCtx{Ctx: r.Context(), Now: w.Now(), Device: sess.device, CSRF: sess.csrf, Param: param, Write: w.Write}
+	return &webCtx{Ctx: r.Context(), Now: w.Now(), Device: sess.device, CSRF: sess.csrf, Param: param, Write: w.Write, Query: r.URL.Query()}
 }
 
 func (w *serveWeb) view(s *webScreen, c *webCtx, data any) webView {

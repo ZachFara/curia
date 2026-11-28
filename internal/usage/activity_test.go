@@ -202,8 +202,8 @@ func TestActivityStrayPostIgnored(t *testing.T) {
 }
 
 func TestActivityWallAndHeadline(t *testing.T) {
-	a := ActivityTime{Spans: []Span{{actAt(0), actAt(100)}, {actAt(100), actAt(200)}}}
-	b := ActivityTime{Spans: []Span{{actAt(50), actAt(300)}}}
+	a := ActivityTime{Spans: []Span{{actAt(0), actAt(100), ""}, {actAt(100), actAt(200), ""}}}
+	b := ActivityTime{Spans: []Span{{actAt(50), actAt(300), ""}}}
 	if got := WallTime(a, b); got != 300*time.Second {
 		t.Errorf("wall = %v", got)
 	}

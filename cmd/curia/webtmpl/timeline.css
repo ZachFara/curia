@@ -1,0 +1,10 @@
+svg.lanes { width: 100%; height: auto; max-width: 60rem; }
+svg.lanes text { font: 11px sans-serif; fill: currentColor; }
+svg.lanes text.group { font-weight: bold; }
+svg.lanes .bar.working { fill: #2e8b57; }
+svg.lanes .bar.waiting { fill: #d9a21b; }
+svg.lanes .bar.idle { fill: #b5b5b5; }
+svg.lanes .mark.ticket { fill: #c0392b; }
+svg.lanes .mark.answer { fill: #2c6fbb; }
+svg.lanes .mark.review { fill: #7d3c98; }
+svg.lanes .now { fill: currentColor; }
