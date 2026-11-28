@@ -59,7 +59,8 @@ type WatchEvent struct{ Key, Text string }
 
 // WatchDecide is what is new on an open pull request since seen (the keys already sent): a failed
 // check run, a conflict, a comment or review. forget lists keys to drop so the event can come
-// again (a conflict that was resolved). A pull request that is not open is quiet.
+// again (a conflict that was resolved). A pull request that is not open is quiet. The texts name
+// kinds only, never a comment body or an author: those are outside text and must not reach an agent.
 func WatchDecide(pr CIPR, comments []Comment, seen map[string]bool) (events []WatchEvent, forget []string) {
 	if pr.State != "OPEN" {
 		return nil, nil
@@ -72,7 +73,7 @@ func WatchDecide(pr CIPR, comments []Comment, seen map[string]bool) (events []Wa
 	for _, c := range pr.Checks {
 		switch c.Result {
 		case "failure", "timed_out", "error", "startup_failure":
-			add("fail:"+c.Name+"|"+c.URL, fmt.Sprintf("check %q %s (%s)", c.Name, c.Result, c.URL))
+			add("fail:"+c.Name+"|"+c.URL, fmt.Sprintf("check %q %s", c.Name, c.Result))
 		}
 	}
 	switch {
@@ -86,7 +87,7 @@ func WatchDecide(pr CIPR, comments []Comment, seen map[string]bool) (events []Wa
 		if c.State != "" {
 			what = "review (" + strings.ToLower(c.State) + ")"
 		}
-		add("c:"+c.ID, fmt.Sprintf("new %s from %s: %s", what, c.Author, c.Body))
+		add("c:"+c.ID, "new "+what) // never the author or the body: anyone can write them
 	}
 	return events, forget
 }
