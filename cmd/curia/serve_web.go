@@ -104,7 +104,7 @@ func servewebNew(o servewebOpts) *serveWeb {
 // handles reports whether path is one of the web routes.
 func (w *serveWeb) handles(path string) bool {
 	switch {
-	case path == "/login", path == "/events", strings.HasPrefix(path, "/static/"), strings.HasPrefix(path, "/p/"):
+	case path == "/login", path == "/events", path == "/usage", strings.HasPrefix(path, "/static/"), strings.HasPrefix(path, "/p/"):
 		return true
 	case strings.HasPrefix(path, "/w/"):
 		return w.Write
@@ -150,25 +150,11 @@ func (w *serveWeb) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		w.action(rw, r, route)
 		return
 	}
-	isW := strings.HasPrefix(route, "/w/")
-	switch {
-	case r.Method == http.MethodGet && !isW, r.Method == http.MethodHead && !isW:
-	case r.Method == http.MethodPost && route == "/login":
-		w.login(rw, r)
+	if route == "/usage" { // replaced by /charts (docs/web-app.md)
+		http.Redirect(rw, r, "/charts", http.StatusFound)
 		return
-	case r.Method == http.MethodPost && isW:
-		w.heldRoute(rw, r, route)
-		return
-	default:
-		allow := "GET, HEAD"
-		switch {
-		case route == "/login":
-			allow += ", POST"
-		case isW:
-			allow = "POST"
-		}
-		h.Set("Allow", allow)
-		w.text(rw, r, route, http.StatusMethodNotAllowed, "method not allowed")
+	}
+	if w.method(rw, r, route) {
 		return
 	}
 	if route == "/login" {
@@ -181,6 +167,32 @@ func (w *serveWeb) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.read(rw, r, route, key, sess)
+}
+
+// method answers the requests that are not a page read (login, held
+// actions) or refuses a method the route does not take; it reports whether it
+// answered.
+func (w *serveWeb) method(rw http.ResponseWriter, r *http.Request, route string) bool {
+	isW := strings.HasPrefix(route, "/w/")
+	switch {
+	case r.Method == http.MethodGet && !isW, r.Method == http.MethodHead && !isW:
+		return false
+	case r.Method == http.MethodPost && route == "/login":
+		w.login(rw, r)
+	case r.Method == http.MethodPost && isW:
+		w.heldRoute(rw, r, route)
+	default:
+		allow := "GET, HEAD"
+		switch {
+		case route == "/login":
+			allow += ", POST"
+		case isW:
+			allow = "POST"
+		}
+		rw.Header().Set("Allow", allow)
+		w.text(rw, r, route, http.StatusMethodNotAllowed, "method not allowed")
+	}
+	return true
 }
 
 // postShape refuses a state-changing request a browser could send from

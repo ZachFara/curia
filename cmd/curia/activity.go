@@ -103,10 +103,16 @@ type activityItem struct {
 	agent time.Duration
 }
 
+// activityOpts is the selection of curia time (its flags).
+type activityOpts struct {
+	Since                         time.Duration
+	Repo, Task, Session, By, Over string
+}
+
 // activityBuild classifies every session with events in the window.
 // rulesFor gives the rules table for a repository (see activityRulesFor).
-func activityBuild(ctx context.Context, st *store.Store, now time.Time, rulesFor func(repo string) *usage.ActivityRules, idleCap time.Duration, types []string) (activityReport, error) {
-	since := now.Add(-activitySince)
+func activityBuild(ctx context.Context, st *store.Store, now time.Time, rulesFor func(repo string) *usage.ActivityRules, idleCap time.Duration, types []string, o activityOpts) (activityReport, error) {
+	since := now.Add(-o.Since)
 	evs, err := st.ActivityEvents(ctx, since, "")
 	if err != nil {
 		return activityReport{}, err
@@ -117,7 +123,7 @@ func activityBuild(ctx context.Context, st *store.Store, now time.Time, rulesFor
 	}
 	var items []activityItem
 	for _, s := range sessions {
-		if len(evs[s.ID]) == 0 || !activityWanted(s) {
+		if len(evs[s.ID]) == 0 || !activityWanted(s, o) {
 			continue
 		}
 		live := s.State != model.StateEnded && s.State != model.StateStale
@@ -128,32 +134,32 @@ func activityBuild(ctx context.Context, st *store.Store, now time.Time, rulesFor
 		}
 		items = append(items, it)
 	}
-	rep := activitySummarize(items, since)
-	if activityOver != "" {
-		rep.Over = activityOver
-		rep.Buckets, err = activitySeries(items, since, now)
+	rep := activitySummarize(items, since, o.By)
+	if o.Over != "" {
+		rep.Over = o.Over
+		rep.Buckets, err = activitySeries(items, since, now, o.Over)
 	}
 	return rep, err
 }
 
 // activitySeries is the agent seconds of all items per --over bucket.
-func activitySeries(items []activityItem, since, now time.Time) ([]usage.Bucket, error) {
+func activitySeries(items []activityItem, since, now time.Time, over string) ([]usage.Bucket, error) {
 	var spans []usage.Span
 	for _, it := range items {
 		spans = append(spans, it.t.Spans...)
 	}
-	return usage.SpanSeries(spans, activityOver, since, now)
+	return usage.SpanSeries(spans, over, since, now)
 }
 
 // activityWanted applies --repo, --task and --session.
-func activityWanted(s model.Session) bool {
-	return (activityRepo == "" || s.Repo == activityRepo || filepath.Base(s.Repo) == activityRepo) &&
-		(activityTask == "" || s.TaskID == activityTask) && (activitySess == "" || s.ID == activitySess)
+func activityWanted(s model.Session, o activityOpts) bool {
+	return (o.Repo == "" || s.Repo == o.Repo || filepath.Base(s.Repo) == o.Repo) &&
+		(o.Task == "" || s.TaskID == o.Task) && (o.Session == "" || s.ID == o.Session)
 }
 
-// activitySummarize totals the items and groups them by activityBy.
-func activitySummarize(items []activityItem, since time.Time) activityReport {
-	rep := activityReport{Since: since.UTC().Format(time.RFC3339), By: activityBy, ByClass: map[string]float64{}, Background: map[string]float64{}, Rows: []activityRow{}, Sessions: []activitySession{}}
+// activitySummarize totals the items and groups them by by.
+func activitySummarize(items []activityItem, since time.Time, by string) activityReport {
+	rep := activityReport{Since: since.UTC().Format(time.RFC3339), By: by, ByClass: map[string]float64{}, Background: map[string]float64{}, Rows: []activityRow{}, Sessions: []activitySession{}}
 	byClass, bgClass := map[string]time.Duration{}, map[string]time.Duration{}
 	var all []usage.ActivityTime
 	var agent time.Duration
@@ -188,23 +194,23 @@ func activitySummarize(items []activityItem, since time.Time) activityReport {
 	for _, c := range usage.ActivityClasses {
 		if d := byClass[c]; d > 0 {
 			rep.ByClass[c] = d.Seconds()
-			if activityBy == "class" {
+			if by == "class" {
 				rep.Rows = append(rep.Rows, activityRow{Key: c, AgentSecs: d.Seconds()})
 			}
 		}
 	}
-	if activityBy != "class" {
-		rep.Rows = activityGroups(items)
+	if by != "class" {
+		rep.Rows = activityGroups(items, by)
 	}
 	return rep
 }
 
-// activityGroups groups the items by activityBy, largest agent time first.
-func activityGroups(items []activityItem) []activityRow {
+// activityGroups groups the items by, largest agent time first.
+func activityGroups(items []activityItem, by string) []activityRow {
 	groups := map[string][]usage.ActivityTime{}
 	rows := map[string]*activityRow{}
 	for _, it := range items {
-		key := map[string]string{"task": it.s.TaskID, "type": it.typ, "repo": it.s.Repo, "session": it.s.ID}[activityBy]
+		key := map[string]string{"task": it.s.TaskID, "type": it.typ, "repo": it.s.Repo, "session": it.s.ID}[by]
 		if key == "" {
 			key = "-"
 		}
@@ -248,7 +254,8 @@ func runActivity(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	defer func() { _ = st.Close() }()
-	rep, err := activityBuild(cmd.Context(), st, clock(), activityRulesFor(cfg.Activity.Rules), max(cfg.Activity.IdleCap, time.Minute), cfg.Activity.TaskTypes)
+	rep, err := activityBuild(cmd.Context(), st, clock(), activityRulesFor(cfg.Activity.Rules), max(cfg.Activity.IdleCap, time.Minute), cfg.Activity.TaskTypes,
+		activityOpts{Since: activitySince, Repo: activityRepo, Task: activityTask, Session: activitySess, By: activityBy, Over: activityOver})
 	if err != nil {
 		return err
 	}

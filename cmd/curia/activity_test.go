@@ -132,7 +132,7 @@ func TestActivityRepoRulesOverrideOnlyThatRepo(t *testing.T) {
 		}
 		return def
 	}
-	rep, err := activityBuild(context.Background(), st, fleetNow, rulesFor, 30*time.Minute, []string{"feat"})
+	rep, err := activityBuild(context.Background(), st, fleetNow, rulesFor, 30*time.Minute, []string{"feat"}, activityOpts{Since: 24 * time.Hour, By: "class"})
 	if err != nil {
 		t.Fatal(err)
 	}
