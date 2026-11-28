@@ -45,6 +45,8 @@ type fakeSource struct {
 	reviewsErr error
 	reviewRead int // calls of Reviews
 
+	subagents map[string][]model.Subagent
+
 	budget     Budget // the zero value unless a test sets one
 	budgetErr  error
 	budgetRead int // calls of Budget
@@ -79,6 +81,10 @@ func (f *fakeSource) Reviews(context.Context) (map[string]string, error) {
 		return nil, f.reviewsErr
 	}
 	return maps.Clone(f.reviews), nil
+}
+
+func (f *fakeSource) Subagents(context.Context) (map[string][]model.Subagent, error) {
+	return maps.Clone(f.subagents), nil
 }
 
 func (f *fakeSource) Tasks(context.Context) (map[string]model.Task, error) {
@@ -3534,5 +3540,33 @@ func TestPauseNoticeBusyOffersNoP(t *testing.T) {
 	p.key(key("y"))
 	if len(src.paused) != 0 || statusLine(p.m) == pausePromptText {
 		t.Errorf("P opened a prompt or paused %q for a busy task", src.paused)
+	}
+}
+
+func TestSpaceExpandsSessionSubagents(t *testing.T) {
+	m, _, src := newTest(t, ModePopup, threeSessions()...)
+	src.subagents = map[string][]model.Subagent{"a": {
+		{Key: "k1", AgentType: "Explore", Description: "find the store", Running: true, StartedAt: testNow.Add(-90 * time.Second)},
+		{Key: "k2", AgentType: "general-purpose", Description: "write tests", StartedAt: testNow.Add(-10 * time.Minute), EndedAt: testNow.Add(-2 * time.Minute)},
+	}}
+	m = refresh(t, m)
+	if rows := bodyLines(m); len(rows) != 3 {
+		t.Fatalf("collapsed rows = %q, want 3", rows)
+	}
+	m, _ = press(m, " ") // the cursor starts on session a
+	rows := bodyLines(m)
+	if len(rows) != 5 {
+		t.Fatalf("expanded rows = %q, want the session, its two sub-agents and two more sessions", rows)
+	}
+	for i, want := range [][]string{{"Explore", "find the store", "1m"}, {"general-purpose", "write tests", "8m"}} {
+		for _, w := range want {
+			if !strings.Contains(rows[i+1], w) {
+				t.Errorf("sub-agent row %q lacks %q", rows[i+1], w)
+			}
+		}
+	}
+	m, _ = press(m, "j", " ") // on a sub-agent row, Space collapses
+	if rows := bodyLines(m); len(rows) != 3 {
+		t.Errorf("after collapsing rows = %q, want 3", rows)
 	}
 }

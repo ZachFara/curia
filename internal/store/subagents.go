@@ -1,0 +1,124 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"slices"
+	"time"
+
+	"github.com/ZachFara/curia/internal/model"
+	"github.com/ZachFara/curia/internal/sanitize"
+)
+
+// Bounds of the untrusted text a sub-agent row keeps, in runes.
+const (
+	maxSubagentType = 64
+	maxSubagentDesc = 120
+	// maxSubagentRows is how many rows ListSubagents returns per session, newest first.
+	maxSubagentRows = 20
+)
+
+// OpenSubagent records a sub-agent that started (PreToolUse of Agent or
+// Task) as running. A key already stored is left alone.
+func (t *Tx) OpenSubagent(ctx context.Context, sessionID, key, agentType, description string, now time.Time) error {
+	_, err := t.tx.ExecContext(ctx, `
+INSERT OR IGNORE INTO subagents (session_id, key, agent_type, description, state, started_at)
+VALUES (?, ?, ?, ?, 'running', ?)`,
+		sessionID, key, sanitize.Line(agentType, maxSubagentType), sanitize.Line(description, maxSubagentDesc), formatTime(now))
+	return failIf("open sub-agent of", sessionID, err)
+}
+
+// CloseSubagent finishes the sub-agent a SubagentStop names: the running
+// row with key agentID, else the oldest running one of agentType (any type
+// when agentType is empty). It does nothing when none matches.
+func (t *Tx) CloseSubagent(ctx context.Context, sessionID, agentID, agentType string, now time.Time) error {
+	_, err := t.tx.ExecContext(ctx, `
+UPDATE subagents SET state = 'finished', ended_at = ?
+WHERE rowid = (SELECT rowid FROM subagents
+  WHERE session_id = ? AND state = 'running' AND (key = ? OR agent_type = ? OR ? = '')
+  ORDER BY key = ? DESC, started_at, rowid LIMIT 1)`,
+		formatTime(now), sessionID, agentID, agentType, agentType, agentID)
+	return failIf("close sub-agent of", sessionID, err)
+}
+
+// ReconcileSubagents makes the running rows of a session match live, the
+// running subagents a Stop's background_tasks lists (Key is their agent_id):
+// a listed one is the row with that key, else it takes over (re-keys) the
+// oldest running row of its type, else it is new; every other running row
+// is finished.
+func (t *Tx) ReconcileSubagents(ctx context.Context, sessionID string, live []model.Subagent, now time.Time) error {
+	keep := make([]string, 0, len(live))
+	for _, l := range live {
+		keep = append(keep, l.Key)
+	}
+	for _, l := range live {
+		typ := sanitize.Line(l.AgentType, maxSubagentType)
+		var n int
+		if err := t.tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM subagents WHERE session_id = ? AND key = ?`, sessionID, l.Key).Scan(&n); err != nil {
+			return failIf("reconcile sub-agents of", sessionID, err)
+		}
+		var err error
+		if n == 0 {
+			var res sql.Result
+			res, err = t.tx.ExecContext(ctx, `
+UPDATE subagents SET key = ? WHERE rowid = (SELECT rowid FROM subagents
+  WHERE session_id = ? AND state = 'running' AND agent_type = ? AND key NOT IN (SELECT value FROM json_each(?))
+  ORDER BY started_at, rowid LIMIT 1)`, l.Key, sessionID, typ, jsonList(keep))
+			if err == nil {
+				if adopted, _ := res.RowsAffected(); adopted == 0 {
+					err = t.OpenSubagent(ctx, sessionID, l.Key, l.AgentType, l.Description, now)
+				}
+			}
+		}
+		if err != nil {
+			return failIf("reconcile sub-agents of", sessionID, err)
+		}
+	}
+	_, err := t.tx.ExecContext(ctx, `
+UPDATE subagents SET state = 'finished', ended_at = ?
+WHERE session_id = ? AND state = 'running' AND key NOT IN (SELECT value FROM json_each(?))`,
+		formatTime(now), sessionID, jsonList(keep))
+	return failIf("reconcile sub-agents of", sessionID, err)
+}
+
+// jsonList is keys as a JSON array, for json_each.
+func jsonList(keys []string) string {
+	b, _ := json.Marshal(keys) // a []string always marshals
+	return string(b)
+}
+
+// ListSubagents returns each session's sub-agent rows, the newest
+// maxSubagentRows first, by session id; a session with none is absent.
+func (s *Store) ListSubagents(ctx context.Context) (map[string][]model.Subagent, error) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT session_id, key, agent_type, description, state = 'running', started_at, ended_at
+FROM subagents ORDER BY started_at DESC, rowid DESC`)
+	if err != nil {
+		return nil, fail("list sub-agents", "", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string][]model.Subagent{}
+	for rows.Next() {
+		var id, started string
+		var ended sql.NullString
+		var sub model.Subagent
+		if err = rows.Scan(&id, &sub.Key, &sub.AgentType, &sub.Description, &sub.Running, &started, &ended); err != nil {
+			return nil, fail("list sub-agents", "", err)
+		}
+		if len(out[id]) >= maxSubagentRows {
+			continue
+		}
+		if sub.StartedAt, err = parseTime(sql.NullString{String: started, Valid: true}); err == nil {
+			sub.EndedAt, err = parseTime(ended)
+		}
+		if err != nil {
+			return nil, fail("list sub-agents", "", err)
+		}
+		out[id] = append(out[id], sub)
+	}
+	for _, subs := range out {
+		slices.Reverse(subs) // oldest first, as they ran
+	}
+	return out, failIf("list sub-agents", "", rows.Err())
+}

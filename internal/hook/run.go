@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -138,16 +139,16 @@ func Run(ctx context.Context, kind model.EventKind, payload []byte, env Env, st 
 		defer func() { _ = st.InheritAway(ctx, ev.SessionID) }()
 	}
 	if kind == model.Stop {
-		return runStop(ctx, ev, start, st, cfg)
+		return runStop(ctx, ev, payload, start, st, cfg)
 	}
 	if kind == model.UserPromptSubmit && confirms(ev.Prompt) {
 		return runConfirming(ctx, ev, start, st, cfg)
 	}
 	var out model.Session
 	var readErr error
-	err = st.UpdateSession(ctx, ev.SessionID, func(s model.Session, _ bool) model.Session {
+	err = st.UpdateSessionTx(ctx, ev.SessionID, func(tx *store.Tx, s model.Session, _ bool) (model.Session, error) {
 		out, readErr = apply(s, ev, start, cfg, nil)
-		return out
+		return out, trackSubagent(ctx, tx, ev, nil)
 	})
 	if err != nil {
 		return Result{}, err
@@ -220,6 +221,27 @@ func runConfirming(ctx context.Context, ev model.Event, start *startInfo, st *st
 	return Result{Session: out}, readErr
 }
 
+// trackSubagent keeps the session's sub-agent rows (S3) in step with ev, on
+// the transaction of its session update: PreToolUse of Agent or Task opens a
+// row, SubagentStop of an Agent's subagent (not a helper) finishes one, a
+// Stop that lists its background tasks (live) reconciles them, and a new
+// session's SessionStart finishes what the old one left running.
+func trackSubagent(ctx context.Context, tx *store.Tx, ev model.Event, live []model.Subagent) error {
+	switch {
+	case ev.Kind == model.PreToolUse && (ev.ToolName == "Task" || ev.ToolName == "Agent"):
+		// The tool_use_id is the key; a payload without one gets a time-made key.
+		key := cmp.Or(ev.ToolUseID, "t"+strconv.FormatInt(ev.At.UnixNano(), 36))
+		return tx.OpenSubagent(ctx, ev.SessionID, key, ev.SubagentType, ev.SubagentDesc, ev.At)
+	case ev.Kind == model.SubagentStop && !ev.HelperAgent:
+		return tx.CloseSubagent(ctx, ev.SessionID, ev.AgentID, ev.SubagentType, ev.At)
+	case ev.Kind == model.Stop && ev.BackgroundKnown:
+		return tx.ReconcileSubagents(ctx, ev.SessionID, live, ev.At)
+	case ev.Kind == model.SessionStart && ev.Source != "compact":
+		return tx.ReconcileSubagents(ctx, ev.SessionID, nil, ev.At)
+	}
+	return nil
+}
+
 // maxReason is the most runes a whole Stop reason may hold (plan section
 // 4.9, Plan 2's bound).
 const maxReason = 4000
@@ -235,7 +257,7 @@ type stopClaims struct {
 // answers and instructions claimed and its open blocking tickets counted on
 // the same transaction. The block line is written only once the transaction
 // has committed, so nothing is announced unless its claim is stored.
-func runStop(ctx context.Context, ev model.Event, start *startInfo, st *store.Store, cfg config.Config) (Result, error) {
+func runStop(ctx context.Context, ev model.Event, payload []byte, start *startInfo, st *store.Store, cfg config.Config) (Result, error) {
 	var out model.Session
 	var claimed stopClaims
 	var errs error
@@ -247,7 +269,7 @@ func runStop(ctx context.Context, ev model.Event, start *startInfo, st *store.St
 			return open
 		})
 		errs = errors.Join(readErr, claimErr)
-		return out, nil
+		return out, trackSubagent(ctx, tx, ev, backgroundSubagents(payload))
 	})
 	if err != nil {
 		return Result{}, err

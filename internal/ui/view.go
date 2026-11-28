@@ -317,6 +317,9 @@ func (m Model) titles(cols []column) []string {
 // and the TASK cell is empty without a task.
 func (m Model) cells(r row, cols []column, now time.Time) []string {
 	out := make([]string, len(cols))
+	if r.kind == rowSub {
+		return m.subCells(r.sub, cols, now)
+	}
 	for i, c := range cols {
 		switch c {
 		case colState:
@@ -335,6 +338,31 @@ func (m Model) cells(r row, cols []column, now time.Time) []string {
 			out[i] = m.resText(r)
 		default:
 			out[i] = Cell(m.cellText(r.s, c))
+		}
+	}
+	return out
+}
+
+// subCells are the cells of a sub-agent row: its state glyph, its type
+// indented under the window cell, its description in the update column and
+// its age (while it runs, else how long it ran).
+func (m Model) subCells(sub model.Subagent, cols []column, now time.Time) []string {
+	out := make([]string, len(cols))
+	glyph, end := "✓", sub.EndedAt
+	if sub.Running {
+		glyph, end = "◐", now
+	}
+	for i, c := range cols {
+		switch c {
+		case colWindow:
+			out[i] = "  " + glyph + " " + Cell(sub.AgentType)
+			if !slices.Contains(cols, colUpdate) { // the narrow tables have no update column
+				out[i] += " " + Cell(sub.Description)
+			}
+		case colUpdate:
+			out[i] = Cell(sub.Description)
+		case colAge:
+			out[i] = Age(sub.StartedAt, end)
 		}
 	}
 	return out

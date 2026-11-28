@@ -42,6 +42,9 @@ const (
 // counts.
 type Source interface {
 	Sessions(ctx context.Context) ([]model.Session, error)
+	// Subagents returns each session's sub-agent rows, oldest first, by
+	// session id, for the rows Space expands (S3).
+	Subagents(ctx context.Context) (map[string][]model.Subagent, error)
 	// OpenDecisions counts the open tickets by session id and mode; only
 	// the popup reads it.
 	OpenDecisions(ctx context.Context) (map[string]model.OpenCount, error)
@@ -148,19 +151,20 @@ type Model struct {
 	now  func() time.Time
 	mode Mode
 
-	sessions []model.Session            // the last good read, in Source order
-	counts   map[string]model.OpenCount // the last good OpenDecisions read; replaced, never mutated
-	tasks    map[string]model.Task      // the last good Tasks read; replaced, never mutated
-	reviews  map[string]string          // the last good Reviews read; replaced, never mutated
-	budget   Budget                     // the last good Budget read; replaced, never mutated
-	names    map[string]string          // window id to window name; replaced, never mutated
-	live     []tmux.Pane                // the panes of the last window-name read: the server jumps and kills reach
-	expanded map[string]bool            // team ids shown expanded; replaced, never mutated
-	rows     []row                      // the units that pass the filter, as rows
-	cursor   int                        // index of the selected row
-	selected rowKey                     // the selected row, kept across refreshes
-	selTeam  string                     // the selected row's team, to find its group row once collapsed
-	offset   int                        // index of the first row on screen
+	sessions []model.Session             // the last good read, in Source order
+	counts   map[string]model.OpenCount  // the last good OpenDecisions read; replaced, never mutated
+	tasks    map[string]model.Task       // the last good Tasks read; replaced, never mutated
+	reviews  map[string]string           // the last good Reviews read; replaced, never mutated
+	subs     map[string][]model.Subagent // the last good Subagents read; replaced, never mutated
+	budget   Budget                      // the last good Budget read; replaced, never mutated
+	names    map[string]string           // window id to window name; replaced, never mutated
+	live     []tmux.Pane                 // the panes of the last window-name read: the server jumps and kills reach
+	expanded map[string]bool             // team ids, and "sub:"+session id of sessions with their sub-agents shown; replaced, never mutated
+	rows     []row                       // the units that pass the filter, as rows
+	cursor   int                         // index of the selected row
+	selected rowKey                      // the selected row, kept across refreshes
+	selTeam  string                      // the selected row's team, to find its group row once collapsed
+	offset   int                         // index of the first row on screen
 
 	width, height int // 0 until the first WindowSizeMsg: no limit
 
@@ -220,6 +224,7 @@ const (
 	rowGroup                // a collapsed team: its lead's cells, its worst member's state
 	rowLead                 // an expanded team's lead
 	rowMate                 // a teammate, under its expanded lead
+	rowSub                  // a sub-agent, under its expanded session
 )
 
 // row is one row of the table.
@@ -229,6 +234,7 @@ type row struct {
 	team    string          // the team id; "" for a solo row
 	worst   model.Session   // a group row's worst member
 	members []model.Session // a group row's lead and teammates
+	sub     model.Subagent  // a sub-agent row's sub-agent; s is its session
 }
 
 // rowKey names a row across refreshes: a group row and its expanded lead
@@ -236,9 +242,10 @@ type row struct {
 type rowKey struct {
 	id    string
 	group bool
+	sub   string // a sub-agent row's key
 }
 
-func (r row) key() rowKey { return rowKey{id: r.s.ID, group: r.kind == rowGroup} }
+func (r row) key() rowKey { return rowKey{id: r.s.ID, group: r.kind == rowGroup, sub: r.sub.Key} }
 
 // unit is a group row's team as a fleet.Unit: its lead, its teammates and
 // its worst member.
@@ -264,6 +271,7 @@ type refreshMsg struct {
 	counts     map[string]model.OpenCount
 	tasks      map[string]model.Task
 	reviews    map[string]string
+	subs       map[string][]model.Subagent
 	budget     Budget
 	names      map[string]string
 	live       []tmux.Pane
@@ -271,6 +279,7 @@ type refreshMsg struct {
 	countsErr  error
 	tasksErr   error
 	reviewsErr error
+	subsErr    error
 	budgetErr  error
 	chain      int
 }
@@ -426,6 +435,7 @@ func (m Model) refresh() tea.Cmd {
 		defer cancel()
 		msg := refreshMsg{chain: chain}
 		msg.sessions, msg.err = src.Sessions(ctx)
+		msg.subs, msg.subsErr = src.Subagents(ctx)
 		if popup {
 			msg.counts, msg.countsErr = src.OpenDecisions(ctx)
 			msg.tasks, msg.tasksErr = src.Tasks(ctx)
@@ -509,9 +519,12 @@ func (m Model) keyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // budget when a read fails, and shows the first error.
 func (m Model) applyRefresh(msg refreshMsg) Model {
 	m.names, m.live = msg.names, msg.live
-	m.err = cmp.Or(msg.err, msg.countsErr, msg.tasksErr, msg.reviewsErr, msg.budgetErr)
+	m.err = cmp.Or(msg.err, msg.subsErr, msg.countsErr, msg.tasksErr, msg.reviewsErr, msg.budgetErr)
 	if msg.err == nil {
 		m.sessions = msg.sessions
+	}
+	if msg.subsErr == nil {
+		m.subs = msg.subs
 	}
 	if msg.countsErr == nil {
 		m.counts = msg.counts
@@ -683,11 +696,11 @@ func (m Model) buildRows() []row {
 		team := u.Lead.TeamID
 		switch {
 		case len(u.Teammates) == 0:
-			rows = append(rows, row{kind: rowSolo, s: u.Lead})
+			rows = m.withSubagents(rows, row{kind: rowSolo, s: u.Lead})
 		case m.filter != "" || m.expanded[team]:
-			rows = append(rows, row{kind: rowLead, s: u.Lead, team: team})
+			rows = m.withSubagents(rows, row{kind: rowLead, s: u.Lead, team: team})
 			for _, s := range u.Teammates {
-				rows = append(rows, row{kind: rowMate, s: s, team: team})
+				rows = m.withSubagents(rows, row{kind: rowMate, s: s, team: team})
 			}
 		default:
 			rows = append(rows, row{kind: rowGroup, s: u.Lead, team: team, worst: u.Worst, members: members})
@@ -695,6 +708,21 @@ func (m Model) buildRows() []row {
 	}
 	return rows
 }
+
+// withSubagents appends r and, when its session's sub-agents are shown, a
+// row for each.
+func (m Model) withSubagents(rows []row, r row) []row {
+	rows = append(rows, r)
+	if m.expanded[subKey(r.s.ID)] {
+		for _, sub := range m.subs[r.s.ID] {
+			rows = append(rows, row{kind: rowSub, s: r.s, team: r.team, sub: sub})
+		}
+	}
+	return rows
+}
+
+// subKey is the expanded map's key for a session's sub-agent rows.
+func subKey(id string) string { return "sub:" + id }
 
 // sourceUnits groups the sessions into fleet.Units, kept in the Source's
 // order: a unit stands where its first member is. For the ranked sessions
@@ -816,25 +844,35 @@ func (m Model) current() (row, bool) {
 func (m Model) shownSessions() int {
 	n := 0
 	for _, r := range m.rows {
-		n += max(len(r.members), 1)
+		if r.kind != rowSub {
+			n += max(len(r.members), 1)
+		}
 	}
 	return n
 }
 
 // toggleTeam expands the team of the selected group row, or collapses that
-// of the selected lead row; on any other row it does nothing.
+// of the selected lead row; on a session with sub-agents (solo or teammate)
+// it shows or hides their rows, and on a sub-agent row it hides them; on any
+// other row it does nothing.
 func (m Model) toggleTeam() Model {
 	r, ok := m.current()
-	if !ok || (r.kind != rowGroup && r.kind != rowLead) {
+	subs := r.kind == rowSub || ((r.kind == rowSolo || r.kind == rowMate) && len(m.subs[r.s.ID]) > 0)
+	if !ok || (r.kind != rowGroup && r.kind != rowLead && !subs) {
 		return m
 	}
 	exp := maps.Clone(m.expanded)
 	if exp == nil {
 		exp = map[string]bool{}
 	}
-	if r.kind == rowGroup {
+	switch {
+	case subs && r.kind == rowSub:
+		delete(exp, subKey(r.s.ID))
+	case subs:
+		exp[subKey(r.s.ID)] = !exp[subKey(r.s.ID)]
+	case r.kind == rowGroup:
 		exp[r.team] = true
-	} else {
+	default:
 		delete(exp, r.team)
 	}
 	m.expanded = exp

@@ -192,6 +192,11 @@ func (s storeSource) OpenDecisions(ctx context.Context) (map[string]model.OpenCo
 	return s.st.OpenCounts(ctx, now)
 }
 
+// Subagents returns each session's sub-agent rows, for the rows Space expands.
+func (s storeSource) Subagents(ctx context.Context) (map[string][]model.Subagent, error) {
+	return s.st.ListSubagents(ctx)
+}
+
 // Tasks returns every task by id, for the TASK column.
 func (s storeSource) Tasks(ctx context.Context) (map[string]model.Task, error) {
 	tasks, err := s.st.ListTasks(ctx, store.TaskFilter{})
