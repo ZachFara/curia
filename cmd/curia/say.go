@@ -21,6 +21,7 @@ import (
 	"github.com/ZachFara/curia/internal/deliver"
 	"github.com/ZachFara/curia/internal/fleet"
 	"github.com/ZachFara/curia/internal/gitops"
+	"github.com/ZachFara/curia/internal/lifecycle"
 	"github.com/ZachFara/curia/internal/message"
 	"github.com/ZachFara/curia/internal/model"
 	"github.com/ZachFara/curia/internal/route"
@@ -59,6 +60,10 @@ var saySleep = func(ctx context.Context, d time.Duration) error {
 		return nil
 	}
 }
+
+// saySessionWait is how long a new session waits for its agent's first hook.
+// Tests replace it.
+var saySessionWait = lifecycle.SpawnWait
 
 func init() {
 	rootCmd.AddCommand(&cobra.Command{
@@ -299,6 +304,8 @@ func sayWhat(out model.MessageOutcome) string {
 	note := sanitize.Line(out.Note, sayNoteLimit)
 	ref := sanitize.Line(m.ResultRef, 20)
 	switch {
+	case m.Status == model.MsgDelivered && m.DeliveredVia == model.ViaApplied && m.Kind == model.KindSession:
+		return "started an agent in a new window (" + ref + ")"
 	case m.Status == model.MsgDelivered && m.DeliveredVia == model.ViaApplied && m.Kind == model.KindTask:
 		return "filed as " + ref + " (backlog)"
 	case m.Status == model.MsgDelivered && m.DeliveredVia == model.ViaApplied:
@@ -471,6 +478,8 @@ func (s *saySource) apply(ctx context.Context, m model.Message) model.MessageOut
 		return s.applyRule(ctx, m, now)
 	case model.KindTask:
 		return s.applyTask(ctx, m, now)
+	case model.KindSession:
+		return s.applySession(ctx, m, now)
 	}
 	out, err := deliver.Message(ctx, s.st, s.tm, s.log, m.ID, now)
 	if err != nil {
@@ -512,6 +521,21 @@ func (s *saySource) applyTask(ctx context.Context, m model.Message, now time.Tim
 		return s.unapplied(ctx, m, "the task was not filed: "+err.Error())
 	}
 	return s.applied(ctx, m, stored.ID, "task", now)
+}
+
+// applySession opens a window with a new agent for session m (no task, no
+// worktree) and marks m applied with its pane id. A window that opened but
+// whose agent did not report is applied too, with the problem as the note.
+func (s *saySource) applySession(ctx context.Context, m model.Message, now time.Time) model.MessageOutcome {
+	pane, _, err := lifecycle.SpawnSession(ctx, s.st, s.tm, m, saySessionWait)
+	if pane.ID == "" {
+		return s.unapplied(ctx, m, "no window was opened: "+err.Error())
+	}
+	out := s.applied(ctx, m, pane.ID, "window", now)
+	if err != nil && out.Note == "" {
+		out.Note = sanitize.Line(err.Error(), sayNoteLimit)
+	}
+	return out
 }
 
 // applied marks m applied as ref; if that fails, m stays queued and the

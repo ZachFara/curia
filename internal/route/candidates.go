@@ -150,7 +150,7 @@ func Resolve(a message.Address, cands []Candidate, aliases map[string]string) []
 // one repository mean that repository, not an ambiguity. Anything else is
 // returned as it is.
 func ForKind(kind model.MessageKind, matches, cands []Candidate) []Candidate {
-	if len(matches) < 2 || (kind != model.KindRule && kind != model.KindTask) {
+	if len(matches) < 2 || (kind != model.KindRule && kind != model.KindTask && kind != model.KindSession) {
 		return matches
 	}
 	repo := matches[0].Repo
@@ -215,9 +215,9 @@ func Settle(kind model.MessageKind, c Candidate, cands []Candidate) (Target, err
 			return Target{}, refuse("%s has no repository", c.Key)
 		}
 		return Target{Repo: c.Repo}, nil
-	case model.KindTask:
+	case model.KindTask, model.KindSession:
 		if c.Type == TargetGlobal {
-			return Target{}, refuse("a task needs a repository, not global")
+			return Target{}, refuse("a %s needs a repository, not global", kind)
 		}
 		if c.Repo == "" {
 			return Target{}, refuse("%s has no repository", c.Key)
