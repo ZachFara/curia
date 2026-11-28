@@ -37,11 +37,29 @@ BOUNDARY_LINTERS   := depguard
 # Every tracked or untracked-but-not-ignored Go file (skips .scratch/ etc.).
 GO_FILES = $$(git ls-files --cached --others --exclude-standard -- '*.go')
 
-.PHONY: shard-matrices test-unit-store test-unit-rest check check-fast check-gates check-static size-report latency-names test-unit test-latency test-unit-cmd check-shards test-staged tools fmt fmt-check lint complexity boundaries suppressions vet staticcheck deadcode layout install-script test build release-snapshot clean
+.PHONY: shard-matrices test-unit-store test-unit-rest check check-local check-fast check-gates check-static size-report latency-names test-unit test-latency test-unit-cmd check-shards test-staged tools fmt fmt-check lint complexity boundaries suppressions vet staticcheck deadcode layout install-script test build release-snapshot clean
 
 ## check: run every gate, in order, under the lock. CI runs this; run it by hand for the full gate.
 check:
 	@scripts/with-test-lock.sh $(MAKE) --no-print-directory check-gates
+
+## check-local: the integrator's local gate: every CI step in order on this Mac (check-static, test-unit-store, test-unit-rest, each test-unit-cmd shard, test-latency), stopping at the first failure; logs in .scratch/check-local/. The plain `check` hits Go's 10-minute timeout here.
+SUBMAKE = $(MAKE) --no-print-directory
+check-local:
+	@mkdir -p .scratch/check-local; \
+	step() { \
+		log=".scratch/check-local/$$1.log"; label="$$2"; shift 2; \
+		if $(SUBMAKE) "$$@" >"$$log" 2>&1; then echo "PASS $$label"; \
+		else echo "FAIL $$label (log: $$log)"; grep -E -e '--- FAIL' -e '^FAIL' -e 'panic' "$$log" || true; exit 1; fi; \
+	}; \
+	step check-static check-static check-static; \
+	step test-unit-store test-unit-store test-unit-store; \
+	step test-unit-rest test-unit-rest test-unit-rest; \
+	for i in $$(seq 0 $$(($(CMD_SHARDS) - 1))); do \
+		step test-unit-cmd-$$i "test-unit-cmd SHARD=$$i" test-unit-cmd SHARD=$$i; \
+	done; \
+	step test-latency test-latency test-latency; \
+	echo "==> make check-local: all steps passed"
 
 ## check-fast: the pre-commit gate, no lock: static checks and build only. No tests: run `make test-staged` or a narrow `go test -run` yourself; CI runs every test and is required to merge.
 check-fast: check-static

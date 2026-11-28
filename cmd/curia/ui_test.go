@@ -97,7 +97,7 @@ func TestUICommandShowsReconciledRankedSessions(t *testing.T) {
 	if !strings.Contains(lines[0], "SESSION:WINDOW") {
 		t.Errorf("header %q is not the popup's", lines[0])
 	}
-	for i, want := range []string{"model-waiting", "model-working", "model-gone"} {
+	for i, want := range []string{"model-waiting", "model-gone", "model-working"} { // needs you first, then newest activity
 		if !strings.Contains(lines[i+1], want) {
 			t.Errorf("row %d = %q, want %s:\n%s", i+1, lines[i+1], want, run.view)
 		}

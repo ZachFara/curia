@@ -61,6 +61,17 @@ var keyPolicy = map[string]Policy{
 	"resources.enabled":                    PolicyNone,      // the spec's F28 table: nothing
 	"resources.interval":                   PolicyNone,      // monitor.* and resources.*: a repository cannot change when Curia samples
 	"monitor.autostart":                    PolicyNone,
+	"agent.create_task":                    PolicyFalse,
+	"agent.edit_task":                      PolicyFalse,
+	"agent.mark_ready":                     PolicyFalse,
+	"agent.spawn":                          PolicyFalse,
+	"agent.pause":                          PolicyFalse,
+	"agent.resume":                         PolicyFalse,
+	"agent.clean":                          PolicyFalse,
+	"agent.approve_merge":                  PolicyFalse,
+	"agent.push":                           PolicyFalse,
+	"agent.answer_ticket":                  PolicyFalse,
+	"agent.repos":                          PolicyNone, // the loosening table lives in the user file only (decision 0046)
 	"tasks.agent_filed.level":              PolicyLevel,
 	"tasks.agent_filed.max_per_day":        PolicyLower,
 	"serve.web":                            PolicyNone, // widens the network surface (F26)
