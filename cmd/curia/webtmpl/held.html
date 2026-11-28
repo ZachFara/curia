@@ -1,0 +1,4 @@
+{{define "body"}}<p>Nothing has happened yet. Confirm within 10 minutes to do exactly this:</p>
+<blockquote>{{.Data.Text}}</blockquote>
+<form method="post" action="/w/confirm"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="id" value="{{.Data.ID}}"><button type="submit">Confirm</button></form>
+<p><a href="{{.Data.Back}}">Cancel</a></p>{{end}}

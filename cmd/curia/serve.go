@@ -281,6 +281,10 @@ func serveHandler(d serveDeps) http.Handler {
 
 // ServeHTTP routes by the exact escaped path, never redirecting.
 func (e *serveEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if e.d.Web != nil && r.URL.EscapedPath() == "/events" { // a stream lives long: it must not hold one of the few in-flight slots
+		e.d.Web.ServeHTTP(w, r)
+		return
+	}
 	select {
 	case e.slots <- struct{}{}:
 		defer func() { <-e.slots }()

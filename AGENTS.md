@@ -46,7 +46,7 @@ Gitignored: `.scratch/` (the only place for throwaway work), `.superpowers/`, `.
 - **Config keys carry a policy:** a struct field, a default and ONE `keyPolicy` line in `internal/config/policy.go`, or `TestEveryKeyHasAPolicy` fails; a repository file cannot change a key by default.
 - **Monitor jobs register in one list:** `monitorJobs` in `cmd/curia/monitor.go`; each runs under its own deadline, claims its work with one UPDATE before the side effect, and nothing may depend on the monitor running (decision 0038).
 - **MCP tools, install rules and the budget-stop list change together:** `mcp.Tools`, `toolRules` in `internal/install/settings.go`, `curiaTools` in `internal/hook/decide.go`.
-- **Web routes:** add to `servewebRoutes` (read) or `servewebWriteRoutes` (state change, passes `guard`) in `cmd/curia/serve_web*.go`.
+- **Web screens register themselves.** A screen is `cmd/curia/serve_web_<name>.go` plus `webtmpl/<name>.html`, calling `registerWebScreen` from its own `init` (`serve_web_screens.go`; a duplicate name, path or order panics at start-up). Its writes go in `Writes` (held by `serve_web_hold.go`, run on `POST /w/confirm`); never add a route to `serve_web.go` or build a second guard. Decision 0045, `docs/web-app.md`.
 - **Lint limits** (decision 0002): cyclomatic 15, cognitive 20, nestif 4, functions at most 60 lines and 40 statements. No lint suppression of any kind.
 
 ## Run, test, lint

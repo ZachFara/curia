@@ -1,0 +1,6 @@
+{{define "body"}}<div data-panel="board/main">{{template "panel-main" .}}</div>{{end}}
+{{define "panel-main"}}{{range .Data}}<h2>{{.Heading}} ({{.Count}})</h2>
+{{if .Cards}}<table><tr><th>Task</th><th>Title</th><th>Repo</th><th>P</th>{{if $.Write}}<th>Move</th>{{end}}</tr>
+{{range .Cards}}<tr><td>{{.ID}}</td><td>{{.Title}}{{if .BlockedBy}} <em>blocked by {{.BlockedBy}}</em>{{end}}</td><td>{{.Repo}}</td><td>{{.Priority}}</td>{{if $.Write}}<td>{{$id := .ID}}{{range .Moves}}<form method="post" action="/task/move"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{$id}}"><button type="submit" name="to" value="{{.}}">{{.}}</button></form>{{end}}</td>{{end}}</tr>
+{{end}}</table>{{if .More}}<p>and {{.More}} more</p>{{end}}{{else}}<p>none</p>{{end}}
+{{end}}{{end}}

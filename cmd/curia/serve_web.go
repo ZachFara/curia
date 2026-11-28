@@ -1,27 +1,22 @@
 package main
 
 import (
-	"bytes"
-	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"embed"
 	"encoding/base64"
 	"fmt"
-	"html/template"
 	"io"
 	"log/slog"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/ZachFara/curia/internal/config"
-	"github.com/ZachFara/curia/internal/model"
 	"github.com/ZachFara/curia/internal/notify"
 	"github.com/ZachFara/curia/internal/sanitize"
 	"github.com/ZachFara/curia/internal/store"
@@ -35,11 +30,7 @@ import (
 //go:embed webtmpl/*
 var servewebFiles embed.FS
 
-var (
-	servewebPageTmpl  = template.Must(template.ParseFS(servewebFiles, "webtmpl/page.html"))
-	servewebLoginPage = mustRead(servewebFiles, "webtmpl/login.html")
-	servewebCSS       = mustRead(servewebFiles, "webtmpl/web.css")
-)
+var servewebLoginPage = mustRead(servewebFiles, "webtmpl/login.html")
 
 func mustRead(fs embed.FS, name string) []byte {
 	b, err := fs.ReadFile(name)
@@ -62,13 +53,9 @@ const (
 	servewebRowCap       = 200 // rows of the timeline and the decision log
 	servewebTextLimit    = 120
 	servewebSince        = 24 * time.Hour
-	servewebCSP          = "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+	servewebMaxReads     = 300 // page and panel reads per session per minute
+	servewebCSP          = "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 )
-
-// servewebRoutes are the routes; the value is whether POST is also allowed.
-var servewebRoutes = map[string]bool{
-	"/": false, "/timeline": false, "/decisions": false, "/usage": false, "/settings": false, "/web.css": false, "/login": true,
-}
 
 type servewebOpts struct {
 	Store     *store.Store
@@ -93,13 +80,21 @@ type serveWeb struct {
 	host, origin string
 	secure       bool
 	lim, wlim    *servewebLimiter // wrong tokens per address; writes per device
+	rlim         *servewebLimiter // reads per session
+	reg          *webRegistry
+	hub          webHub
+	beat         time.Duration // how often an event stream re-checks its session and asks the page to refetch
 
 	mu       sync.Mutex
 	sessions map[[32]byte]servewebSession // by SHA-256 of the cookie value
+	held     map[string]webHeldAction     // by id; see serve_web_hold.go
 }
 
 func servewebNew(o servewebOpts) *serveWeb {
-	w := &serveWeb{servewebOpts: o, lim: servewebNewLimiter(servewebMaxFailures), wlim: servewebNewLimiter(servewebMaxWrites), sessions: map[[32]byte]servewebSession{}}
+	w := &serveWeb{
+		servewebOpts: o, lim: servewebNewLimiter(servewebMaxFailures), wlim: servewebNewLimiter(servewebMaxWrites), rlim: servewebNewLimiter(servewebMaxReads),
+		reg: webScreens, beat: 5 * time.Second, sessions: map[[32]byte]servewebSession{}, held: map[string]webHeldAction{},
+	}
 	if u, err := url.Parse(o.PublicURL); err == nil {
 		w.host, w.origin, w.secure = u.Host, u.Scheme+"://"+u.Host, u.Scheme == "https"
 	}
@@ -108,9 +103,17 @@ func servewebNew(o servewebOpts) *serveWeb {
 
 // handles reports whether path is one of the web routes.
 func (w *serveWeb) handles(path string) bool {
-	_, ok := servewebRoutes[path]
-	_, wok := servewebWriteRoutes[path]
-	return ok || wok && w.Write
+	switch {
+	case path == "/login", path == "/events", strings.HasPrefix(path, "/static/"), strings.HasPrefix(path, "/p/"):
+		return true
+	case strings.HasPrefix(path, "/w/"):
+		return w.Write
+	}
+	if wr, ok := servewebWriteRoutes[path]; ok {
+		return wr && w.Write
+	}
+	s, _ := w.reg.lookup(path)
+	return s != nil && (w.Write || !s.WriteOnly)
 }
 
 func (w *serveWeb) reply(rw http.ResponseWriter, r *http.Request, route string, code int, ctype string, body []byte) {
@@ -130,7 +133,7 @@ func (w *serveWeb) text(rw http.ResponseWriter, r *http.Request, route string, c
 }
 
 // ServeHTTP: headers, then Host and Origin (403), method (405), login, the
-// session (401), and only then a page.
+// session (401), and only then a page, panel, stream or static file.
 func (w *serveWeb) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	h := rw.Header()
 	h.Set("Content-Security-Policy", servewebCSP)
@@ -143,20 +146,26 @@ func (w *serveWeb) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		w.text(rw, r, route, http.StatusForbidden, "forbidden")
 		return
 	}
-	if _, ok := servewebWriteRoutes[route]; ok && w.Write && servewebWriteRoutes[route] {
+	if servewebWriteRoutes[route] && w.Write {
 		w.action(rw, r, route)
 		return
 	}
-	post := servewebRoutes[route]
+	isW := strings.HasPrefix(route, "/w/")
 	switch {
-	case r.Method == http.MethodGet || r.Method == http.MethodHead:
-	case r.Method == http.MethodPost && post:
+	case r.Method == http.MethodGet && !isW, r.Method == http.MethodHead && !isW:
+	case r.Method == http.MethodPost && route == "/login":
 		w.login(rw, r)
+		return
+	case r.Method == http.MethodPost && isW:
+		w.heldRoute(rw, r, route)
 		return
 	default:
 		allow := "GET, HEAD"
-		if post {
+		switch {
+		case route == "/login":
 			allow += ", POST"
+		case isW:
+			allow = "POST"
 		}
 		h.Set("Allow", allow)
 		w.text(rw, r, route, http.StatusMethodNotAllowed, "method not allowed")
@@ -171,7 +180,24 @@ func (w *serveWeb) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		w.text(rw, r, route, http.StatusUnauthorized, "unauthorized: log in at /login")
 		return
 	}
-	w.page(rw, r, route, key, sess)
+	w.read(rw, r, route, key, sess)
+}
+
+// postShape refuses a state-changing request a browser could send from
+// another site: Sec-Fetch-Site (when sent) must be same-origin, an Origin must
+// be present, and the body, if any, must be a form or JSON.
+func (w *serveWeb) postShape(rw http.ResponseWriter, r *http.Request, route string) bool {
+	if sfs := r.Header.Get("Sec-Fetch-Site"); len(r.Header.Values("Origin")) != 1 || sfs != "" && sfs != "same-origin" {
+		w.text(rw, r, route, http.StatusForbidden, "forbidden")
+		return false
+	}
+	if ct := r.Header.Get("Content-Type"); ct != "" {
+		if mt, _, err := mime.ParseMediaType(ct); err != nil || mt != "application/x-www-form-urlencoded" && mt != "application/json" {
+			w.text(rw, r, route, http.StatusUnsupportedMediaType, "unsupported media type")
+			return false
+		}
+	}
+	return true
 }
 
 // originOK: the Host is the public URL's host and an Origin, when sent, is its origin.
@@ -185,6 +211,9 @@ func (w *serveWeb) originOK(r *http.Request) bool {
 
 // login exchanges a device token for a session cookie.
 func (w *serveWeb) login(rw http.ResponseWriter, r *http.Request) {
+	if !w.postShape(rw, r, "/login") {
+		return
+	}
 	now := w.Now()
 	r.Body = http.MaxBytesReader(rw, r.Body, servewebMaxLoginBody)
 	_ = r.ParseForm()
@@ -338,148 +367,3 @@ func (l *servewebLimiter) failed(addr string, now time.Time) {
 
 // servewebText is agent or imported text as a page shows it: cleaned and bounded.
 func servewebText(s string, limit int) string { return ui.Cell(sanitize.Line(s, limit)) }
-
-// servewebHiddenValue are the keys whose value is a path or a command: the
-// config registry has no kind for a key, so they are listed here.
-var servewebHiddenValue = map[string]bool{
-	"db_path": true, "log_path": true, "obsidian.dir": true, "editor": true, "costlens.analyzer": true,
-}
-
-type servewebPage struct {
-	Kind, Title string
-	Columns     []servewebColumn
-	Events      []servewebEvent
-	Rows        []servewebDecision
-	Summary     string
-	Text        string
-	Settings    []ui.SettingRow
-	// Writes (serve.web_write): the forms, their token and the last result.
-	Write       bool
-	CSRF, Flash string
-	Targets     []servewebTarget
-	Held        []servewebHeld
-}
-
-type servewebColumn struct {
-	Heading     string
-	Count, More int
-	Cards       []servewebCard
-}
-
-type servewebCard struct {
-	ID, Title, Repo, Priority string
-	BlockedBy                 string   // ids of the needs not done, "" when none
-	Moves                     []string // the drop targets this card may go to (writes on)
-}
-
-type servewebEvent struct{ At, Who, Kind, Line string }
-
-type servewebDecision struct{ ID, Status, Scope, Date, Reuse, Asked, Question, Answer string }
-
-func (w *serveWeb) page(rw http.ResponseWriter, r *http.Request, route string, key [32]byte, sess servewebSession) {
-	if route == "/web.css" {
-		w.reply(rw, r, route, http.StatusOK, "text/css; charset=utf-8", servewebCSS)
-		return
-	}
-	p, err := w.build(r.Context(), route)
-	if w.Write {
-		p.Write, p.CSRF = true, sess.csrf
-		if w.Now().Before(sess.flashUntil) {
-			p.Flash = sess.flash
-			w.mu.Lock() // shown once: the next page load does not repeat it
-			if s, ok := w.sessions[key]; ok {
-				s.flash, s.flashUntil = "", time.Time{}
-				w.sessions[key] = s
-			}
-			w.mu.Unlock()
-		}
-	}
-	var buf bytes.Buffer
-	if err == nil {
-		err = servewebPageTmpl.Execute(&buf, p)
-	}
-	if err != nil {
-		w.Log.Error("serve: web page failed", "path", route, "err", sanitize.Line(err.Error(), 200))
-		w.text(rw, r, route, http.StatusInternalServerError, "internal")
-		return
-	}
-	w.reply(rw, r, route, http.StatusOK, "text/html; charset=utf-8", buf.Bytes())
-}
-
-// build reads one page's data through the same functions the commands use.
-func (w *serveWeb) build(ctx context.Context, route string) (servewebPage, error) {
-	now := w.Now()
-	switch route {
-	case "/timeline":
-		evs, err := w.Store.Timeline(ctx, store.TimelineQuery{Since: now.Add(-servewebSince), Limit: servewebRowCap})
-		p := servewebPage{Kind: "timeline", Title: "Timeline"}
-		for _, e := range evs {
-			line := servewebText(e.Line, servewebTextLimit)
-			if e.Kind == "turn_end" { // the agent's last words come from its transcript
-				line = "turn ended"
-			}
-			p.Events = append(p.Events, servewebEvent{e.At.UTC().Format("01-02 15:04:05"), servewebText(timelineWho(e), 12), servewebText(e.Kind, 30), line})
-		}
-		return p, err
-	case "/decisions":
-		rows, sum, err := w.Store.DecisionLog(ctx, store.DecisionLogQuery{})
-		p := servewebPage{Kind: "decisions", Title: "Decision log", Summary: ui.DecisionLogSummaryLine(sum)}
-		for _, r := range rows[:min(len(rows), servewebRowCap)] {
-			p.Rows = append(p.Rows, servewebDecision{
-				servewebText(r.ID, 20), servewebText(ui.DecisionLogStatus(r), 30), servewebText(r.Scope, 10), r.CreatedAt.UTC().Format("2006-01-02"),
-				ui.DecisionLogReuse(r, now), fmt.Sprint(r.AskedAgain), servewebText(r.Question, servewebTextLimit), servewebText(r.Answer, 60),
-			})
-		}
-		return p, err
-	case "/usage":
-		rep, err := usageBuild(ctx, w.Store, now)
-		var buf bytes.Buffer
-		if err == nil {
-			err = usagePrint(&buf, rep, now)
-		}
-		return servewebPage{Kind: "usage", Title: "Usage", Text: buf.String()}, err
-	case "/settings":
-		rows, err := settingsSource{}.Rows(ctx)
-		for i, r := range rows {
-			if servewebHiddenValue[r.Key] { // a path or command under the home directory never leaves the machine
-				rows[i].Value = "(set)"
-				if r.Source == string(config.SourceDefault) {
-					rows[i].Value = "(default)"
-				}
-			}
-		}
-		return servewebPage{Kind: "settings", Title: "Settings", Settings: rows}, err
-	}
-	if route == "/say" {
-		return w.sayPage(ctx, now)
-	}
-	return w.board(ctx, now)
-}
-
-func (w *serveWeb) board(ctx context.Context, now time.Time) (servewebPage, error) {
-	cards, err := taskCards(ctx, w.Store, now)
-	p := servewebPage{Kind: "board", Title: "Board"}
-	for _, st := range []model.TaskStatus{model.TaskBacklog, model.TaskReady, model.TaskRunning, model.TaskNeedsDecision, model.TaskReview, model.TaskDone, model.TaskDropped} {
-		col := servewebColumn{Heading: strings.ToUpper(strings.ReplaceAll(string(st), "_", " "))}
-		for _, c := range cards {
-			if c.Status != st {
-				continue
-			}
-			if col.Count++; col.Count > servewebColumnCap {
-				col.More++
-				continue
-			}
-			pri := c.Task.Priority
-			if pri == 0 {
-				pri = model.PriorityNormal
-			}
-			card := servewebCard{ID: c.Task.ID, Title: servewebText(c.Task.Title, servewebTextLimit), Repo: servewebText(filepath.Base(c.Task.Repo), 40), Priority: fmt.Sprint(pri), BlockedBy: servewebText(strings.Join(c.WaitingOn, " "), 80)}
-			if w.Write {
-				card.Moves = servewebMovesFrom(st)
-			}
-			col.Cards = append(col.Cards, card)
-		}
-		p.Columns = append(p.Columns, col)
-	}
-	return p, err
-}
