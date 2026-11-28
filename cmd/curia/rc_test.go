@@ -323,13 +323,11 @@ func TestRCHostileSessionIDInTheArgumentIsRefused(t *testing.T) {
 }
 
 func TestRCStaysOutOfTheMCPToolList(t *testing.T) {
-	var got []string
+	// the exact tool list is pinned in internal/mcp; here only: Remote Control adds none
 	for _, tool := range mcp.Tools(mcp.Deps{}) {
-		got = append(got, tool.Name)
-	}
-	want := "search_decisions request_decision check_decision withdraw_decision check_messages complete_task file_task"
-	if strings.Join(got, " ") != want {
-		t.Errorf("MCP tools = %q, want exactly %q: Remote Control adds none", got, want)
+		if n := strings.ToLower(tool.Name); strings.Contains(n, "remote") || slices.Contains(strings.Split(n, "_"), "rc") {
+			t.Errorf("MCP tool %q looks like Remote Control: Remote Control adds none", tool.Name)
+		}
 	}
 }
 
