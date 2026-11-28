@@ -843,7 +843,7 @@ func TestServeExplicitTailscaleAddressWarns(t *testing.T) {
 		{"100.101.102.103:8787", "listening on a non-loopback address: make sure 100.101.102.103 is this machine's Tailscale address. " +
 			"Anyone who can reach it and read your ntfy topic can answer the ticket a push names, once", "loopback only"},
 		{"[fd7a:115c:a1e0::1]:8787", "make sure fd7a:115c:a1e0::1 is this machine's Tailscale address", "loopback only"},
-		{"127.0.0.1:8787", "loopback only: put tailscale serve in front of it so your phone reaches it (never Funnel)", "non-loopback"},
+		{"127.0.0.1:8787", "loopback only: this Mac reaches it; for other devices put tailscale serve in front of it (never Funnel)", "non-loopback"},
 	} {
 		var out bytes.Buffer
 		serveStartLines(&out, c.addr)
@@ -885,18 +885,47 @@ func TestServeRefusesPublicAddress(t *testing.T) {
 	}
 }
 
-func TestServeNeedsPublicURL(t *testing.T) {
+func TestServeNeedsPublicURLOffLoopback(t *testing.T) {
 	listened := serveNoListen(t)
-	db := serveConfig(t, "", "127.0.0.1:8787")
+	db := serveConfig(t, "", "100.64.0.1:8787")
 	err := serveRun(t)
 	if err == nil || !strings.Contains(err.Error(), "[serve] public_url") {
-		t.Errorf("serve with no public_url = %v, want an error naming [serve] public_url", err)
+		t.Errorf("serve on a Tailscale address with no public_url = %v, want an error naming [serve] public_url", err)
 	}
 	if listened() != 0 {
 		t.Error("it listened")
 	}
 	if _, err := os.Stat(db); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("it opened the store: %v", err)
+	}
+}
+
+// MIT-411: on loopback with no public_url the listen address is the public URL, and the start
+// line says where to open.
+func TestServeLoopbackNeedsNoPublicURL(t *testing.T) {
+	db := serveConfig(t, "", "")
+	pushWriteConfig(t, db, "[serve]\nweb = true\n")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	out := &pushLogBuffer{}
+	done := make(chan error, 1)
+	go func() { done <- serveExecute(ctx, out, "--listen", "127.0.0.1:0") }()
+	addr := serveWaitAddr(t, out, done)
+	req, _ := http.NewRequest(http.MethodGet, "http://"+addr+"/login", nil)
+	resp, err := pushLoopbackClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK { // the Host check passes against the effective public_url
+		t.Errorf("GET /login = %d, want 200", resp.StatusCode)
+	}
+	if !strings.Contains(out.String(), "open http://"+addr+"/login") || !strings.Contains(out.String(), "curia web") {
+		t.Errorf("start output %q does not say where to open", out.String())
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Errorf("serve stopped with %v, want nil", err)
 	}
 }
 

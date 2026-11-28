@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"embed"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -106,7 +108,7 @@ func servewebNew(o servewebOpts) *serveWeb {
 // handles reports whether path is one of the web routes.
 func (w *serveWeb) handles(path string) bool {
 	switch {
-	case path == "/login", path == "/events", path == "/usage", strings.HasPrefix(path, "/static/"), strings.HasPrefix(path, "/p/"):
+	case path == "/login", strings.HasPrefix(path, "/login/"), path == "/events", path == "/usage", strings.HasPrefix(path, "/static/"), strings.HasPrefix(path, "/p/"):
 		return true
 	case strings.HasPrefix(path, "/w/"):
 		return w.Write
@@ -161,6 +163,10 @@ func (w *serveWeb) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	}
 	if route == "/login" {
 		w.reply(rw, r, route, http.StatusOK, "text/html; charset=utf-8", servewebLoginPage)
+		return
+	}
+	if tok, ok := strings.CutPrefix(route, "/login/"); ok && r.Method == http.MethodGet {
+		w.loginLink(rw, r, tok)
 		return
 	}
 	key, sess, ok := w.authed(r)
@@ -254,6 +260,34 @@ func (w *serveWeb) login(rw http.ResponseWriter, r *http.Request) {
 		w.text(rw, r, "/login", http.StatusUnauthorized, "unauthorized")
 		return
 	}
+	w.startSession(rw, r, dev, hash, now)
+}
+
+// loginLink is GET /login/<one-time>: a link `curia web` made, valid once. Anything else gets the login
+// page with one short error, whichever way the link is bad.
+func (w *serveWeb) loginLink(rw http.ResponseWriter, r *http.Request, tok string) {
+	now := w.Now()
+	addr, _, _ := net.SplitHostPort(r.RemoteAddr)
+	if w.lim.limited(addr, now) {
+		w.text(rw, r, "/login/", http.StatusTooManyRequests, "too many attempts")
+		return
+	}
+	d, err := w.Store.UseWebLogin(r.Context(), notify.HashToken(tok), now)
+	switch {
+	case errors.Is(err, store.ErrBadToken):
+		w.lim.failed(addr, now)
+		page := bytes.Replace(servewebLoginPage, []byte("<h1>Curia</h1>"), []byte("<h1>Curia</h1>\n<p>That login link does not work. Run curia web again.</p>"), 1)
+		w.reply(rw, r, "/login/", http.StatusUnauthorized, "text/html; charset=utf-8", page)
+	case err != nil:
+		w.Log.Error("serve: web login link failed", "err", sanitize.Line(err.Error(), 200))
+		w.text(rw, r, "/login/", http.StatusInternalServerError, "internal")
+	default:
+		w.startSession(rw, r, d.Name, d.TokenSHA256, now)
+	}
+}
+
+// startSession gives the browser a session cookie for device dev and sends it to /.
+func (w *serveWeb) startSession(rw http.ResponseWriter, r *http.Request, dev, hash string, now time.Time) {
 	value, err := w.newSession(dev, hash, now)
 	if err != nil {
 		w.text(rw, r, "/login", http.StatusInternalServerError, "internal")

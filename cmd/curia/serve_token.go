@@ -65,7 +65,8 @@ func runServeToken(cmd *cobra.Command, args []string) error {
 	}
 	out := cmd.OutOrStdout()
 	_, _ = fmt.Fprintf(out, "device %s created. The token is shown once; only its hash is kept:\n\n%s\n\n", args[0], plain)
-	_, _ = fmt.Fprintln(out, "Open [serve] public_url followed by /login on that device and paste it. Needs serve.web = true; revoke with curia serve revoke "+args[0])
+	cfg, _ := loadConfig()
+	_, _ = fmt.Fprintln(out, "Open "+serveBaseURL(cfg)+"/login in that browser and paste it. Needs serve.web = true; revoke with curia serve revoke "+args[0])
 	return nil
 }
 

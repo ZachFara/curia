@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"os/signal"
 	"regexp"
 	"strconv"
@@ -72,7 +73,7 @@ type serveDeps struct {
 func init() {
 	cmd := &cobra.Command{
 		Use:   "serve",
-		Short: "Answer blocking tickets from phone push buttons (the user only)",
+		Short: "Serve the web page and the phone push buttons (the user only)",
 		Long: "Answers a blocking ticket when a push button presents its one-time token:\n" +
 			"POST /v1/answer with one of the ticket's options, through the same path as\n" +
 			"curia decide. An irreversible ticket is never answered here. It listens on\n" +
@@ -93,19 +94,19 @@ func init() {
 
 func runServe(cmd *cobra.Command, _ []string) error {
 	// Only the user answers a decision (spec section 7).
-	if err := userOnly("serve", "answer a decision"); err != nil {
+	if err := serveGuard(); err != nil {
 		return err
 	}
 	cfg, err := loadConfig()
 	if err != nil {
 		return err
 	}
-	if cfg.Serve.PublicURL == "" {
-		return errors.New("curia serve needs [serve] public_url in ~/.config/curia/config.toml: the URL your phone reaches this endpoint at, such as https://<machine>.<tailnet>.ts.net")
-	}
 	addr, err := serveListenAddr(serveListenFlag, cfg.Serve)
 	if err != nil {
 		return err
+	}
+	if ap, _ := netip.ParseAddrPort(addr); cfg.Serve.PublicURL == "" && !ap.Addr().IsLoopback() {
+		return errors.New("curia serve on a non-loopback address needs [serve] public_url in ~/.config/curia/config.toml: the URL browsers reach this endpoint at, such as https://<machine>.<tailnet>.ts.net")
 	}
 	ln, err := serveListen(cmd.Context(), "tcp", addr)
 	if err != nil {
@@ -123,6 +124,31 @@ func runServe(cmd *cobra.Command, _ []string) error {
 	}
 	defer func() { _ = closeLog() }()
 	return serveRunServer(cmd, ln, st, cfg, logger)
+}
+
+// serveGuard is userOnly, except for a serve that `curia web` started (which passed userOnly itself):
+// it has no terminal, so only the agent checks apply. shortcut: an agent could set the variable, but then
+// it only starts serve, which the guard never protected more than that.
+func serveGuard() error {
+	if os.Getenv(serveDetachedEnv) == "" {
+		return userOnly("serve", "answer a decision")
+	}
+	if sign := agentSign(); sign != "" {
+		return fmt.Errorf("curia serve cannot run inside an agent session (%s)", sign)
+	}
+	if why := agentAncestor(); why != "" {
+		return fmt.Errorf("curia serve cannot run inside an agent session (%s)", why)
+	}
+	return nil
+}
+
+// serveBaseURL is [serve] public_url, or the loopback listen address as a URL, with no trailing slash.
+func serveBaseURL(cfg config.Config) string {
+	if cfg.Serve.PublicURL != "" {
+		return cfg.Serve.PublicURL
+	}
+	addr, _ := serveListenAddr("", cfg.Serve)
+	return "http://" + addr
 }
 
 // serveRunServer serves on ln until SIGINT, SIGTERM or the command's
@@ -193,7 +219,7 @@ func serveStartLines(out io.Writer, where string) {
 		_, _ = fmt.Fprintf(out, "curia serve: listening on a non-loopback address: make sure %s is this machine's Tailscale address. "+
 			"Anyone who can reach it and read your ntfy topic can answer the ticket a push names, once\n", ap.Addr())
 	} else {
-		_, _ = fmt.Fprintln(out, "curia serve: loopback only: put tailscale serve in front of it so your phone reaches it (never Funnel)")
+		_, _ = fmt.Fprintln(out, "curia serve: loopback only: this Mac reaches it; for other devices put tailscale serve in front of it (never Funnel)")
 	}
 	_, _ = fmt.Fprintln(out, "curia serve: plain HTTP, no TLS here: a push's one-time token is the only check, so anyone who can "+
 		"reach this address and holds an unspent token can answer that token's ticket. Keep the ntfy topic private "+
@@ -206,8 +232,8 @@ func serveWebStartLine(out io.Writer, where string, write bool) {
 	if write {
 		mode = "writes are on (serve.web_write): the page can move tasks between backlog, ready and dropped and send confirmed messages"
 	}
-	_, _ = fmt.Fprintf(out, "curia serve: the web page is on at %s, %s: every page needs a device token (curia serve token <device>). "+
-		"Keep the ntfy topic private and this endpoint on your tailnet only, never Tailscale Funnel\n", where, mode)
+	_, _ = fmt.Fprintf(out, "curia serve: the web page is on at %s, %s: run curia web, or open http://%s/login in a browser; every page needs a device token (curia serve token <device>). "+
+		"Keep the ntfy topic private and this endpoint on your tailnet only, never Tailscale Funnel\n", where, mode, where)
 }
 
 // serveListenAddr is the address to listen on: flag, else cfg, else serveDefaultListen. It returns an
