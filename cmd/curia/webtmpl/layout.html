@@ -11,10 +11,12 @@
 {{range .JS}}<script src="/static/{{.}}" defer></script>
 {{end}}</head>
 <body>
-<nav>{{range .Nav}}<a href="{{.Path}}">{{.Title}}</a>{{end}}</nav>
+<header class="top"><span class="brand">Curia</span><nav>{{range .Nav}}<a href="{{.Path}}"{{if eq .Path $.Active}} aria-current="page"{{end}}>{{.Title}}</a>{{end}}</nav></header>
+<main>
 <h1>{{.Title}}</h1>
 {{if .Flash}}<p class="flash">{{.Flash}}</p>{{end}}
 {{template "body" .}}
+</main>
 </body>
 </html>
 {{end}}

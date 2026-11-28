@@ -1,6 +1,6 @@
 {{define "body"}}<div data-panel="today/main">{{template "panel-main" .}}</div>{{end}}
-{{define "panel-main"}}{{range .Data}}<h2>{{.Heading}} ({{len .Rows}})</h2>
-{{if .Rows}}<table><tr><th>Task</th><th>Title</th><th>Repo</th><th>Status</th></tr>
-{{range .Rows}}<tr><td>{{if .Href}}<a href="{{.Href}}">{{.ID}}</a>{{else}}{{.ID}}{{end}}</td><td>{{.Title}}</td><td>{{.Repo}}</td><td>{{.Status}}</td></tr>
-{{end}}</table>{{else}}<p>none</p>{{end}}
+{{define "panel-main"}}{{range .Data}}<section class="panel"><header><h2>{{.Heading}}</h2><span class="count">{{len .Rows}}</span></header>
+{{if .Rows}}<div class="scroll"><table><thead><tr><th>Task</th><th>Title</th><th>Repo</th><th>Status</th></tr></thead>
+{{range .Rows}}<tr><td>{{if .Href}}<a href="{{.Href}}">{{.ID}}</a>{{else}}{{.ID}}{{end}}</td><td>{{.Title}}</td><td>{{.Repo}}</td><td><span class="st g" data-s="{{.Status}}">{{.Status}}</span></td></tr>
+{{end}}</table></div>{{else}}<p class="empty">none</p>{{end}}</section>
 {{end}}{{end}}
