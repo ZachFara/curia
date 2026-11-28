@@ -1,0 +1,37 @@
+{{define "body"}}{{with .Data}}<h2>{{.Glyph}} {{.State}} <small>session {{.ID}}</small></h2>
+<table>
+<tr><th>Repo@branch</th><td>{{.Where}}</td></tr>
+<tr><th>Task</th><td>{{.Task}}</td></tr>
+<tr><th>Model</th><td>{{.Model}}</td></tr>
+<tr><th>Context</th><td>{{.Context}}</td></tr>
+<tr><th>Cost</th><td>{{.Cost}}</td></tr>
+<tr><th>Current tool</th><td>{{.Tool}}</td></tr>
+<tr><th>Age</th><td>{{.Age}}</td></tr>
+{{if .Resources}}<tr><th>Resources</th><td>{{.Resources}}</td></tr>{{end}}
+</table>
+<h2>Sub-agents</h2>
+{{range .Subs}}<p>{{.State}} {{.Type}} {{.Desc}}</p>
+{{else}}<p>none</p>{{end}}
+<h2>Decisions</h2>
+{{range .Tickets}}<p>{{.ID}} {{.Status}}: {{.Question}}{{if .Answer}} &rarr; {{.Answer}}{{end}}{{if .Irreversible}} <em>irreversible: answer it at a terminal</em>{{end}}</p>
+{{if and .Answerable $.Write}}{{$id := .ID}}{{range .Options}}<form method="post" action="/w/session/answer"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="session" value="{{$.Data.ID}}"><input type="hidden" name="decision" value="{{$id}}"><button type="submit" name="key" value="{{.Key}}">{{.Key}}: {{.Label}}</button></form>
+{{end}}{{end}}{{else}}<p>none</p>{{end}}
+<h2>Tasks of this repository</h2>
+<p>Assigning starts a ready task in a new session; a task is never given to a running agent.</p>
+{{range .Columns}}<h3>{{.Heading}} ({{len .Cards}}{{if .More}}+{{.More}}{{end}})</h3>
+{{range .Cards}}<p>{{.ID}} {{.Title}}{{if .Blocked}} <em>blocked by {{.Blocked}}</em>{{end}}</p>
+{{else}}<p>none</p>{{end}}{{end}}
+{{if $.Write}}{{if .Ready}}<form method="post" action="/w/session/assign"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="session" value="{{.ID}}">
+<select name="task">{{range .Ready}}<option value="{{.ID}}">{{.ID}} {{.Title}}</option>{{end}}</select> <button type="submit">Assign (spawn)</button></form>{{end}}
+<h2>Send a message</h2>
+<form method="post" action="/w/session/say"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="session" value="{{.ID}}">
+<textarea name="text" rows="3" cols="40" maxlength="800"></textarea> <button type="submit">Send</button></form>{{end}}
+{{if .Messages}}<h2>Messages</h2>
+{{range .Messages}}<p>{{.}}</p>
+{{end}}{{end}}
+{{if .Activity}}<h2>Activity</h2>
+{{range .Activity}}<p>{{.}}</p>
+{{end}}{{end}}
+<h2>Transcript</h2>
+{{if .Tail}}<pre>{{range .Tail}}{{.}}
+{{end}}</pre>{{else}}<p>{{.TailNote}}</p>{{end}}{{end}}{{end}}

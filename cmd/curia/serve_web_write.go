@@ -182,13 +182,22 @@ func (w *serveWeb) move(ctx context.Context, device, id, to string, now time.Tim
 // no broadcast, rule or task kind from the page: the target must be one
 // session or one task, and the kind is always an instruction.
 func (w *serveWeb) send(ctx context.Context, device, target, text string, now time.Time) string {
+	id, refused := w.holdMessage(ctx, device, target, text, now)
+	if refused != "" {
+		return refused
+	}
+	return servewebText(id+" is held: confirm it below to send it", 200)
+}
+
+// holdMessage stores the held message and returns its id, or the refusal text.
+func (w *serveWeb) holdMessage(ctx context.Context, device, target, text string, now time.Time) (id, refused string) {
 	clean, err := message.Normalize(text)
 	if err != nil {
-		return servewebText(sayTextError().Error(), 200)
+		return "", servewebText(sayTextError().Error(), 200)
 	}
 	cands, _, err := sayCandidates(ctx, w.Store, now)
 	if err != nil {
-		return servewebText("not queued: "+err.Error(), 200)
+		return "", servewebText("not queued: "+err.Error(), 200)
 	}
 	for _, c := range cands {
 		if c.Ref != target || (c.Type != route.TargetSession && c.Type != route.TargetTask) {
@@ -196,7 +205,7 @@ func (w *serveWeb) send(ctx context.Context, device, target, text string, now ti
 		}
 		t, err := route.Settle(model.KindInstruction, c, cands)
 		if err != nil {
-			return servewebText("not queued: "+saySettleError(err).Error(), 200)
+			return "", servewebText("not queued: "+saySettleError(err).Error(), 200)
 		}
 		m := sayPlanRow(sayPlan{}, clean, model.KindInstruction, model.MsgHeld, model.RoutedManual, now)
 		m.TargetSession, m.TargetTask, m.TargetRepo, m.HoldUntil = t.Session, t.Task, c.Repo, now.Add(servewebHold)
@@ -205,12 +214,12 @@ func (w *serveWeb) send(ctx context.Context, device, target, text string, now ti
 		}
 		stored, err := w.Store.CreateMessage(ctx, m)
 		if err != nil {
-			return servewebText("not queued: "+err.Error(), 200)
+			return "", servewebText("not queued: "+err.Error(), 200)
 		}
 		w.record(ctx, device, stored.TargetTask, "message "+stored.ID+" held", now)
-		return servewebText(stored.ID+" is held: confirm it below to send it", 200)
+		return stored.ID, ""
 	}
-	return "not queued: that target is not a live session or a task with one"
+	return "", "not queued: that target is not a live session or a task with one"
 }
 
 // confirm releases one held web message and delivers it through the one

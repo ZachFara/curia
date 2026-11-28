@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -30,6 +31,9 @@ type webCtx struct {
 	Param  string // the {x} segment of a path such as /sessions/{id}
 	Write  bool   // serve.web_write
 }
+
+// errWebNotFound is what a screen's data returns for an id that does not exist: a 404.
+var errWebNotFound = errors.New("not found")
 
 // webData returns the data a template shows.
 type webData func(*serveWeb, *webCtx) (any, error)
@@ -225,11 +229,20 @@ func (w *serveWeb) read(rw http.ResponseWriter, r *http.Request, route string, k
 		err = s.tmpl.ExecuteTemplate(&buf, "layout", v)
 	}
 	if err != nil {
-		w.Log.Error("serve: web page failed", "path", route, "err", sanitize.Line(err.Error(), 200))
-		w.text(rw, r, route, http.StatusInternalServerError, "internal")
+		w.pageFailed(rw, r, route, err)
 		return
 	}
 	w.reply(rw, r, route, http.StatusOK, "text/html; charset=utf-8", buf.Bytes())
+}
+
+// pageFailed answers a page whose data or template failed: 404 for an id that does not exist, else 500.
+func (w *serveWeb) pageFailed(rw http.ResponseWriter, r *http.Request, route string, err error) {
+	if errors.Is(err, errWebNotFound) {
+		w.text(rw, r, route, http.StatusNotFound, "not found")
+		return
+	}
+	w.Log.Error("serve: web page failed", "path", route, "err", sanitize.Line(err.Error(), 200))
+	w.text(rw, r, route, http.StatusInternalServerError, "internal")
 }
 
 // takeFlash is the last write's result, shown once.
