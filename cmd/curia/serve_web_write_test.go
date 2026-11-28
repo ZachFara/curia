@@ -278,8 +278,9 @@ func TestServewebForgedFieldsDoNothingElse(t *testing.T) {
 		t.Errorf("the move did more than set the status: %+v", g)
 	}
 	for _, p := range []string{"/decide", "/review/approve", "/v1/answer/web", "/spawn", "/config", "/schedule", "/mode", "/say/broadcast"} {
-		if r := f.post(p, cookie, tok, url.Values{"id": {d.ID}}); r.StatusCode != http.StatusNotFound {
-			t.Errorf("POST %s = %d, want 404", p, r.StatusCode)
+		// /review/{id} is a read-only page since W4, so a POST there is 405: still not a write
+		if r := f.post(p, cookie, tok, url.Values{"id": {d.ID}}); r.StatusCode != http.StatusNotFound && r.StatusCode != http.StatusMethodNotAllowed {
+			t.Errorf("POST %s = %d, want 404 or 405", p, r.StatusCode)
 		}
 	}
 }
