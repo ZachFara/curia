@@ -556,7 +556,7 @@ func TestReviewJSON(t *testing.T) {
 		"n", "id", "task_id", "session_id", "summary", "tests_status", "tests_detail", "status", "approved_how",
 		"diff_stat", "head", "pr_url", "my_notes", "note_message", "closed_via", "created_at", "updated_at", "closed_at",
 		"task", "diff_note", "open_assumptions", "open_blocking", "decided", "sessions", "teammates", "duration_seconds", "cost_usd",
-		"branch_cost_usd",
+		"branch_cost_usd", "ci",
 	})
 	reviewWantJSONValues(t, got, head, a.ID, b.ID, d.ID)
 	f.WantPending()
@@ -1503,6 +1503,9 @@ func reviewUseDiffTools(t *testing.T, look func(string) (string, error)) {
 // stand-in gh).
 func init() {
 	review.GH = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		if strings.Contains(strings.Join(args, " "), "statusCheckRollup") { // the read-only CI state of show and review --json
+			return nil, exec.ErrNotFound
+		}
 		panic("review.GH called without a recorder: gh " + strings.Join(args, " "))
 	}
 	review.GHLookPath = func(name string) (string, error) {

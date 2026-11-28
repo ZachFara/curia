@@ -1101,6 +1101,7 @@ var userOnlyCommands = map[string][]string{
 var userNotOnlyCommands = map[string]string{
 	"curia decisions ls":          "reads the tickets only",
 	"curia decisions log":         "reads the tickets and prints cleaned, bounded text; changes nothing",
+	"curia ci":                    "reads pull request and check state through gh and prints cleaned, bounded text; writes nothing to GitHub",
 	"curia config list":           "reads the effective settings only",
 	"curia config get":            "reads one effective setting only",
 	"curia auto-spawn status":     "reads the setting, the log and the ready tasks and prints cleaned, bounded text; changes nothing",

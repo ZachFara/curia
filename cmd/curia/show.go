@@ -130,10 +130,19 @@ func runShow(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	ci, hasCI := ciOfTask(ctx, st, data.Session.TaskID)
 	if showJSON {
-		return writeJSON(cmd.OutOrStdout(), showJSONOf(data, diff), "  ")
+		j := showJSONOf(data, diff)
+		if hasCI {
+			j["ci"] = ci
+		}
+		return writeJSON(cmd.OutOrStdout(), j, "  ")
 	}
-	_, err = fmt.Fprintln(cmd.OutOrStdout(), showText(data, diff))
+	text := showText(data, diff)
+	if hasCI {
+		text += "\n\n" + ciLine(ci)
+	}
+	_, err = fmt.Fprintln(cmd.OutOrStdout(), text)
 	return err
 }
 
