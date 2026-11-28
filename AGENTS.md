@@ -59,6 +59,7 @@ Go 1.26 is keg-only on the dev Mac: `export PATH=/opt/homebrew/opt/go@1.26/bin:$
 | `make test-staged` | race-test the packages your staged files touch (by hand; the hook does not) |
 | `go test -run '^(TestA\|TestB)$' ./internal/<pkg>` | local testing is by name only, a few tests; no whole packages, no `./...`, no latency tests |
 | `make check` | the full gate (tools, gofumpt, lint, complexity, depguard, suppressions, vet, staticcheck, deadcode, layout, all tests); CI's job, rarely by hand |
+| `make check-local` | the integrator's local gate: every CI step in order on this Mac, stopping at the first failure (the plain `check` runs cmd/curia unsharded and hits Go's 10-minute timeout here) |
 | `make check-static`, `make test-unit-cmd SHARD=n`, `make test-latency` | the pieces CI shards; `make check-shards` verifies the shards partition the tests |
 | `make fmt`, `make build`, `make tools` | format, build `./curia`, install pinned tools into `.bin/` |
 
