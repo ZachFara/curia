@@ -452,12 +452,17 @@ func taskToRow(c task.Card) taskRow {
 	}
 }
 
-func taskPrintJSON(w io.Writer, cards []task.Card) error {
-	rows := make([]taskRow, 0, len(cards)) // never nil, so no tasks is []
+// taskRowsOf makes the rows of cards; never nil, so no tasks is [].
+func taskRowsOf(cards []task.Card) []taskRow {
+	rows := make([]taskRow, 0, len(cards))
 	for _, c := range cards {
 		rows = append(rows, taskToRow(c))
 	}
-	return writeJSON(w, rows, "  ")
+	return rows
+}
+
+func taskPrintJSON(w io.Writer, cards []task.Card) error {
+	return writeJSON(w, taskRowsOf(cards), "  ")
 }
 
 // taskCell makes task text, which is untrusted, safe as one table cell.
@@ -741,7 +746,7 @@ func taskRunEditor(ctx context.Context, argv []string, id, content string) (stri
 }
 
 func runTaskReady(cmd *cobra.Command, args []string) error {
-	if err := userOnly("task ready", "mark a task ready"); err != nil {
+	if err := userOrSwitch("task ready", "mark a task ready", "mark_ready"); err != nil {
 		return err
 	}
 	id := args[0]

@@ -86,6 +86,9 @@ var keyPolicy = map[string]Policy{
 	"schedule.late_window":                 PolicyLower, // F28: lower the window
 	"schedule.reset_grace":                 PolicyLower,
 	"schedule.limited_pct":                 PolicyNone,
+	"agent_retry.enabled":                  PolicyFalse,
+	"agent_retry.max_per_session":          PolicyLower,
+	"agent_retry.backoff":                  PolicyRaise,
 	"serve.web_write":                      PolicyNone, // lets a device token move tasks and type into agents (F26)
 	"rc.launch":                            PolicyNone, // Remote Control is a reach extension (F21, F28)
 	"mode.default":                         PolicyNone, // a repository can never raise a mode (F20)
@@ -96,4 +99,6 @@ var keyPolicy = map[string]Policy{
 	"tasks.auto_spawn.max_agents":          PolicyLower,
 	"tasks.auto_spawn.max_per_day":         PolicyLower,
 	"tasks.auto_spawn.interval":            PolicyRaise, // lengthen only
+	"pr_watch.enabled":                     PolicyFalse, // P1: a repository can turn it off, never on
+	"pr_watch.interval":                    PolicyRaise,
 }

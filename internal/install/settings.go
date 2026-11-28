@@ -93,18 +93,21 @@ func withCurrent(entries []any, bin, ev string) ([]any, bool) {
 	return entries, true
 }
 
-// toolRules are the permission rules that let the seven curia MCP tools run
-// without a prompt.
+// toolRules are the permission rules that let the curia MCP tools run
+// without a prompt: the seven, then the eight action tools, which refuse
+// unless the user switched their action on (decision 0046).
 var toolRules = []string{
 	"mcp__curia__search_decisions", "mcp__curia__request_decision",
 	"mcp__curia__check_decision", "mcp__curia__withdraw_decision",
 	"mcp__curia__check_messages", "mcp__curia__complete_task", "mcp__curia__file_task",
+	"mcp__curia__mark_ready", "mcp__curia__spawn_task", "mcp__curia__pause_task", "mcp__curia__resume_task",
+	"mcp__curia__clean_task", "mcp__curia__approve_review", "mcp__curia__push_branch", "mcp__curia__answer_decision",
 }
 
-// AllowTools adds each of the seven curia MCP tool rules that is not already
+// AllowTools adds each of the curia MCP tool rules that is not already
 // in permissions.allow of the settings file at settingsPath, creating the
 // file, permissions and allow as needed, in one write with the usual backup.
-// When all seven are there it writes nothing. A permissions or allow value of
+// When all of them are there it writes nothing. A permissions or allow value of
 // an unexpected type is an error and nothing is written.
 func AllowTools(settingsPath string, now time.Time) error {
 	return addRules(settingsPath, "allow", toolRules, now)
@@ -193,7 +196,7 @@ func addRules(settingsPath, key string, rules []string, now time.Time) error {
 	return saveSettings(settingsPath, raw, settings, now)
 }
 
-// ToolsAllowed reports whether all seven curia MCP tool rules are already in
+// ToolsAllowed reports whether all curia MCP tool rules are already in
 // permissions.allow of the settings file at settingsPath. A file that is
 // missing, unreadable or of an unexpected shape reports false.
 func ToolsAllowed(settingsPath string) bool {
@@ -235,7 +238,7 @@ func ruleList(settings map[string]any, key string) (map[string]any, []any, error
 	return perms, list, nil
 }
 
-// Unhooks removes the hook commands Curia added, and the seven curia MCP tool
+// Unhooks removes the hook commands Curia added, and the curia MCP tool
 // rules and the deny rules of ownFileDenyRules whoever added them, from the settings file at settingsPath, in one
 // write. Hook entries that became empty are dropped; the allow list is kept
 // even when empty, and everything else is kept as it is. A missing file, or

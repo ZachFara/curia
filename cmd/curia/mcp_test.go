@@ -266,7 +266,10 @@ func mcpHandshake(t *testing.T, p *mcpProc) {
 	for _, tool := range mcpAs[[]any](t, mcpAs[map[string]any](t, list["result"])["tools"]) {
 		names = append(names, mcpAs[string](t, mcpAs[map[string]any](t, tool)["name"]))
 	}
-	if want := []string{"search_decisions", "request_decision", "check_decision", "withdraw_decision", "check_messages", "complete_task", "file_task"}; !slices.Equal(names, want) {
+	if want := []string{
+		"search_decisions", "request_decision", "check_decision", "withdraw_decision", "check_messages", "complete_task", "file_task",
+		"mark_ready", "spawn_task", "pause_task", "resume_task", "clean_task", "approve_review", "push_branch", "answer_decision",
+	}; !slices.Equal(names, want) {
 		t.Errorf("tools = %v, want %v", names, want)
 	}
 }
@@ -300,8 +303,8 @@ func TestMCPOverPipes(t *testing.T) {
 	if out, isErr := p.tool("check_decision", map[string]any{"id": "D-2"}); !isErr || mcpAs[map[string]any](t, out["error"])["code"] != "not_found" {
 		t.Errorf("check D-2 = %v (isError %v), want not_found", out, isErr)
 	}
-	if m := p.rpc("tools/call", map[string]any{"name": "answer_decision", "arguments": map[string]any{"id": "D-1"}}); m["error"] == nil {
-		t.Errorf("answer_decision = %v, want a protocol error", m)
+	if m := p.rpc("tools/call", map[string]any{"name": "confirm_decision", "arguments": map[string]any{"id": "D-1"}}); m["error"] == nil {
+		t.Errorf("confirm_decision = %v, want a protocol error", m)
 	}
 	mcpQuietEnd(t, p)
 	st := mcpOpenStore(t, db)

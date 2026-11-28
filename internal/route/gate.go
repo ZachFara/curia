@@ -66,6 +66,8 @@ func Auto(in AutoInput) (send, eligible bool, why string) {
 		return false, false, "close call"
 	case s.Kind == model.KindRule:
 		return false, false, "a rule is always confirmed"
+	case s.Kind == model.KindSession:
+		return false, false, "a new session is always confirmed"
 	case s.Kind == model.KindInstruction && !in.TargetAlive:
 		return false, false, "the target session is not alive"
 	}

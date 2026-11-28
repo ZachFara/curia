@@ -60,7 +60,9 @@ func scanTask(sc scanner) (model.Task, error) {
 	}
 	t.BudgetUSD = budget.Float64
 	t.Tags = strings.Fields(tags)
-	t.Needs = strings.Fields(needs)
+	if needs != "" { // nil, not an empty slice, for a task with no needs
+		t.Needs = strings.Fields(needs)
+	}
 	for _, f := range []struct {
 		dst *time.Time
 		src sql.NullString

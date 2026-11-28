@@ -18,6 +18,8 @@ Design in decision 0045. Code lives in `cmd/curia/serve_web*.go` (package main) 
 
 `/usage` stays as a redirect to `/charts`.
 
+Until W2 lands, the scaffold keeps Board at `/` (Order 30) and Usage at `/usage` (Order 55); W2 moves Board to `/board` and takes `/`, W5 replaces the usage file with `/charts` (Order 50). The legacy `/task/move`, `/say/send` and `/say/confirm` routes remain (their tests pin them); new writes use `POST /w/<screen>/<action>` and `POST /w/confirm`. The event stream asks every panel to refetch each beat (5 s) until screens call `w.changed("<screen>/<panel>")`.
+
 ## Routes
 
 - `GET <screen path>`: the full page.

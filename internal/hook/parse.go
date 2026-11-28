@@ -69,6 +69,13 @@ func Parse(kind model.EventKind, payload []byte, pane string, now time.Time) (mo
 		At:               now,
 	}
 	switch kind {
+	case model.PreToolUse:
+		if ev.ToolName == "Task" || ev.ToolName == "Agent" {
+			ev.ToolUseID = str(fields["tool_use_id"])
+			var in map[string]json.RawMessage
+			_ = json.Unmarshal(fields["tool_input"], &in) // not an object: no sub-agent text
+			ev.SubagentType, ev.SubagentDesc = str(in["subagent_type"]), str(in["description"])
+		}
 	case model.SessionStart:
 		ev.Model, ev.Source = str(fields["model"]), str(fields["source"])
 	case model.UserPromptSubmit:
@@ -81,6 +88,7 @@ func Parse(kind model.EventKind, payload []byte, pane string, now time.Time) (mo
 		// Agent or Task tool's subagent names its type (Ruling 87).
 		raw, present := fields["agent_type"]
 		ev.HelperAgent = present && str(raw) == ""
+		ev.AgentID, ev.SubagentType = str(fields["agent_id"]), str(raw)
 	case model.SessionEnd:
 		ev.EndReason = endReason(fields["reason"])
 	}
@@ -94,17 +102,34 @@ func Parse(kind model.EventKind, payload []byte, pane string, now time.Time) (mo
 // type is "subagent" and status "running", and reports whether raw is such
 // a list at all.
 func runningSubagents(raw json.RawMessage) (int, bool) {
+	list, ok := runningList(raw)
+	return len(list), ok
+}
+
+// runningList is runningSubagents' entries, as sub-agent rows keyed by id.
+func runningList(raw json.RawMessage) ([]model.Subagent, bool) {
 	var tasks []map[string]json.RawMessage
 	if json.Unmarshal(raw, &tasks) != nil || tasks == nil { // absent, null or not a list
-		return 0, false
+		return nil, false
 	}
-	n := 0
+	var list []model.Subagent
 	for _, t := range tasks {
 		if str(t["type"]) == "subagent" && str(t["status"]) == "running" {
-			n++
+			list = append(list, model.Subagent{Key: str(t["id"]), AgentType: str(t["agent_type"]), Description: str(t["description"])})
 		}
 	}
-	return n, true
+	return list, true
+}
+
+// backgroundSubagents is the running subagents of a Stop payload's
+// background_tasks, nil when it has no such list.
+func backgroundSubagents(payload []byte) []model.Subagent {
+	var p struct {
+		Tasks json.RawMessage `json:"background_tasks"`
+	}
+	_ = json.Unmarshal(payload, &p)
+	list, _ := runningList(p.Tasks)
+	return list
 }
 
 // endReason returns SessionEnd's reason (Ruling 117), which is untrusted:

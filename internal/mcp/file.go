@@ -49,6 +49,9 @@ func (t *tools) file(ctx context.Context, args json.RawMessage, now time.Time) (
 	if c.SessionID == "" || c.Repo == "" {
 		return nil, &ToolError{Code: "no_session", Message: "This call is not from a Curia-tracked session in a repository, so there is nowhere to file the task."}
 	}
+	if !t.agentFor(c.Repo).Allows("create_task") { // off means off whatever the level says
+		return nil, switchOff("create_task")
+	}
 	var a filedArgs
 	if terr := decodeArgs(args, &a); terr != nil {
 		return nil, terr

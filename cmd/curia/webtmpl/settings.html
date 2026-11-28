@@ -1,0 +1,5 @@
+{{define "body"}}<p>Read-only. Change settings with curia config on the machine.</p>
+<div data-panel="settings/main">{{template "panel-main" .}}</div>{{end}}
+{{define "panel-main"}}<table><tr><th>Key</th><th>Value</th><th>From</th></tr>
+{{range .Data}}<tr><td>{{.Key}}</td><td>{{.Value}}</td><td>{{.Source}}{{if .Refused}} (repository value refused: {{.Refused}}){{end}}</td></tr>
+{{end}}</table>{{end}}

@@ -81,7 +81,7 @@ const (
 )
 
 // sayKinds is the order k steps through.
-var sayKinds = []model.MessageKind{model.KindInstruction, model.KindRule, model.KindTask}
+var sayKinds = []model.MessageKind{model.KindInstruction, model.KindRule, model.KindTask, model.KindSession}
 
 // SayModel is the say view's Bubble Tea model.
 type SayModel struct {

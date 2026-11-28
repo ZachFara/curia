@@ -47,6 +47,8 @@ var monitorJobs = []monitorJob{
 	{"end away", (*monitorEnv).expireAway},
 	{"fire schedules", (*monitorEnv).fireSchedules},
 	{"auto-spawn", (*monitorEnv).autoSpawn},
+	{"auto-continue", (*monitorEnv).autoContinue},
+	{"pr watch", (*monitorEnv).prWatch},
 	{"write cairn status", (*monitorEnv).cairnWriteStatus},
 	{"sample resources", (*monitorEnv).sampleResources},
 	{"prune resources", (*monitorEnv).pruneResources},
@@ -66,8 +68,9 @@ type monitorEnv struct {
 	// tmuxFor is the tmux client of the server at socket (schedules type through it).
 	tmuxFor func(socket string) tmux.Client
 
-	lastPrune time.Time
-	lastAuto  time.Time
+	lastPRWatch time.Time
+	lastPrune   time.Time
+	lastAuto    time.Time
 }
 
 const (

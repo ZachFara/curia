@@ -67,7 +67,7 @@ func TestParseFixtures(t *testing.T) {
 			e.BackgroundKnown = true // background_tasks is []
 		}),
 		// A subagent's closing text is not the session's answer.
-		with(model.SubagentStop, nil),
+		with(model.SubagentStop, func(e *model.Event) { e.AgentID, e.SubagentType = "aeb04d5c903e402e9", "general-purpose" }),
 		with(model.SessionEnd, func(e *model.Event) { e.EndReason = "exit" }),
 	}
 	for _, want := range tests {
@@ -3176,4 +3176,40 @@ func TestAnswerStaysWithEndedSessionWhenIdChanges(t *testing.T) {
 		t.Errorf("CheckDecision by another session = %s, %v; want still queued", d.Delivery, err)
 	}
 	wantQueued(t, st, id)
+}
+
+// A Task PreToolUse then its SubagentStop leave one finished row that keeps
+// the type and the description; SubagentsActive still counts as before (S3).
+func TestSubagentRowOpensAndCloses(t *testing.T) {
+	st := openStore(t)
+	env := (&fakeEnv{}).env("%3")
+	run(t, st, env, model.SessionStart, payload("A", "/p/a.jsonl", ""))
+	got := run(t, st, env, model.PreToolUse, payload("A", "/p/a.jsonl",
+		`,"tool_name":"Task","tool_use_id":"toolu_1","tool_input":{"subagent_type":"Explore","description":"find the\nstore"}`))
+	if got.SubagentsActive != 1 {
+		t.Errorf("SubagentsActive after Task = %d, want 1", got.SubagentsActive)
+	}
+	subs, err := st.ListSubagents(context.Background())
+	if err != nil || len(subs["A"]) != 1 || !subs["A"][0].Running {
+		t.Fatalf("after Task: %+v, %v; want one running row", subs, err)
+	}
+	got = run(t, st, env, model.SubagentStop, payload("A", "/p/a.jsonl", `,"agent_id":"ag1","agent_type":"Explore"`))
+	if got.SubagentsActive != 0 {
+		t.Errorf("SubagentsActive after SubagentStop = %d, want 0", got.SubagentsActive)
+	}
+	subs, err = st.ListSubagents(context.Background())
+	if err != nil || len(subs["A"]) != 1 {
+		t.Fatalf("after SubagentStop: %+v, %v; want one row", subs, err)
+	}
+	if r := subs["A"][0]; r.Running || r.AgentType != "Explore" || r.Description != "find the store" || !r.EndedAt.Equal(t0) {
+		t.Errorf("row = %+v, want finished Explore %q ended at t0", r, "find the store")
+	}
+	// Stop's background_tasks is the truth: it adopts the running row and finishes the rest.
+	run(t, st, env, model.PreToolUse, payload("A", "/p/a.jsonl", `,"tool_name":"Agent","tool_input":{"subagent_type":"Plan","description":"p"}`))
+	run(t, st, env, model.Stop, payload("A", "/p/a.jsonl",
+		`,"background_tasks":[{"id":"bg1","type":"subagent","status":"running","description":"p","agent_type":"Plan"}]`))
+	subs, _ = st.ListSubagents(context.Background())
+	if n := len(subs["A"]); n != 2 || subs["A"][1].Key != "bg1" || !subs["A"][1].Running {
+		t.Errorf("after Stop rows = %+v, want the Plan row re-keyed bg1 and running", subs["A"])
+	}
 }

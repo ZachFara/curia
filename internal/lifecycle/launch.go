@@ -97,7 +97,20 @@ func launchBrief(t model.Task, team, afterPause bool) (string, error) {
 	return brief, nil
 }
 
-// LaunchEnv is env with CURIA_TASK_ID set to id and, with team, the agent
+// LaunchSessionArgv is claude's argument vector for a new session with no
+// task: the prompt is the one positional argument, cleaned and bounded. A
+// prompt that starts with a dash gets a fixed lead-in so claude never reads
+// it as an option; it is never seen by a shell or by tmux.
+func LaunchSessionArgv(prompt string) []string {
+	prompt = sanitize.Block(prompt, task.MaxBody)
+	if strings.HasPrefix(prompt, "-") {
+		prompt = "Request: " + prompt
+	}
+	return []string{model.AgentClaude, prompt}
+}
+
+// LaunchEnv is env with CURIA_TASK_ID set to id (dropped when id is "": a
+// session with no task) and, with team, the agent
 // teams variable on; an inherited value of either is replaced, since exec
 // does not drop duplicates.
 func LaunchEnv(env []string, id string, team bool) []string {
@@ -109,7 +122,9 @@ func LaunchEnv(env []string, id string, team bool) []string {
 		name, _, _ := strings.Cut(kv, "=")
 		return slices.Contains(drop, name)
 	})
-	env = append(env, "CURIA_TASK_ID="+id)
+	if id != "" {
+		env = append(env, "CURIA_TASK_ID="+id)
+	}
 	if team {
 		env = append(env, LaunchTeamVar+"=1")
 	}
