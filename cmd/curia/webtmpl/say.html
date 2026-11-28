@@ -1,0 +1,9 @@
+{{define "body"}}<form method="post" action="/say/send">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<p><label>To <select name="target">{{range .Data.Targets}}<option value="{{.Ref}}">{{.Label}}</option>{{end}}</select></label></p>
+<p><label>Message (up to 800 characters)<br><textarea name="text" rows="4" cols="40" maxlength="800"></textarea></label></p>
+<button type="submit">Queue it</button>
+</form>
+<h2>Waiting for your confirmation</h2>
+{{range .Data.Held}}<form method="post" action="/say/confirm"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><p>{{.ID}} to {{.Target}}: {{.Text}} <button type="submit">Send</button></p></form>
+{{else}}<p>none</p>{{end}}{{end}}

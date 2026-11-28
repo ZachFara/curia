@@ -1,0 +1,5 @@
+{{define "body"}}<p>The last 24 hours, newest first. A turn's last line is not shown here.</p>
+<div data-panel="timeline/main">{{template "panel-main" .}}</div>{{end}}
+{{define "panel-main"}}<table><tr><th>Time (UTC)</th><th>Who</th><th>Kind</th><th>Line</th></tr>
+{{range .Data}}<tr><td>{{.At}}</td><td>{{.Who}}</td><td>{{.Kind}}</td><td>{{.Line}}</td></tr>
+{{end}}</table>{{end}}

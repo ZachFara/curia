@@ -1,0 +1,5 @@
+{{define "body"}}<div data-panel="decisions/main">{{template "panel-main" .}}</div>{{end}}
+{{define "panel-main"}}<p>{{.Data.Summary}}</p>
+<table><tr><th>ID</th><th>Status</th><th>Scope</th><th>Date</th><th>Reuse</th><th>Asked</th><th>Question</th><th>Answer</th></tr>
+{{range .Data.Rows}}<tr><td>{{.ID}}</td><td>{{.Status}}</td><td>{{.Scope}}</td><td>{{.Date}}</td><td>{{.Reuse}}</td><td>{{.Asked}}</td><td>{{.Question}}</td><td>{{.Answer}}</td></tr>
+{{end}}</table>{{end}}

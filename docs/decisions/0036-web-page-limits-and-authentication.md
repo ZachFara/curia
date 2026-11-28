@@ -1,6 +1,6 @@
 # 0036. The web page: limits and how it proves who is asking
 
-Status: accepted (2026-11-20, Rulings 208 and 209; owner decision D-9 = A; code in `cmd/curia/serve_web.go`, `serve_web_write.go`, `serve_token.go`, `webtmpl/`, `internal/store/devices.go`).
+Status: accepted, revised by 0045 (script, live updates and the write set; 2026-11-28; first accepted 2026-11-20, Rulings 208 and 209; owner decision D-9 = A; code in `cmd/curia/serve_web.go`, `serve_web_write.go`, `serve_token.go`, `webtmpl/`, `internal/store/devices.go`).
 
 ## Context
 

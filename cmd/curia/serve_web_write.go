@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"mime"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/ZachFara/curia/internal/deliver"
@@ -16,7 +18,6 @@ import (
 	"github.com/ZachFara/curia/internal/sanitize"
 	"github.com/ZachFara/curia/internal/store"
 	"github.com/ZachFara/curia/internal/task"
-	"github.com/ZachFara/curia/internal/ui"
 )
 
 // The web page's state-changing routes (spec F26 part 2, owner decision D-9):
@@ -33,9 +34,9 @@ import (
 // (only its hash is stored), so the guard's intent, that an agent never acts as
 // the user, holds.
 
-// servewebWriteRoutes are the routes that exist only with serve.web_write; the
-// value is whether the route is an action (POST only) rather than a page.
-var servewebWriteRoutes = map[string]bool{"/say": false, "/task/move": true, "/say/send": true, "/say/confirm": true}
+// servewebWriteRoutes are the legacy POST routes that exist only with
+// serve.web_write (new writes go through /w/, serve_web_hold.go).
+var servewebWriteRoutes = map[string]bool{"/task/move": true, "/say/send": true, "/say/confirm": true}
 
 const servewebHold = 10 * time.Minute // how long a message waits for its confirmation
 
@@ -77,12 +78,7 @@ func (w *serveWeb) action(rw http.ResponseWriter, r *http.Request, route string)
 		w.text(rw, r, route, http.StatusBadRequest, "bad request")
 		return
 	}
-	w.mu.Lock()
-	if s, ok := w.sessions[key]; ok {
-		s.flash, s.flashUntil = result, now.Add(time.Minute)
-		w.sessions[key] = s
-	}
-	w.mu.Unlock()
+	w.setFlash(key, result, now)
 	back := "/"
 	if route != "/task/move" {
 		back = "/say"
@@ -99,8 +95,7 @@ func (w *serveWeb) guard(rw http.ResponseWriter, r *http.Request, route string) 
 		w.text(rw, r, route, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	if len(r.Header.Values("Origin")) != 1 { // originOK has checked its value; a POST must carry one
-		w.text(rw, r, route, http.StatusForbidden, "forbidden")
+	if !w.postShape(rw, r, route) { // originOK has checked the Origin's value; a POST must carry one
 		return
 	}
 	key, sess, authed := w.authed(r)
@@ -115,7 +110,7 @@ func (w *serveWeb) guard(rw http.ResponseWriter, r *http.Request, route string) 
 	}
 	w.wlim.failed(sess.device, now) // counts every request that got this far
 	r.Body = http.MaxBytesReader(rw, r.Body, servewebMaxWriteBody)
-	if err := r.ParseForm(); err != nil {
+	if err := w.parseBody(r); err != nil {
 		code := http.StatusBadRequest
 		var big *http.MaxBytesError
 		if errors.As(err, &big) {
@@ -124,7 +119,11 @@ func (w *serveWeb) guard(rw http.ResponseWriter, r *http.Request, route string) 
 		w.text(rw, r, route, code, "bad request")
 		return
 	}
-	if subtle.ConstantTimeCompare([]byte(r.PostForm.Get("csrf")), []byte(sess.csrf)) != 1 {
+	tok := r.PostForm.Get("csrf")
+	if tok == "" {
+		tok = r.Header.Get("X-CSRF")
+	}
+	if subtle.ConstantTimeCompare([]byte(tok), []byte(sess.csrf)) != 1 {
 		w.text(rw, r, route, http.StatusForbidden, "forbidden")
 		return
 	}
@@ -236,27 +235,18 @@ func (w *serveWeb) confirm(ctx context.Context, device, id string, now time.Time
 	return servewebText(id+" "+string(out.Message.Status), 100)
 }
 
-// sayPage is the compose form and the held messages waiting for a confirmation.
-func (w *serveWeb) sayPage(ctx context.Context, now time.Time) (servewebPage, error) {
-	p := servewebPage{Kind: "say", Title: "Message"}
-	cands, _, err := sayCandidates(ctx, w.Store, now)
-	if err != nil {
-		return p, err
+// parseBody fills r.PostForm from a form or a flat JSON object of strings.
+func (w *serveWeb) parseBody(r *http.Request) error {
+	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt != "application/json" {
+		return r.ParseForm()
 	}
-	labels := map[string]string{}
-	for _, c := range cands {
-		if c.Type == route.TargetSession || c.Type == route.TargetTask {
-			p.Targets = append(p.Targets, servewebTarget{c.Ref, servewebText(c.Label, servewebTextLimit)})
-			labels[c.Ref] = servewebText(c.Label, servewebTextLimit)
-		}
+	var m map[string]string
+	if err := json.NewDecoder(r.Body).Decode(&m); err != nil {
+		return err
 	}
-	held, err := w.Store.ListMessages(ctx, store.MessageFilter{Statuses: []model.MessageStatus{model.MsgHeld}})
-	for _, m := range held {
-		if m.Sender != model.SenderUser || !now.Before(m.HoldUntil) {
-			continue
-		}
-		to := "session:" + m.TargetSession
-		p.Held = append(p.Held, servewebHeld{servewebText(m.ID, 20), labels[to], ui.Cell(sanitize.Line(m.Text, message.MaxText))})
+	r.PostForm = url.Values{}
+	for k, v := range m {
+		r.PostForm.Set(k, v)
 	}
-	return p, err
+	return nil
 }
