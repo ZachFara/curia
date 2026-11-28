@@ -43,6 +43,7 @@ type CIPR struct {
 type CIResult struct {
 	PR   *CIPR  `json:"pr"`
 	Note string `json:"note"`
+	Slow bool   `json:"-"` // gh did not answer within the time given: the answer may still come
 }
 
 // ciRollup is one entry of gh's statusCheckRollup: a CheckRun or a StatusContext.
@@ -124,6 +125,27 @@ func (p CIPR) Line() string {
 	return fmt.Sprintf("PR #%d %s %s, %s", p.Number, p.State, strings.ToLower(p.Mergeable), checks)
 }
 
+// Short is the dashboard's cell: "#12 merged", "#12 conflict", "#12 checks failing" or "#12 open".
+func (p CIPR) Short() string {
+	state := "open"
+	switch {
+	case p.State == "MERGED":
+		state = "merged"
+	case p.State == "CLOSED":
+		state = "closed"
+	case p.Mergeable == "CONFLICTING":
+		state = "conflict"
+	default:
+		for _, c := range p.Checks {
+			if ciRank("0 "+c.Result) == 0 {
+				state = "checks failing"
+				break
+			}
+		}
+	}
+	return fmt.Sprintf("#%d %s", p.Number, state)
+}
+
 // ciRank puts failures first, then what is still going, then success.
 func ciRank(part string) int {
 	_, word, _ := strings.Cut(part, " ")
@@ -141,14 +163,19 @@ func ciRank(part string) int {
 // FetchCI reads t's pull request and checks through gh, read-only and bounded. It never fails: a task
 // without a branch, a missing or logged-out gh, or no pull request is one line in Note.
 func FetchCI(ctx context.Context, t model.Task, now time.Time) CIResult {
+	return FetchCIWithin(ctx, t, now, ciGHLimit)
+}
+
+// FetchCIWithin is FetchCI with its own limit for the gh call; a limit that passes sets Slow.
+func FetchCIWithin(ctx context.Context, t model.Task, now time.Time, limit time.Duration) CIResult {
 	if t.Branch == "" {
 		return CIResult{Note: "the task has no branch (never spawned, or cleaned)"}
 	}
-	gctx, cancel := context.WithTimeout(ctx, ciGHLimit)
+	gctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	out, err := GH(gctx, t.Repo, "pr", "view", t.Branch, "--json", ciFields)
 	if err != nil {
-		return CIResult{Note: ciNote(t, err)}
+		return CIResult{Note: ciNote(t, err), Slow: gctx.Err() != nil}
 	}
 	pr, err := ParseCI(out, now)
 	if err != nil {

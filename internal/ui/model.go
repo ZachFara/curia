@@ -154,6 +154,9 @@ type Model struct {
 	sessions []model.Session             // the last good read, in Source order
 	counts   map[string]model.OpenCount  // the last good OpenDecisions read; replaced, never mutated
 	tasks    map[string]model.Task       // the last good Tasks read; replaced, never mutated
+	fetchPR  PRFetch                     // nil: no PR cells
+	prs      map[string]prEntry          // PR cells by prKey; replaced, never mutated
+	prBusy   map[string]bool             // prKeys with a fetch in flight; replaced, never mutated
 	reviews  map[string]string           // the last good Reviews read; replaced, never mutated
 	subs     map[string][]model.Subagent // the last good Subagents read; replaced, never mutated
 	budget   Budget                      // the last good Budget read; replaced, never mutated
@@ -346,6 +349,79 @@ func New(src Source, tm tmux.Client, cfg config.Config, now func() time.Time, mo
 	return Model{src: src, tm: tm, cfg: cfg, now: now, mode: mode}
 }
 
+// PRFetch reads the short PR state of a branch ("#12 checks failing"), "" when there is none or gh is
+// missing or slow. It runs off the event loop and may take seconds.
+type PRFetch func(ctx context.Context, repo, branch string) string
+
+const (
+	prTTL     = time.Minute      // how long a PR cell is kept before it is read again
+	prTimeout = 10 * time.Second // bounds one PRFetch
+	prPerTick = 4                // most fetches started by one refresh
+)
+
+type prEntry struct {
+	text string
+	at   time.Time
+}
+
+// prMsg is one finished PRFetch.
+type prMsg struct {
+	key, text string
+	at        time.Time
+}
+
+func prKey(repo, branch string) string { return repo + "\x00" + branch }
+
+// WithPRStatus returns m with the PR column filled in the background by fetch.
+func (m Model) WithPRStatus(fetch PRFetch) Model {
+	m.fetchPR = fetch
+	return m
+}
+
+// prFetches starts the reads of the PR cells that are missing or older than prTTL, a few at a time;
+// nothing waits for them, and a row shows nothing until its cell arrives.
+func (m Model) prFetches() (Model, tea.Cmd) {
+	if m.fetchPR == nil || m.mode != ModePopup {
+		return m, nil
+	}
+	busy, now := maps.Clone(m.prBusy), m.now()
+	if busy == nil {
+		busy = map[string]bool{}
+	}
+	var cmds []tea.Cmd
+	for _, s := range m.sessions {
+		k := prKey(s.Repo, s.Branch)
+		if s.Repo == "" || s.Branch == "" || busy[k] || len(cmds) >= prPerTick {
+			continue
+		}
+		if e, ok := m.prs[k]; ok && now.Sub(e.at) < prTTL {
+			continue
+		}
+		busy[k] = true
+		fetch, repo, branch := m.fetchPR, s.Repo, s.Branch
+		cmds = append(cmds, func() tea.Msg {
+			ctx, cancel := context.WithTimeout(context.Background(), prTimeout)
+			defer cancel()
+			return prMsg{key: k, text: fetch(ctx, repo, branch), at: now}
+		})
+	}
+	m.prBusy = busy
+	return m, tea.Batch(cmds...)
+}
+
+func (m Model) applyPR(msg prMsg) Model {
+	prs := maps.Clone(m.prs)
+	if prs == nil {
+		prs = map[string]prEntry{}
+	}
+	prs[msg.key] = prEntry{text: msg.text, at: msg.at}
+	m.prs = prs
+	busy := maps.Clone(m.prBusy)
+	delete(busy, msg.key)
+	m.prBusy = busy
+	return m
+}
+
 // WithoutKill returns m with x (kill a pane) disabled, saying why when
 // pressed.
 func (m Model) WithoutKill(why string) Model {
@@ -470,6 +546,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if pm, ok := msg.(pausedMsg); ok { // a pause's result, whatever is shown
 		return m.applyPaused(pm), nil
 	}
+	if pr, ok := msg.(prMsg); ok { // a PR read's result, whatever is shown
+		return m.applyPR(pr), nil
+	}
 	if _, ok := msg.(childMsg); ok || m.child != nil {
 		return m.updateChild(msg)
 	}
@@ -481,7 +560,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		chain := m.chain
-		return m.applyRefresh(msg), tea.Tick(refreshEvery, func(time.Time) tea.Msg { return tickMsg{chain: chain} })
+		next, fetches := m.applyRefresh(msg).prFetches()
+		return next, tea.Batch(fetches, tea.Tick(refreshEvery, func(time.Time) tea.Msg { return tickMsg{chain: chain} }))
 	case tickMsg:
 		if msg.chain != m.chain {
 			return m, nil

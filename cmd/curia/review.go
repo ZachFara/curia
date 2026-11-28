@@ -449,7 +449,7 @@ func reviewRunView(cmd *cobra.Command, arg string) error {
 		return err
 	}
 	defer done()
-	opts := ui.ReviewOptions{TaskID: arg}
+	opts := ui.ReviewOptions{TaskID: arg, PR: prStatus}
 	if task.ValidReviewID(arg) {
 		r, rerr := review.Resolve(cmd.Context(), st, arg)
 		if rerr != nil {

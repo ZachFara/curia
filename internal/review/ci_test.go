@@ -94,3 +94,20 @@ func TestCIFetchNotes(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+func TestCIPRShort(t *testing.T) {
+	fail := []CICheck{{Result: "success"}, {Result: "failure"}}
+	for _, tc := range []struct {
+		pr   CIPR
+		want string
+	}{
+		{CIPR{Number: 1, State: "OPEN", Mergeable: "MERGEABLE"}, "#1 open"},
+		{CIPR{Number: 2, State: "OPEN", Mergeable: "MERGEABLE", Checks: fail}, "#2 checks failing"},
+		{CIPR{Number: 3, State: "OPEN", Mergeable: "CONFLICTING", Checks: fail}, "#3 conflict"},
+		{CIPR{Number: 4, State: "MERGED", Mergeable: "UNKNOWN", Checks: fail}, "#4 merged"},
+	} {
+		if got := tc.pr.Short(); got != tc.want {
+			t.Errorf("Short() = %q, want %q", got, tc.want)
+		}
+	}
+}
