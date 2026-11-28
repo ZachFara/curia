@@ -10,7 +10,7 @@ import (
 
 func init() {
 	registerWebScreen(webScreen{
-		Name: "board", Path: "/", Title: "Board", Order: 30, Tmpl: webTmpl("board"),
+		Name: "board", Path: "/board", Title: "Board", Order: 30, Tmpl: webTmpl("board"),
 		Page: webBoard, Panels: map[string]webData{"main": webBoard},
 	})
 }

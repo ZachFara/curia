@@ -1,0 +1,90 @@
+package main
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ZachFara/curia/internal/model"
+	"github.com/ZachFara/curia/internal/store"
+)
+
+func servewebSeedSession(t *testing.T, f *servewebFix, s model.Session, subs ...string) {
+	t.Helper()
+	ctx := context.Background()
+	if err := f.st.UpsertSession(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range subs {
+		err := f.st.UpdateSessionTx(ctx, s.ID, func(tx *store.Tx, cur model.Session, _ bool) (model.Session, error) {
+			return cur, tx.OpenSubagent(ctx, s.ID, "k-"+d, "Explore", d, serveT0.Add(-time.Minute))
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestServewebSessionsScreen(t *testing.T) {
+	f := servewebNewFix(t, true, "http")
+	cookie := f.login(f.device("phone"))
+	mk := func(id string, st model.State, ago time.Duration) model.Session {
+		return model.Session{
+			ID: id, State: st, Repo: "/r/api", Branch: "main", Model: "opus", ContextUsed: 50, ContextMax: 100,
+			SeenAt: serveT0, StartedAt: serveT0.Add(-time.Hour), UpdatedAt: serveT0.Add(-ago),
+		}
+	}
+	servewebSeedSession(t, f, mk("sold", model.StateIdle, 3*time.Hour))
+	servewebSeedSession(t, f, mk("snew", model.StateWorking, time.Minute), "<b>probe</b>")
+	servewebSeedSession(t, f, mk("sneed", model.StateNeedsDecision, 5*time.Hour))
+	bad := mk("sbad", model.StateIdle, 2*time.Hour)
+	bad.Branch = "<script>alert(1)</script>"
+	servewebSeedSession(t, f, bad)
+
+	page := servewebGet(t, f, cookie, "/sessions")
+	pos := func(id string) int { return strings.Index(page, `id="s-`+id+`"`) }
+	if pos("sneed") < 0 || pos("sneed") > pos("snew") || pos("snew") > pos("sbad") || pos("sbad") > pos("sold") {
+		t.Errorf("order wrong: needs %d, new %d, bad %d, old %d", pos("sneed"), pos("snew"), pos("sbad"), pos("sold"))
+	}
+	for _, want := range []string{"needs decision", "◆", "◐", "api@main", "opus", "50%", "1m", "1 needs you"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	if n := strings.Count(page, "<details>"); n != 1 || !strings.Contains(page, "&lt;b&gt;probe&lt;/b&gt;") {
+		t.Errorf("want one collapsed <details> with escaped sub-agent text, got %d", n)
+	}
+	if strings.Contains(page, "<script>alert") || strings.Contains(page, "<b>probe") {
+		t.Error("unescaped agent text in the page")
+	}
+	if strings.Contains(page, "<form") {
+		t.Error("the sessions screen has a write form")
+	}
+}
+
+func TestServewebTodayScreen(t *testing.T) {
+	f := servewebNewFix(t, true, "http")
+	cookie := f.login(f.device("phone"))
+	ctx := context.Background()
+	tk, err := f.st.CreateTask(ctx, model.Task{Title: "<i>run me</i>", Repo: "/r/api", Status: model.TaskReady, CreatedAt: serveT0.Add(-time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	servewebSeedSession(t, f, model.Session{ID: "slive", State: model.StateWorking, TaskID: tk.ID, UpdatedAt: serveT0, StartedAt: serveT0})
+	if _, err = f.st.CreateTask(ctx, model.Task{Title: "next one", Repo: "/r/api", Status: model.TaskReady, CreatedAt: serveT0.Add(-time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	page := servewebGet(t, f, cookie, "/")
+	for _, want := range []string{"In progress (1)", "Up next (1)", "Done since yesterday (0)", "next one", "&lt;i&gt;run me&lt;/i&gt;", `href="/sessions#s-slive"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("today lacks %q", want)
+		}
+	}
+	if strings.Contains(page, "<i>run me") || strings.Contains(page, "<form") {
+		t.Error("unescaped text or a write form on Today")
+	}
+	if b := servewebGet(t, f, cookie, "/board"); !strings.Contains(b, "READY") {
+		t.Error("/board is not the board")
+	}
+}

@@ -79,7 +79,7 @@ func (w *serveWeb) action(rw http.ResponseWriter, r *http.Request, route string)
 		return
 	}
 	w.setFlash(key, result, now)
-	back := "/"
+	back := "/board"
 	if route != "/task/move" {
 		back = "/say"
 	}
