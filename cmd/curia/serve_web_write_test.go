@@ -480,6 +480,25 @@ func TestServewebTimelineRecordsTheDevice(t *testing.T) {
 	}
 }
 
+func TestServewebMoveNoticeShowsOnce(t *testing.T) {
+	f := servewebWFix(t)
+	tk := f.addTask(model.TaskBacklog, "a task")
+	f.session("")
+	cookie := f.login(f.device("phone"))
+	tok := f.csrf(cookie)
+	f.now.Add(int64(time.Second))
+	f.post("/task/move", cookie, tok, url.Values{"id": {tk.ID}, "to": {"ready"}})
+	want := tk.ID + " is now ready"
+	if b := f.do(http.MethodGet, "/", cookie, nil).body; !strings.Contains(b, want) {
+		t.Fatalf("the board after the move lacks the notice %q", want)
+	}
+	for _, p := range []string{"/timeline", "/decisions", "/"} {
+		if b := f.do(http.MethodGet, p, cookie, nil).body; strings.Contains(b, want) {
+			t.Errorf("GET %s shows the notice %q again, want it shown once", p, want)
+		}
+	}
+}
+
 func TestServewebWriteStartLine(t *testing.T) {
 	var on, off strings.Builder
 	serveWebStartLine(&on, "127.0.0.1:8787", true)
