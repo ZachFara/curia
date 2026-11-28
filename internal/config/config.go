@@ -70,6 +70,7 @@ type Config struct {
 	Agent      Agent      `toml:"agent"`
 	RC         RC         `toml:"rc"`
 	AgentRetry AgentRetry `toml:"agent_retry"`
+	PRWatch    PRWatch    `toml:"pr_watch"`
 }
 
 // maxEditor bounds the editor option, in bytes.
@@ -160,6 +161,7 @@ func Default() Config {
 		Away:       defaultAway(),
 		Agent:      defaultAgent(),
 		AgentRetry: defaultAgentRetry(),
+		PRWatch:    defaultPRWatch(),
 	}
 }
 
@@ -192,6 +194,9 @@ func (c *Config) validate() error {
 		return err
 	}
 	if err := c.Resources.validate(); err != nil {
+		return err
+	}
+	if err := c.PRWatch.validate(); err != nil {
 		return err
 	}
 	if err := c.Mode.validate(); err != nil {

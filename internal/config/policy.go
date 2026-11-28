@@ -97,4 +97,6 @@ var keyPolicy = map[string]Policy{
 	"tasks.auto_spawn.max_agents":          PolicyLower,
 	"tasks.auto_spawn.max_per_day":         PolicyLower,
 	"tasks.auto_spawn.interval":            PolicyRaise, // lengthen only
+	"pr_watch.enabled":                     PolicyFalse, // P1: a repository can turn it off, never on
+	"pr_watch.interval":                    PolicyRaise,
 }

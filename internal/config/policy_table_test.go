@@ -30,6 +30,10 @@ var wantPolicy = map[string]Policy{
 	"agent_retry.enabled": PolicyFalse, "agent_retry.max_per_session": PolicyLower, "agent_retry.backoff": PolicyRaise,
 	"rc.launch": PolicyNone, "mode.default": PolicyNone, "mode.away_allow": PolicyNone, "mode.bypass_for": PolicyNone, "away.prepare_wait": PolicyNone,
 	"tasks.auto_spawn.enabled": PolicyFalse, "tasks.auto_spawn.max_agents": PolicyLower, "tasks.auto_spawn.max_per_day": PolicyLower, "tasks.auto_spawn.interval": PolicyRaise,
+	"pr_watch.enabled": PolicyFalse, "pr_watch.interval": PolicyRaise,
+	"agent.create_task": PolicyFalse, "agent.edit_task": PolicyFalse, "agent.mark_ready": PolicyFalse, "agent.spawn": PolicyFalse, "agent.pause": PolicyFalse,
+	"agent.resume": PolicyFalse, "agent.clean": PolicyFalse, "agent.approve_merge": PolicyFalse, "agent.push": PolicyFalse, "agent.answer_ticket": PolicyFalse,
+	"agent.repos": PolicyNone,
 }
 
 // looseValue is a value for key that the policy says a repository must not set: a change for a
