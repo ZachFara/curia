@@ -7,8 +7,8 @@ import (
 )
 
 // Agent says which actions an agent may take (decision 0046). Each key is
-// one action; the dangerous ones default off. Nothing reads these at runtime
-// yet: the guards and MCP tools are wired in a follow-up.
+// one action; the dangerous ones default off. The MCP tools and the CLI
+// guards read them per repository (Config.Agent after Resolve).
 type Agent struct {
 	CreateTask   bool `toml:"create_task"`
 	EditTask     bool `toml:"edit_task"`
@@ -40,6 +40,12 @@ func (a *Agent) field(action string) *bool {
 	}[action]
 }
 
+// Allows reports whether the action's switch is on; an unknown action is off.
+func (a Agent) Allows(action string) bool {
+	p := a.field(action)
+	return p != nil && *p
+}
+
 func (a Agent) validate() error {
 	paths := make([]string, 0, len(a.Repos))
 	for p := range a.Repos {
@@ -69,4 +75,16 @@ func (c *Config) applyProject(root string, rep *Report) {
 		*c.Agent.field(act) = v
 		rep.Sources["agent."+act] = SourceProject
 	}
+}
+
+// AgentFor is the switches that hold for the repository at repo (decision
+// 0046): the user file, its table for the repository's root, then the
+// repository's own file, which can only turn one off. A config that cannot
+// be read turns every switch off.
+func AgentFor(userPath, repo string) Agent {
+	c, _, err := Resolve(Options{UserPath: userPath, RepoRoot: FindRepoRoot(repo)})
+	if err != nil {
+		return Agent{}
+	}
+	return c.Agent
 }

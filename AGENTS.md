@@ -4,7 +4,7 @@ A map of the repository for every human and agent. CLAUDE.md points here. Histor
 
 ## What Curia is
 
-`curia` is one Go binary that turns tmux into a control plane for parallel coding agents. Claude Code hooks call `curia hook <Event>`; the hook applies a pure state machine and upserts one row per session in a local SQLite store (WAL mode), and every other view (status badge, `curia ui` popup, `curia ls`, `curia next`) reads that store; nothing scrapes panes. Agents raise decision tickets, ask for review and read messages through a seven-tool MCP server (`curia mcp`) that can never decide, send, spawn, pause, approve or merge: only the user can, through user-only commands and dashboard keys.
+`curia` is one Go binary that turns tmux into a control plane for parallel coding agents. Claude Code hooks call `curia hook <Event>`; the hook applies a pure state machine and upserts one row per session in a local SQLite store (WAL mode), and every other view (status badge, `curia ui` popup, `curia ls`, `curia next`) reads that store; nothing scrapes panes. Agents raise decision tickets, ask for review and read messages through an MCP server (`curia mcp`): seven tools that can never decide, send, spawn, pause, approve or merge, and eight action tools that do so only where the user switched the action on. Otherwise only the user can, through user-only commands and dashboard keys.
 
 ## Directory layout
 
@@ -27,7 +27,7 @@ The layout check (`scripts/check-layout.sh`) rejects files outside this table. I
 | `internal/fleet`, `attention`, `notify` | stale detection and ranking, window markers, bell and macOS notification | decide anything for the user |
 | `internal/deliver` | store an answer or message and carry it to the agent (type, Stop, `check_*`) | type except through the guarded path (below) |
 | `internal/lifecycle` | spawn, pause, resume, clean, setup, the launch builders | import ui, hook, mcp or cmd |
-| `internal/mcp` | the stdio MCP server and its seven tools | run git, read files, answer, approve or merge |
+| `internal/mcp` | the stdio MCP server and its tools | run git, read files, answer, approve or merge (it calls `Deps.Act`, which `cmd/curia` supplies) |
 | `internal/ui` | the Bubble Tea dashboard and its views | import store or git; copy the confirm logic |
 | `internal/install` | hooks, MCP rules, tmux snippet, skill, status line in the user's config | overwrite what the user already has |
 | `internal/latency` | the one helper for latency gates | be imported by product code |
@@ -45,7 +45,7 @@ Gitignored: `.scratch/` (the only place for throwaway work), `.superpowers/`, `.
 - **Migrations are files tracked by name**, not number (`internal/store/migrations/`): two files share `0005`, `0008`, `0009` and `0025`, and there is no `0015`. Use only the name you are assigned and add it to the lists in the store tests (`len(allMigrations)`). Decision 0043.
 - **Config keys carry a policy:** a struct field, a default and ONE `keyPolicy` line in `internal/config/policy.go`, or `TestEveryKeyHasAPolicy` fails; a repository file cannot change a key by default.
 - **Monitor jobs register in one list:** `monitorJobs` in `cmd/curia/monitor.go`; each runs under its own deadline, claims its work with one UPDATE before the side effect, and nothing may depend on the monitor running (decision 0038).
-- **MCP tools, install rules and the budget-stop list change together:** `mcp.Tools`, `toolRules` in `internal/install/settings.go`, `curiaTools` in `internal/hook/decide.go`.
+- **MCP tools, install rules and the budget-stop list change together:** `mcp.Tools`, `toolRules` in `internal/install/settings.go`, `curiaTools` in `internal/hook/decide.go` (the eight action tools are in the first two, never the third: a stopped task starts nothing).
 - **Web screens register themselves.** A screen is `cmd/curia/serve_web_<name>.go` plus `webtmpl/<name>.html`, calling `registerWebScreen` from its own `init` (`serve_web_screens.go`; a duplicate name, path or order panics at start-up). Its writes go in `Writes` (held by `serve_web_hold.go`, run on `POST /w/confirm`); never add a route to `serve_web.go` or build a second guard. Decision 0045, `docs/web-app.md`.
 - **Lint limits** (decision 0002): cyclomatic 15, cognitive 20, nestif 4, functions at most 60 lines and 40 statements. No lint suppression of any kind.
 
@@ -67,7 +67,7 @@ CI (`.github/workflows/ci.yml`) runs everything, sharded, with an aggregate job 
 
 ## Rules every contributor and agent follows
 
-- **Only the user decides.** Agents never answer a ticket, approve, merge, send as the user, spawn, pause or change settings; Curia cannot tell a user from an agent perfectly, so no check may rest on that alone.
+- **Only the user decides.** Agents never answer a ticket, approve, merge, send as the user, spawn, pause or change settings, unless the user switched that action on for the repository (`[agent]` and `[agent.repos]`, decision 0046; settings and a ticket the agent raised itself are never open to it); Curia cannot tell a user from an agent perfectly, so no check may rest on that alone.
 - **One guard.** `userOnly` is the single test of "is this the user" (no agent env, a controlling terminal, no Claude Code ancestor; fails closed); never write a second one. It stops mistakes, it is not a security boundary (ADR 0021).
 - **Untrusted data stays data.** Hook payloads, transcripts, repository and vault files, network replies and ticket text are bounded, cleaned by `internal/sanitize` and nowhere else, and never executed or obeyed.
 - **Pane ids are matched only together with their tmux server** (`fleet.OtherSocket`, Ruling 133): `%0` exists on every server.
