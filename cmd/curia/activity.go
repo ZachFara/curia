@@ -28,6 +28,9 @@ var (
 	activityTask  string
 	activityBy    string
 	activityJSON  bool
+	activityHist  bool
+	activityOver  string
+	activitySess  string
 )
 
 func init() {
@@ -47,6 +50,9 @@ func init() {
 	c.Flags().StringVar(&activityTask, "task", "", "only this task, e.g. T-42")
 	c.Flags().StringVar(&activityBy, "by", "class", "group by class, task, type, repo or session")
 	c.Flags().BoolVar(&activityJSON, "json", false, "print one JSON object instead of text")
+	c.Flags().BoolVar(&activityHist, "histogram", false, "print agent time as a text histogram")
+	c.Flags().StringVar(&activityOver, "over", "", "histogram as a time series: day or hour")
+	c.Flags().StringVar(&activitySess, "session", "", "only this session (agent)")
 	rootCmd.AddCommand(c)
 }
 
@@ -84,6 +90,8 @@ type activityReport struct {
 	Background map[string]float64 `json:"background_by_class"`
 	Unfinished int                `json:"unfinished_background"`
 	Rows       []activityRow      `json:"rows"`
+	Over       string             `json:"over,omitempty"` // --over: agent seconds per bucket
+	Buckets    []usage.Bucket     `json:"buckets,omitempty"`
 	Sessions   []activitySession  `json:"sessions"`
 }
 
@@ -109,7 +117,7 @@ func activityBuild(ctx context.Context, st *store.Store, now time.Time, rulesFor
 	}
 	var items []activityItem
 	for _, s := range sessions {
-		if len(evs[s.ID]) == 0 || activityRepo != "" && s.Repo != activityRepo && filepath.Base(s.Repo) != activityRepo || activityTask != "" && s.TaskID != activityTask {
+		if len(evs[s.ID]) == 0 || !activityWanted(s) {
 			continue
 		}
 		live := s.State != model.StateEnded && s.State != model.StateStale
@@ -120,7 +128,27 @@ func activityBuild(ctx context.Context, st *store.Store, now time.Time, rulesFor
 		}
 		items = append(items, it)
 	}
-	return activitySummarize(items, since), nil
+	rep := activitySummarize(items, since)
+	if activityOver != "" {
+		rep.Over = activityOver
+		rep.Buckets, err = activitySeries(items, since, now)
+	}
+	return rep, err
+}
+
+// activitySeries is the agent seconds of all items per --over bucket.
+func activitySeries(items []activityItem, since, now time.Time) ([]usage.Bucket, error) {
+	var spans []usage.Span
+	for _, it := range items {
+		spans = append(spans, it.t.Spans...)
+	}
+	return usage.SpanSeries(spans, activityOver, since, now)
+}
+
+// activityWanted applies --repo, --task and --session.
+func activityWanted(s model.Session) bool {
+	return (activityRepo == "" || s.Repo == activityRepo || filepath.Base(s.Repo) == activityRepo) &&
+		(activityTask == "" || s.TaskID == activityTask) && (activitySess == "" || s.ID == activitySess)
 }
 
 // activitySummarize totals the items and groups them by activityBy.
@@ -202,6 +230,9 @@ func runActivity(cmd *cobra.Command, _ []string) error {
 	if !slices.Contains([]string{"class", "task", "type", "repo", "session"}, activityBy) {
 		return fmt.Errorf("--by %q: want class, task, type, repo or session", activityBy)
 	}
+	if activityOver != "" && !activityHist {
+		return fmt.Errorf("--over needs --histogram")
+	}
 	if activitySince <= 0 {
 		return fmt.Errorf("--since %v: must be above zero", activitySince)
 	}
@@ -224,7 +255,24 @@ func runActivity(cmd *cobra.Command, _ []string) error {
 	if activityJSON {
 		return writeJSON(cmd.OutOrStdout(), rep, "  ")
 	}
+	if activityHist {
+		return activityPrintHist(cmd.OutOrStdout(), rep)
+	}
 	return activityPrint(cmd.OutOrStdout(), rep)
+}
+
+// activityPrintHist draws the rows (and with --over the series) as bars of agent time.
+func activityPrintHist(w io.Writer, rep activityReport) error {
+	h := usage.Hist{By: rep.By, Over: rep.Over, Buckets: rep.Buckets}
+	for _, r := range rep.Rows {
+		h.Rows = append(h.Rows, usage.HistRow{Key: r.Key, Value: r.AgentSecs})
+	}
+	for _, l := range h.Lines(histWidth(), func(v float64) string { return usage.ActivityDuration(time.Duration(v * float64(time.Second))) }) {
+		if _, err := fmt.Fprintln(w, l); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func activityPrint(w io.Writer, rep activityReport) error {

@@ -5,8 +5,10 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"text/tabwriter"
 	"time"
 
@@ -22,7 +24,11 @@ import (
 )
 
 // usageJSON is `curia usage --json`; tests reset it.
-var usageJSON bool
+var (
+	usageJSON, usageHist                                bool
+	usageBy, usageOver, usageOnlyTask, usageOnlySession string
+	usageSince                                          time.Duration
+)
 
 const (
 	usageBurnLimit  = 10             // rows of the burn table
@@ -44,7 +50,43 @@ func init() {
 		RunE: runUsage,
 	}
 	c.Flags().BoolVar(&usageJSON, "json", false, "print one JSON object instead of text")
+	c.Flags().BoolVar(&usageHist, "histogram", false, "print cost as a text histogram instead of the forecast")
+	c.Flags().StringVar(&usageBy, "by", "task", "histogram rows: task or session")
+	c.Flags().StringVar(&usageOver, "over", "", "histogram as a time series: day or hour")
+	c.Flags().DurationVar(&usageSince, "since", 24*time.Hour, "histogram: how far back to look")
+	c.Flags().StringVar(&usageOnlyTask, "task", "", "histogram: only this task, e.g. T-42")
+	c.Flags().StringVar(&usageOnlySession, "session", "", "histogram: only this session (agent)")
 	rootCmd.AddCommand(c)
+}
+
+// histWidth is the terminal width the histograms fit: $COLUMNS, else 80.
+func histWidth() int {
+	if n, err := strconv.Atoi(os.Getenv("COLUMNS")); err == nil && n >= 20 {
+		return n
+	}
+	return 80
+}
+
+// usageHistogram is the cost histogram of the --histogram flags.
+func usageHistogram(ctx context.Context, st *store.Store, now time.Time) (*usage.Hist, error) {
+	if usageSince <= 0 {
+		return nil, fmt.Errorf("--since %v: must be above zero", usageSince)
+	}
+	since := now.Add(-usageSince)
+	cost, err := st.CostSince(ctx, since)
+	if err != nil {
+		return nil, err
+	}
+	sessions, err := st.ListSessions(ctx, store.ListFilter{IncludeEnded: true})
+	if err != nil {
+		return nil, err
+	}
+	taskOf := map[string]string{}
+	for _, s := range sessions {
+		taskOf[s.ID] = s.TaskID
+	}
+	h, err := usage.CostHist(cost, taskOf, usageBy, usageOnlyTask, usageOnlySession, usageOver, since, now)
+	return &h, err
 }
 
 // usageReport is everything curia usage shows, computed once.
@@ -205,8 +247,20 @@ func runUsage(cmd *cobra.Command, _ []string) error {
 	if err = usageBudgets(cmd.Context(), st, cfg, rep.Burn); err != nil {
 		return err
 	}
+	var hist *usage.Hist
+	if usageHist {
+		if hist, err = usageHistogram(cmd.Context(), st, now); err != nil {
+			return err
+		}
+	}
 	if usageJSON {
-		return usagePrintJSON(cmd.OutOrStdout(), rep)
+		return usagePrintJSON(cmd.OutOrStdout(), rep, hist)
+	}
+	if hist != nil {
+		for _, l := range hist.Lines(histWidth(), func(v float64) string { return usage.CostCell(v, true) }) {
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), l)
+		}
+		return nil
 	}
 	return usagePrint(cmd.OutOrStdout(), rep, now)
 }
@@ -277,6 +331,8 @@ type usageJSONReport struct {
 	API     *float64          `json:"api_projection_usd"`
 	Burn    []usageJSONBurn   `json:"burn"`
 	Suggest *string           `json:"suggest_pause"`
+	// Histogram is set by --histogram only.
+	Histogram *usage.Hist `json:"histogram,omitempty"`
 }
 
 func usageTime(t time.Time) *string {
@@ -287,8 +343,8 @@ func usageTime(t time.Time) *string {
 	return &s
 }
 
-func usagePrintJSON(w io.Writer, rep usageReport) error {
-	out := usageJSONReport{Windows: []usageJSONWindow{}, Burn: []usageJSONBurn{}}
+func usagePrintJSON(w io.Writer, rep usageReport, hist *usage.Hist) error {
+	out := usageJSONReport{Windows: []usageJSONWindow{}, Burn: []usageJSONBurn{}, Histogram: hist}
 	for _, f := range rep.Forecasts {
 		out.Windows = append(out.Windows, usageJSONWindow{
 			Window: string(f.Window), UsedPct: f.UsedPct, ResetsAt: usageTime(f.ResetsAt), LimitAt: usageTime(f.LimitAt), Warn: f.Warn,
