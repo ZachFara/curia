@@ -1,0 +1,16 @@
+{{define "body"}}{{with .Data}}{{if .Missing}}<p>{{.Missing}}</p>{{else}}
+<h2>{{.ID}}: {{.Task}} {{.Title}}</h2>
+<p>Status: {{.Status}}. Branch {{.Branch}}.{{if .PR}} Pull request: {{.PR}}{{end}}</p>
+{{if or .Blocking .Assumptions}}<h3>Open tickets</h3>
+<ul>{{range .Blocking}}<li>{{.ID}} blocking: {{.Question}}</li>{{end}}{{range .Assumptions}}<li>{{.ID}} assumed: {{.Assumption}} ({{.Question}})</li>{{end}}</ul>{{end}}
+{{if .Decided}}<h3>Decided</h3><ul>{{range .Decided}}<li>{{.ID}}: {{.Question}}</li>{{end}}</ul>{{end}}
+<h3>Agent summary</h3><p>{{.Summary}}</p>
+<p>Agent tests (the agent's claim): {{.Tests}} {{.TestsDetail}}</p>
+<h3>Diff stat</h3>{{if .DiffStat}}<pre>{{.DiffStat}}</pre>{{end}}{{if .DiffNote}}<p>{{.DiffNote}}</p>{{end}}
+<h3>Pull request and checks</h3>{{if .CI.Line}}<p>{{.CI.Line}}</p><ul>{{range .CI.Checks}}<li>{{.Name}}: {{.Result}}</li>{{end}}</ul>{{end}}{{if .CI.Note}}<p>{{.CI.Note}}</p>{{end}}
+{{if and $.Write .Pending}}<h3>Act</h3>
+<form method="post" action="/w/review/approve"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="head" value="{{.Head}}"><button type="submit">Approve (open a pull request)</button></form>
+<form method="post" action="/w/review/changes"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><p><label>Note to the agent<br><textarea name="note" rows="3" cols="40" maxlength="600"></textarea></label></p><button type="submit">Request changes</button></form>
+<form method="post" action="/w/review/drop"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button type="submit">Drop</button></form>
+<p>Merging is done at a terminal.</p>{{end}}
+{{end}}{{end}}{{end}}
