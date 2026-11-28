@@ -22,8 +22,8 @@ func readDeny(t *testing.T, path string) []string {
 // budget-stopped task may still call, so file_task is the one difference.
 func TestHookKnowsTheSixToolRules(t *testing.T) {
 	for _, r := range toolRules {
-		if hook.IsCuriaTool(r) == (r == "mcp__curia__file_task") {
-			t.Errorf("hook.IsCuriaTool(%q) is false", r)
+		if hook.IsCuriaTool(r) == !slices.Contains(toolRules[:6], r) {
+			t.Errorf("hook.IsCuriaTool(%q) is wrong: only the first six rules are a stopped task's tools", r)
 		}
 	}
 }

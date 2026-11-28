@@ -35,6 +35,8 @@ const (
 // imitate them. file_task is NOT here: a stopped agent must not file work that
 // auto-spawn could start as a new session past the stop (review A-6); it is
 // registered and allowed in away (mode.go) but is not a tool a stopped task may call.
+// The eight action tools (mark_ready ... answer_decision, decision 0046) are not here either, and
+// away mode does not allow them: a stopped or away session must not start, push or merge anything.
 var curiaTools = []string{
 	"mcp__curia__search_decisions", "mcp__curia__request_decision", "mcp__curia__check_decision",
 	"mcp__curia__withdraw_decision", "mcp__curia__check_messages", "mcp__curia__complete_task",

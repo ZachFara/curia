@@ -51,8 +51,8 @@ func init() {
 	rootCmd.AddCommand(&cobra.Command{
 		Use:   "mcp",
 		Short: "Serve the decision and message tools over stdio (run by Claude Code)",
-		Long: "A stdio MCP server, one per agent session, with " + mcpToolSummary() + ". None of them answers a ticket, sends a message or approves a\n" +
-			"review. With [ntfy] configured it also sends the queued phone pushes. Stdout\n" +
+		Long: "A stdio MCP server, one per agent session, with " + mcpToolSummary() + ". The first seven never answer a ticket, send a message or approve a\n" +
+			"review; the last eight act only when you switched the action on ([agent] in the config). With [ntfy] configured it also sends the queued phone pushes. Stdout\n" +
 			"carries protocol messages only; errors go to the log file.",
 		Args: cobra.NoArgs,
 		Run: func(cmd *cobra.Command, _ []string) {
@@ -96,6 +96,8 @@ func mcpServe(ctx context.Context, in io.Reader, out io.Writer) int {
 			Caller:   mcpCaller(st, cfg.LogPath, logger),
 			Notify:   mcpNotify(st, cfg, tm, logger, kick),
 			Reviewed: mcpReviewed(st, cfg, tm, logger, kick),
+			Agent:    mcpAgent(),
+			Act:      mcpAct(st, cfg, tm, logger),
 		}),
 	}
 	if err := srv.Serve(ctx, in, out); err != nil {
@@ -315,7 +317,7 @@ func mcpMarkWindow(ctx context.Context, st *store.Store, tm tmux.Client, logger 
 	}
 }
 
-// mcpToolSummary is "seven tools: a, b and c", from the registered tools, so
+// mcpToolSummary is "N tools: a, b and c", from the registered tools, so
 // the help cannot go stale when one is added.
 func mcpToolSummary() string {
 	var names []string

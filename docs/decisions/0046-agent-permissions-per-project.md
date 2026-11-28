@@ -1,6 +1,6 @@
 # 0046. Agent permissions: global defaults, per-project overrides in the user file
 
-Status: proposed (2026-11-28, Cairn MIT-376 / roadmap G1, answer to D-19; curia ticket D-23 assumed). This record and the config keys only: no runtime check reads them yet.
+Status: accepted (2026-11-28, Cairn MIT-376 / roadmap G1, answer to D-19; curia ticket D-23 assumed, still open: the defaults above stand). Wired at runtime by MIT-392 / G2: eight MCP tools, the `userOnly` guards of `task ready`, `pause`, `resume`, `clean` and `review --approve`, and the Ruling 141 spawn refusal consult the resolved switches.
 
 ## Context
 

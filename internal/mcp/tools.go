@@ -40,6 +40,11 @@ type Deps struct {
 	// one was updated); may be nil.
 	Reviewed func(ctx context.Context, r model.Review, pane string)
 	Log      *slog.Logger
+	// Agent gives the switches that hold for a repository (decision 0046);
+	// nil means the global ones. Act carries out an action tool once its
+	// switch is on; nil means none can run. Both are set by cmd/curia.
+	Agent func(repo string) config.Agent
+	Act   func(ctx context.Context, c Caller, action string, a ActArgs) (string, error)
 }
 
 // The tools' fixed texts.
@@ -105,7 +110,9 @@ const withdrawSchema = `{"type":"object","required":["id","reason"],"properties"
   "reason":{"type":"string","maxLength":300},
   "precedent_id":{"type":"string","description":"The past decision that settles this, if one does."}}}`
 
-// Tools returns the tools, exactly seven, in this order: search_decisions,
+// Tools returns the tools: the seven below, then the eight action tools of
+// act.go (each refuses unless the user switched its action on for the
+// caller's repository, decision 0046). The seven, in this order: search_decisions,
 // request_decision, check_decision, withdraw_decision, check_messages,
 // complete_task, file_task (which only stores a backlog task, or a ready one
 // when the user's setting says so, and cannot spawn or mark one ready). None of them answers, confirms, overrides, rescopes or
@@ -120,7 +127,7 @@ func Tools(d Deps) []Tool {
 		d.Log = slog.New(slog.DiscardHandler)
 	}
 	t := &tools{d}
-	return []Tool{
+	return append([]Tool{
 		{
 			Name: "search_decisions", Description: "Search past decisions the user already made. Call before raising a ticket.",
 			InputSchema: json.RawMessage(searchSchema), Call: t.wrap("search_decisions", t.search),
@@ -145,7 +152,7 @@ func Tools(d Deps) []Tool {
 		},
 		t.completeTool(),
 		t.fileTool(),
-	}
+	}, t.actionTools()...)
 }
 
 // tools holds the dependencies the tool handlers share.
