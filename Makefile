@@ -37,7 +37,7 @@ BOUNDARY_LINTERS   := depguard
 # Every tracked or untracked-but-not-ignored Go file (skips .scratch/ etc.).
 GO_FILES = $$(git ls-files --cached --others --exclude-standard -- '*.go')
 
-.PHONY: shard-matrices test-unit-store test-unit-rest check check-local check-fast check-gates check-static size-report latency-names test-unit test-latency test-unit-cmd check-shards test-staged tools fmt fmt-check lint complexity boundaries suppressions vet staticcheck deadcode layout install-script test build release-snapshot clean
+.PHONY: shard-matrices test-unit-store test-unit-rest check check-local check-fast check-gates check-static size-report latency-names test-unit test-latency test-unit-cmd check-shards test-staged tools fmt fmt-check lint complexity boundaries suppressions vet staticcheck deadcode layout install-script test build mac-app release-snapshot clean
 
 ## check: run every gate, in order, under the lock. CI runs this; run it by hand for the full gate.
 check:
@@ -261,6 +261,11 @@ size-report:
 ## build: build the curia binary into ./curia
 build:
 	go build -o curia ./cmd/curia
+
+## mac-app: build Curia.app into .bin/ and install it to ~/Applications (docs/decisions/0047)
+mac-app:
+	@echo "==> Curia.app"
+	scripts/mac-app.sh
 
 ## release-snapshot: build every release archive locally into dist/ (gitignored); publishes nothing
 release-snapshot:
