@@ -359,3 +359,38 @@ func TestInboxCursorSurvivesTheRoundTrip(t *testing.T) {
 		})
 	}
 }
+
+// An empty inbox never takes the screen: the popup opens on the session list
+// with "nothing needs you" as its notice.
+func TestDashboardOpensOnListWhenInboxEmpty(t *testing.T) {
+	clk := testNow
+	src := &fakeInbox{}
+	tm := &tmux.Fake{Panes: []tmux.Pane{{ID: "%3", Session: "work", WindowID: "@1"}}}
+	now := func() time.Time { return clk }
+	var m tea.Model = New(&fakeSource{sessions: threeSessions()}, tm, config.Default(), now, ModePopup).
+		WithInbox(func() tea.Model { return NewInbox(src, tm, now) })
+	m, _ = m.Update(m.Init()()) // openInboxMsg: shows the inbox
+	m, cmd := m.Update(dashboard(m).child.Init()())
+	m = drain(m, cmd) // the inbox's read finds nothing and hands over to the list
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
+	if v := m.View(); strings.Contains(v, "DECISIONS") || !strings.Contains(v, "SESSION:WINDOW") || !strings.Contains(v, inboxEmpty) {
+		t.Fatalf("empty inbox did not open on the session list with %q:\n%s", inboxEmpty, v)
+	}
+}
+
+// With something waiting the popup still opens on the inbox.
+func TestDashboardOpensOnInboxWhenNonEmpty(t *testing.T) {
+	clk := testNow
+	src := &fakeInbox{}
+	src.set(inboxItems()...)
+	tm := &tmux.Fake{Panes: []tmux.Pane{{ID: "%3", Session: "work", WindowID: "@1"}}}
+	now := func() time.Time { return clk }
+	var m tea.Model = New(&fakeSource{sessions: threeSessions()}, tm, config.Default(), now, ModePopup).
+		WithInbox(func() tea.Model { return NewInbox(src, tm, now) })
+	m, _ = m.Update(m.Init()())
+	m, _ = m.Update(dashboard(m).child.Init()())
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
+	if v := m.View(); !strings.Contains(v, "DECISIONS") {
+		t.Fatalf("non-empty inbox did not open on the inbox:\n%s", v)
+	}
+}

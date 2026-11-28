@@ -54,6 +54,10 @@ type InboxOpenMsg struct {
 	Index int // its place in the list, which the inbox is rebuilt at on return
 }
 
+// InboxEmptyMsg is sent when the inbox's first read finds nothing waiting: the
+// dashboard shows its session list instead, with a notice that nothing needs the owner.
+type InboxEmptyMsg struct{}
+
 // InboxNoticeMsg shows a notice on the inbox's status line.
 type InboxNoticeMsg struct{ Text string }
 
@@ -177,8 +181,12 @@ func (m InboxModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.seq >= m.applied {
 			m.applied, m.err = msg.seq, msg.err
 			if msg.err == nil {
+				empty := !m.loaded && len(msg.items) == 0
 				m.items, m.loaded = msg.items, true
 				m = m.reselect()
+				if empty { // the dashboard drops this inbox and its tick with it
+					return m, func() tea.Msg { return InboxEmptyMsg{} }
+				}
 			}
 		}
 		if msg.tick {
