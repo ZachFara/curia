@@ -84,6 +84,9 @@ var keyPolicy = map[string]Policy{
 	"schedule.late_window":                 PolicyLower, // F28: lower the window
 	"schedule.reset_grace":                 PolicyLower,
 	"schedule.limited_pct":                 PolicyNone,
+	"agent_retry.enabled":                  PolicyFalse,
+	"agent_retry.max_per_session":          PolicyLower,
+	"agent_retry.backoff":                  PolicyRaise,
 	"serve.web_write":                      PolicyNone, // lets a device token move tasks and type into agents (F26)
 	"rc.launch":                            PolicyNone, // Remote Control is a reach extension (F21, F28)
 	"mode.default":                         PolicyNone, // a repository can never raise a mode (F20)

@@ -59,16 +59,17 @@ type Config struct {
 	CostLens CostLens `toml:"costlens"`
 
 	// Plan 6 additions.
-	Activity  Activity  `toml:"activity"`
-	Tasks     Tasks     `toml:"tasks"`
-	Resources Resources `toml:"resources"`
-	Monitor   Monitor   `toml:"monitor"`
-	Schedule  Schedule  `toml:"schedule"`
-	Cost      Cost      `toml:"cost"`
-	Mode      Mode      `toml:"mode"`
-	Away      Away      `toml:"away"`
-	Agent     Agent     `toml:"agent"`
-	RC        RC        `toml:"rc"`
+	Activity   Activity   `toml:"activity"`
+	Tasks      Tasks      `toml:"tasks"`
+	Resources  Resources  `toml:"resources"`
+	Monitor    Monitor    `toml:"monitor"`
+	Schedule   Schedule   `toml:"schedule"`
+	Cost       Cost       `toml:"cost"`
+	Mode       Mode       `toml:"mode"`
+	Away       Away       `toml:"away"`
+	Agent      Agent      `toml:"agent"`
+	RC         RC         `toml:"rc"`
+	AgentRetry AgentRetry `toml:"agent_retry"`
 }
 
 // maxEditor bounds the editor option, in bytes.
@@ -150,14 +151,15 @@ func Default() Config {
 		Linear: Linear{URL: DefaultLinearURL},
 
 		// Plan 6 additions.
-		Activity:  defaultActivity(),
-		Resources: defaultResources(),
-		Monitor:   Monitor{Autostart: true},
-		Schedule:  defaultSchedule(),
-		Tasks:     defaultTasks(),
-		Mode:      defaultMode(),
-		Away:      defaultAway(),
-		Agent:     defaultAgent(),
+		Activity:   defaultActivity(),
+		Resources:  defaultResources(),
+		Monitor:    Monitor{Autostart: true},
+		Schedule:   defaultSchedule(),
+		Tasks:      defaultTasks(),
+		Mode:       defaultMode(),
+		Away:       defaultAway(),
+		Agent:      defaultAgent(),
+		AgentRetry: defaultAgentRetry(),
 	}
 }
 
@@ -199,6 +201,9 @@ func (c *Config) validate() error {
 		return err
 	}
 	if err := c.Agent.validate(); err != nil {
+		return err
+	}
+	if err := c.AgentRetry.validate(); err != nil {
 		return err
 	}
 	if err := c.Schedule.validate(); err != nil {

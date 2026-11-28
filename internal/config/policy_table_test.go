@@ -27,6 +27,7 @@ var wantPolicy = map[string]Policy{
 	"resources.container_memory_mb": PolicyLower, "resources.container_cpus": PolicyLower,
 	"tasks.agent_filed.level": PolicyLevel, "tasks.agent_filed.max_per_day": PolicyLower,
 	"schedule.late_window": PolicyLower, "schedule.reset_grace": PolicyLower, "schedule.limited_pct": PolicyNone,
+	"agent_retry.enabled": PolicyFalse, "agent_retry.max_per_session": PolicyLower, "agent_retry.backoff": PolicyRaise,
 	"rc.launch": PolicyNone, "mode.default": PolicyNone, "mode.away_allow": PolicyNone, "mode.bypass_for": PolicyNone, "away.prepare_wait": PolicyNone,
 	"tasks.auto_spawn.enabled": PolicyFalse, "tasks.auto_spawn.max_agents": PolicyLower, "tasks.auto_spawn.max_per_day": PolicyLower, "tasks.auto_spawn.interval": PolicyRaise,
 }
