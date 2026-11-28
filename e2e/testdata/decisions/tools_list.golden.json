@@ -108,6 +108,99 @@
           }
         },
         "name": "file_task"
+      },
+      {
+        "description": "Mark a backlog task ready to start. Works only when the user switched agent.mark_ready on for this repository.",
+        "inputSchema": {
+          "type": "object",
+          "required": ["id"],
+          "properties": {
+            "id": {"type": "string", "maxLength": 20}
+          }
+        },
+        "name": "mark_ready"
+      },
+      {
+        "description": "Start an agent on a ready task. Works only when the user switched agent.spawn on for this repository.",
+        "inputSchema": {
+          "type": "object",
+          "required": ["id"],
+          "properties": {
+            "id": {"type": "string", "maxLength": 20}
+          }
+        },
+        "name": "spawn_task"
+      },
+      {
+        "description": "Pause a task's session. Works only when the user switched agent.pause on for this repository.",
+        "inputSchema": {
+          "type": "object",
+          "required": ["id"],
+          "properties": {
+            "id": {"type": "string", "maxLength": 20}
+          }
+        },
+        "name": "pause_task"
+      },
+      {
+        "description": "Resume a paused task. Works only when the user switched agent.resume on for this repository.",
+        "inputSchema": {
+          "type": "object",
+          "required": ["id"],
+          "properties": {
+            "id": {"type": "string", "maxLength": 20}
+          }
+        },
+        "name": "resume_task"
+      },
+      {
+        "description": "Remove a finished task's worktree and branch. Works only when the user switched agent.clean on for this repository.",
+        "inputSchema": {
+          "type": "object",
+          "required": ["id"],
+          "properties": {
+            "id": {"type": "string", "maxLength": 20}
+          }
+        },
+        "name": "clean_task"
+      },
+      {
+        "description": "Approve a pending review (R-n) at the head you reviewed: merges, or opens a pull request. Works only when the user switched agent.approve_merge on for this repository.",
+        "inputSchema": {
+          "type": "object",
+          "required": ["id", "head"],
+          "properties": {
+            "id": {"type": "string", "maxLength": 20},
+            "head": {"type": "string", "maxLength": 64, "description": "The full commit id of the branch head you reviewed."},
+            "how": {"type": "string", "enum": ["merge", "pr"]}
+          }
+        },
+        "name": "approve_review"
+      },
+      {
+        "description": "Push a task's branch to its remote. Works only when the user switched agent.push on for this repository.",
+        "inputSchema": {
+          "type": "object",
+          "required": ["id"],
+          "properties": {
+            "id": {"type": "string", "maxLength": 20}
+          }
+        },
+        "name": "push_branch"
+      },
+      {
+        "description": "Answer an open decision ticket (D-n) that another session raised, with an option key or text. Works only when the user switched agent.answer_ticket on for this repository.",
+        "inputSchema": {
+          "type": "object",
+          "required": ["id"],
+          "properties": {
+            "id": {"type": "string", "maxLength": 20},
+            "option": {"type": "string", "maxLength": 8},
+            "text": {"type": "string", "maxLength": 2000},
+            "reason": {"type": "string", "maxLength": 1200}
+          }
+        },
+        "name": "answer_decision"
       }
     ]
   }

@@ -217,15 +217,19 @@ func precedentIDs(t *testing.T, m map[string]any) []string {
 	return ids
 }
 
-func TestToolSurfaceIsExactlySevenWithFileTaskTheSeventh(t *testing.T) {
+// toolNames is the whole surface, in order: the seven that never act for
+// the user, then the eight action tools that refuse unless their switch is on.
+var toolNames = []string{
+	"search_decisions", "request_decision", "check_decision", "withdraw_decision", "check_messages", "complete_task", "file_task",
+	"mark_ready", "spawn_task", "pause_task", "resume_task", "clean_task", "approve_review", "push_branch", "answer_decision",
+}
+
+func TestToolSurfaceIsTheSevenAndTheEightActionTools(t *testing.T) {
 	f := newFixture(t)
 	var names []string
 	for _, tool := range f.tools {
 		names = append(names, tool.Name)
-		for _, bad := range []string{
-			"answer", "confirm", "approve", "override", "edit", "say", "send", "spawn", "rule",
-			"merge", "review_", "drop", "restore", "close", "push", "pause",
-		} {
+		for _, bad := range []string{"confirm", "override", "edit", "say", "send", "rule", "merge", "review_", "drop", "restore", "close"} {
 			if strings.Contains(tool.Name, bad) {
 				t.Errorf("tool %q contains %q", tool.Name, bad)
 			}
@@ -240,9 +244,8 @@ func TestToolSurfaceIsExactlySevenWithFileTaskTheSeventh(t *testing.T) {
 			t.Errorf("%s has no Call", tool.Name)
 		}
 	}
-	want := []string{"search_decisions", "request_decision", "check_decision", "withdraw_decision", "check_messages", "complete_task", "file_task"}
-	if !slices.Equal(names, want) {
-		t.Fatalf("names = %v, want %v", names, want)
+	if !slices.Equal(names, toolNames) {
+		t.Fatalf("names = %v, want %v", names, toolNames)
 	}
 	descs := map[string]string{
 		"search_decisions":  "Search past decisions the user already made. Call before raising a ticket.",
@@ -253,21 +256,44 @@ func TestToolSurfaceIsExactlySevenWithFileTaskTheSeventh(t *testing.T) {
 		"complete_task":     "Tell the user the task is finished and ready for review. Call it once everything is committed, with a short summary and the state of the tests.",
 		"file_task":         fileDescription,
 	}
-	for _, tool := range f.tools {
+	checkToolDescriptions(t, f.tools, descs)
+}
+
+// checkToolDescriptions checks the seven fixed texts, and that each action
+// tool names the switch that governs it.
+func checkToolDescriptions(t *testing.T, tools []Tool, descs map[string]string) {
+	t.Helper()
+	for i, tool := range tools {
+		if i >= 7 { // an action tool names the switch that governs it
+			if a := actionTools[i-7]; tool.Name != a.name || !strings.Contains(tool.Description, "agent."+a.action+" on") {
+				t.Errorf("%s description = %q, want it to name agent.%s", tool.Name, tool.Description, a.action)
+			}
+			continue
+		}
 		if tool.Description != descs[tool.Name] {
 			t.Errorf("%s description = %q, want %q", tool.Name, tool.Description, descs[tool.Name])
 		}
 	}
 }
 
-// TestUnknownToolNameIsAnError: through the server, a tool that answers,
-// approves or edits does not exist.
+// With every switch at its default, each action tool refuses with
+// switch_off and does nothing; the tools that act for the user are off by default.
+func TestActionToolsRefuseWithEverySwitchAtItsDefault(t *testing.T) {
+	f := newFixture(t) // config.Default(): create_task and edit_task on, the rest off
+	for _, name := range toolNames[7:] {
+		f.wantError(name, map[string]any{"id": "T-1", "head": "abc"}, "switch_off")
+	}
+	f.mustCall("file_task", fileArgs("A safe tool still works"))
+}
+
+// TestUnknownToolNameIsAnError: through the server, a tool that confirms,
+// edits or sends does not exist.
 func TestUnknownToolNameIsAnError(t *testing.T) {
 	f := newFixture(t)
 	h := newHarness(t, f.tools...)
 	for i, name := range []string{
-		"answer_decision", "confirm_decision", "approve", "edit_decision", "Request_Decision", "send_message", "say",
-		"approve_review", "merge", "close_review", "drop_task", "Complete_Task",
+		"confirm_decision", "approve", "edit_decision", "Request_Decision", "send_message", "say",
+		"merge", "close_review", "drop_task", "Complete_Task", "Spawn_Task", "answer", "override_decision",
 	} {
 		h.send(`{"jsonrpc":"2.0","id":` + strconv.Itoa(i+1) + `,"method":"tools/call","params":{"name":"` + name + `","arguments":{"id":"D-1"}}}`)
 		if code := errCode(t, h.recv()); code != codeInvalidParams {
@@ -289,9 +315,17 @@ func TestSchemasAreExact(t *testing.T) {
   "id":{"type":"string","pattern":"^D-[1-9][0-9]{0,8}$"},
   "reason":{"type":"string","maxLength":300},
   "precedent_id":{"type":"string","description":"The past decision that settles this, if one does."}}}`,
-		"check_messages": `{"type":"object","properties":{}}`,
-		"complete_task":  `{"type":"object","required":["summary","tests_status"],"properties":{"summary":{"type":"string","maxLength":2000},"tests_status":{"type":"string","enum":["passed","failed","not_run"]},"tests_detail":{"type":"string","maxLength":200}}}`,
-		"file_task":      fileSchema,
+		"check_messages":  `{"type":"object","properties":{}}`,
+		"complete_task":   `{"type":"object","required":["summary","tests_status"],"properties":{"summary":{"type":"string","maxLength":2000},"tests_status":{"type":"string","enum":["passed","failed","not_run"]},"tests_detail":{"type":"string","maxLength":200}}}`,
+		"file_task":       fileSchema,
+		"mark_ready":      `{"type":"object","required":["id"],"properties":{"id":{"type":"string","maxLength":20}}}`,
+		"spawn_task":      `{"type":"object","required":["id"],"properties":{"id":{"type":"string","maxLength":20}}}`,
+		"pause_task":      `{"type":"object","required":["id"],"properties":{"id":{"type":"string","maxLength":20}}}`,
+		"resume_task":     `{"type":"object","required":["id"],"properties":{"id":{"type":"string","maxLength":20}}}`,
+		"clean_task":      `{"type":"object","required":["id"],"properties":{"id":{"type":"string","maxLength":20}}}`,
+		"push_branch":     `{"type":"object","required":["id"],"properties":{"id":{"type":"string","maxLength":20}}}`,
+		"approve_review":  `{"type":"object","required":["id","head"],"properties":{"id":{"type":"string","maxLength":20},"head":{"type":"string","maxLength":64,"description":"The full commit id of the branch head you reviewed."},"how":{"type":"string","enum":["merge","pr"]}}}`,
+		"answer_decision": `{"type":"object","required":["id"],"properties":{"id":{"type":"string","maxLength":20},"option":{"type":"string","maxLength":8},"text":{"type":"string","maxLength":2000},"reason":{"type":"string","maxLength":1200}}}`,
 	}
 	if len(want) != len(f.tools)-1 {
 		t.Fatalf("schemas checked for %d tools, want all but request_decision", len(want))
