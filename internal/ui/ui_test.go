@@ -2076,7 +2076,7 @@ func TestReviewReadyRowIcon(t *testing.T) {
 	clk := &sayClock{t: testNow}
 	m, _ := newRevTest(t, ModePopup, clk, append(s, working, asking), revReviews(), nil)
 	view := m.View()
-	for name, icon := range map[string]string{"model-S1": "◆", "model-S4": "◐", "model-S2": "◐", "model-S3": "○", "model-S5": "◆"} {
+	for name, icon := range map[string]string{"model-S1": "✓", "model-S4": "◐", "model-S2": "◐", "model-S3": "○", "model-S5": "◆"} {
 		if row := rowOf(t, view, name); !strings.HasPrefix(row, icon+" ") {
 			t.Errorf("row %q, want the state icon %s", row, icon)
 		}
@@ -2084,9 +2084,9 @@ func TestReviewReadyRowIcon(t *testing.T) {
 	if got := stateStyle(s[0]).GetForeground(); got != lipgloss.Color("4") {
 		t.Errorf("review-ready icon color = %v, want blue (4)", got)
 	}
-	for _, other := range []model.Session{working, asking, s[1], s[2]} {
-		if got := stateStyle(other).GetForeground(); got != (lipgloss.NoColor{}) {
-			t.Errorf("%s's icon color = %v, want plain", other.ID, got)
+	for other, want := range map[*model.Session]lipgloss.TerminalColor{&working: lipgloss.Color("2"), &asking: lipgloss.Color("3"), &s[2]: lipgloss.NoColor{}} {
+		if got := stateStyle(*other).GetForeground(); got != want {
+			t.Errorf("%s's icon color = %v, want %v", other.ID, got, want)
 		}
 	}
 }
@@ -2487,7 +2487,7 @@ func TestReviewReadyRowsFitEveryWidth(t *testing.T) {
 				}
 			}
 			wantClean(t, view)
-			if strings.Count(view, "◆") != len(sessions) {
+			if strings.Count(view[:strings.LastIndex(view, "\n")], "✓") != len(sessions) {
 				t.Errorf("width %d: want every row review-ready:\n%s", width, view)
 			}
 		}

@@ -112,19 +112,29 @@ func reviewReady(s model.Session) bool {
 	return s.ReviewPending && s.State == model.StateIdle
 }
 
-// rowIcon is the state cell of s: a review-ready session's "◆", else its
+// rowIcon is the state cell of s: a review-ready session's "✓", else its
 // state's icon.
 func rowIcon(s model.Session) string {
 	if reviewReady(s) {
-		return "◆"
+		return "✓"
 	}
 	return stateIcon(s.State)
 }
 
-// stateStyle colors the state cell of s: blue when it is review-ready.
+// stateStyle colors the state cell of s: blue when review-ready, green
+// working, yellow when it waits on the user; the glyphs differ too, so the
+// colors are never the only cue. Idle stays plain; ended and stale are
+// faint (stale rows through the row's base style).
 func stateStyle(s model.Session) lipgloss.Style {
-	if reviewReady(s) {
+	switch {
+	case reviewReady(s):
 		return reviewStyle
+	case s.State == model.StateWorking:
+		return lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
+	case s.State == model.StateWaiting || s.State == model.StateNeedsDecision:
+		return lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
+	case s.State == model.StateEnded:
+		return staleStyle
 	}
 	return lipgloss.NewStyle()
 }
@@ -339,6 +349,9 @@ func (m Model) resText(r row) string {
 	}
 	if t, ok := m.budget.Res[r.s.ID]; ok {
 		return clean(t)
+	}
+	if m.budget.MonitorOff {
+		return "monitor off"
 	}
 	return "?"
 }
@@ -661,7 +674,7 @@ func (m Model) helpText() string {
 			text += "  tab inbox"
 		}
 	}
-	return text
+	return text + "  ◐work ○idle ●ask ◆decide ✓ready ×stale" // last: a narrow window cuts it first
 }
 
 // fit truncates s to w cells and pads it to exactly w, on the left when

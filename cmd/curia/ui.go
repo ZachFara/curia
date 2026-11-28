@@ -224,6 +224,8 @@ func (s storeSource) Budget(ctx context.Context) (ui.Budget, error) {
 	}
 	// A failed read leaves the cells empty: the column is a view, not a reason to fail.
 	b.Res, _ = resourceCells(ctx, s.st, s.cfg, clock())
+	running, _ := monitorRunning(monitorLockPath(s.cfg))
+	b.MonitorOff = !running
 	return b, nil
 }
 
