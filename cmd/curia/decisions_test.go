@@ -1126,6 +1126,7 @@ var userNotOnlyCommands = map[string]string{
 	"curia spawn":                 "agents may spawn ready tasks only (Ruling 113)",
 	"curia status":                "prints the badge",
 	"curia task ls":               "reads the tasks only",
+	"curia task today":            "reads the tasks only",
 	"curia timeline":              "reads existing rows and prints cleaned, bounded text, as ls and read do; changes nothing",
 	"curia ui":                    "a view; its user actions go through the guard (uiUserActions)",
 	"curia monitor start":         "run by tmux's run-shell with no terminal; starts the one instance the lock allows, and nothing depends on the monitor",

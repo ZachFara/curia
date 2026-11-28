@@ -452,12 +452,17 @@ func taskToRow(c task.Card) taskRow {
 	}
 }
 
-func taskPrintJSON(w io.Writer, cards []task.Card) error {
-	rows := make([]taskRow, 0, len(cards)) // never nil, so no tasks is []
+// taskRowsOf makes the rows of cards; never nil, so no tasks is [].
+func taskRowsOf(cards []task.Card) []taskRow {
+	rows := make([]taskRow, 0, len(cards))
 	for _, c := range cards {
 		rows = append(rows, taskToRow(c))
 	}
-	return writeJSON(w, rows, "  ")
+	return rows
+}
+
+func taskPrintJSON(w io.Writer, cards []task.Card) error {
+	return writeJSON(w, taskRowsOf(cards), "  ")
 }
 
 // taskCell makes task text, which is untrusted, safe as one table cell.
