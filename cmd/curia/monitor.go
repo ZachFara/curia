@@ -47,6 +47,7 @@ var monitorJobs = []monitorJob{
 	{"end away", (*monitorEnv).expireAway},
 	{"fire schedules", (*monitorEnv).fireSchedules},
 	{"auto-spawn", (*monitorEnv).autoSpawn},
+	{"write cairn status", (*monitorEnv).cairnWriteStatus},
 	{"sample resources", (*monitorEnv).sampleResources},
 	{"prune resources", (*monitorEnv).pruneResources},
 	{"sample containers", (*monitorEnv).sampleContainers},
