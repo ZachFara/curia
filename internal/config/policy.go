@@ -52,7 +52,9 @@ var keyPolicy = map[string]Policy{
 	"obsidian.dir":                         PolicyNone,
 	"linear.url":                           PolicyNone,
 	"linear.team":                          PolicyNone,
-	"costlens.analyzer":                    PolicyNone,  // an exec path
+	"costlens.analyzer":                    PolicyNone, // an exec path
+	"cairn.cli":                            PolicyNone, // an exec path
+	"cairn.write_status":                   PolicyNone,
 	"cost.task_budget_default":             PolicyLower, // lower, if nonzero (F28; 0 = none counts as the loosest)
 	"cost.budget_hard_stop":                PolicyTrue,  // set true only (F28)
 	"activity.idle_cap":                    PolicyNone,

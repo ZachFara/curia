@@ -648,3 +648,11 @@ func TestDefaultPathsHonourXDGDataAndStateHome(t *testing.T) {
 		})
 	}
 }
+
+func TestCairnConfig(t *testing.T) {
+	wantErrNaming(t, "[cairn]\ncli = \"taskapp\"\n", "cairn.cli")
+	wantAccepted(t, "[cairn]\ncli = \"/usr/local/bin/taskapp\"\nwrite_status = true\n")
+	if c := config.Default(); c.Cairn.CLI != "" || c.Cairn.WriteStatus {
+		t.Errorf("cairn defaults = %+v, want none and write_status off", c.Cairn)
+	}
+}

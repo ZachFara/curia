@@ -42,7 +42,7 @@ const selectTasks = `
 SELECT n, id, title, body, repo, base_branch, status, source, source_ref, tags, branch, worktree,
   team, agent_model, pane, resume_session, created_at, updated_at, launched_at, paused_at, cleaned_at,
   priority, agent, COALESCE(filed_by, ''), COALESCE(filed_reason, ''), COALESCE(filer_lineage, ''), budget_usd, pane_socket,
-  COALESCE(ready_hash, ''), auto_spawned_at, needs
+  COALESCE(ready_hash, ''), auto_spawned_at, needs, cairn_status
 FROM tasks`
 
 // scanTask reads one row of selectTasks.
@@ -54,7 +54,7 @@ func scanTask(sc scanner) (model.Task, error) {
 	err := sc.Scan(&t.N, &t.ID, &t.Title, &t.Body, &t.Repo, &t.BaseBranch, &t.Status, &t.Source, &t.SourceRef,
 		&tags, &t.Branch, &t.Worktree, &t.Team, &t.AgentModel, &t.Pane, &t.ResumeSession,
 		&created, &updated, &launched, &paused, &cleaned, &t.Priority, &t.Agent,
-		&t.FiledBy, &t.FiledReason, &t.FiledLineage, &budget, &t.PaneSocket, &t.ReadyHash, &autoAt, &needs)
+		&t.FiledBy, &t.FiledReason, &t.FiledLineage, &budget, &t.PaneSocket, &t.ReadyHash, &autoAt, &needs, &t.CairnStatus)
 	if err != nil {
 		return model.Task{}, err
 	}
@@ -234,6 +234,18 @@ RETURNING id`, t.Title, t.Body, strings.Join(t.Tags, " "), t.Repo, t.Source, t.S
 		return model.Task{}, false, fail("import task", id, err)
 	}
 	return stored, created, nil
+}
+
+// ClaimCairnStatus records that task id's status was last written to Cairn as
+// to, only while it is still from: true means the caller owns that write.
+// Putting from back (the same call, swapped) releases a claim whose write failed.
+func (s *Store) ClaimCairnStatus(ctx context.Context, id, from, to string) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET cairn_status = ? WHERE id = ? AND cairn_status = ?`, to, id, from)
+	if err != nil {
+		return false, fail("claim cairn status", id, err)
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
 }
 
 // GetTask returns the task with the given id, and false if there is none.

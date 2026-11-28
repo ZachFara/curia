@@ -25,6 +25,7 @@ const (
 	SourceLocal     TaskSource = "local"
 	SourceBacklogMD TaskSource = "backlog_md"
 	SourceLinear    TaskSource = "linear"
+	SourceCairn     TaskSource = "cairn"
 )
 
 // Task is one row of the tasks table.
@@ -53,6 +54,8 @@ type Task struct {
 	// ReadyHash is F29's hash of title and body when the user marked the task ready ("" when none); AutoSpawnedAt is when the monitor started it.
 	ReadyHash     string
 	AutoSpawnedAt time.Time
+	// CairnStatus is the Cairn status last written back for a cairn task ("" when none).
+	CairnStatus string
 }
 
 // MaxBudgetUSD bounds a task budget and cost.task_budget_default, in dollars.

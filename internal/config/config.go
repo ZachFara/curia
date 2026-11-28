@@ -57,6 +57,7 @@ type Config struct {
 	Obsidian Obsidian `toml:"obsidian"`
 	Linear   Linear   `toml:"linear"`
 	CostLens CostLens `toml:"costlens"`
+	Cairn    Cairn    `toml:"cairn"`
 
 	// Plan 6 additions.
 	Activity   Activity   `toml:"activity"`
@@ -487,6 +488,12 @@ type CostLens struct {
 	Analyzer string `toml:"analyzer"` // "~" expanded
 }
 
+// Cairn configures `curia task import --cairn` and the status write-back.
+type Cairn struct {
+	CLI         string `toml:"cli"`          // "~" expanded; the absolute path of the taskapp binary, "" means not set
+	WriteStatus bool   `toml:"write_status"` // the monitor writes a task's status back to Cairn
+}
+
 // maxPath bounds the Plan 5 path options, in bytes.
 const maxPath = 1024
 
@@ -517,7 +524,9 @@ func (c *Config) validatePlan5() error {
 		return fmt.Errorf("costlens.analyzer must end in .js or .ts, got %q", c.CostLens.Analyzer)
 	}
 	c.CostLens.Analyzer = an
-	return nil
+	cli, err := absPathOption("cairn.cli", c.Cairn.CLI)
+	c.Cairn.CLI = cli
+	return err
 }
 
 // absPathOption expands "~" in v and requires an absolute path of at most

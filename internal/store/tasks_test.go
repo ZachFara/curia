@@ -1035,3 +1035,25 @@ func TestTaskNeedsRoundTripAndRefusals(t *testing.T) {
 		t.Errorf("self err = %v", err)
 	}
 }
+
+func TestCairnTaskAndStatusClaim(t *testing.T) {
+	s := open(t, dbPath(t))
+	ctx := context.Background()
+	in := newTask("From Cairn")
+	in.Source, in.SourceRef = model.SourceCairn, "MIT-1"
+	tk, created, err := s.ImportTask(ctx, in)
+	if err != nil || !created || tk.Source != model.SourceCairn || tk.CairnStatus != "" {
+		t.Fatalf("ImportTask = %+v, %v, %v", tk, created, err)
+	}
+	for _, c := range []struct {
+		from, to string
+		want     bool
+	}{{"", "In Progress", true}, {"", "In Progress", false}, {"In Progress", "Done", true}, {"In Progress", "Done", false}} {
+		if ok, err := s.ClaimCairnStatus(ctx, tk.ID, c.from, c.to); err != nil || ok != c.want {
+			t.Errorf("Claim(%q to %q) = %v, %v, want %v", c.from, c.to, ok, err, c.want)
+		}
+	}
+	if got, _, _ := s.GetTask(ctx, tk.ID); got.CairnStatus != "Done" {
+		t.Errorf("cairn_status = %q, want Done", got.CairnStatus)
+	}
+}
