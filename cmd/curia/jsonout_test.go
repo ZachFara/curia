@@ -73,6 +73,8 @@ var jsonFixtures = map[string]func(t *testing.T) []string{
 // of several kinds of rows or a live source; each is covered by its own test.
 var jsonNoFixture = map[string]string{
 	"curia activity":      "needs a transcript and hook-event history",
+	"curia ci":            "needs gh and a pull request; own test: TestCI* on recorded gh JSON, cleaned at parse",
+	"curia task today":    "own test: TestTaskTodaySections with an escape-sequence title",
 	"curia decide":        "needs an open ticket and a delivery",
 	"curia decisions ls":  "own test: TestDecisionsLsJSON* with decisionsHostile",
 	"curia inbox":         "needs a ticket, a review and a message together",
