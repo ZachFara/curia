@@ -166,12 +166,12 @@ func (w *serveWeb) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		w.reply(rw, r, route, http.StatusOK, "text/html; charset=utf-8", servewebLoginPage)
 		return
 	}
-	_, sess, ok := w.authed(r)
+	key, sess, ok := w.authed(r)
 	if !ok {
 		w.text(rw, r, route, http.StatusUnauthorized, "unauthorized: log in at /login")
 		return
 	}
-	w.page(rw, r, route, sess)
+	w.page(rw, r, route, key, sess)
 }
 
 // originOK: the Host is the public URL's host and an Origin, when sent, is its origin.
@@ -375,7 +375,7 @@ type servewebEvent struct{ At, Who, Kind, Line string }
 
 type servewebDecision struct{ ID, Status, Scope, Date, Reuse, Asked, Question, Answer string }
 
-func (w *serveWeb) page(rw http.ResponseWriter, r *http.Request, route string, sess servewebSession) {
+func (w *serveWeb) page(rw http.ResponseWriter, r *http.Request, route string, key [32]byte, sess servewebSession) {
 	if route == "/web.css" {
 		w.reply(rw, r, route, http.StatusOK, "text/css; charset=utf-8", servewebCSS)
 		return
@@ -385,6 +385,12 @@ func (w *serveWeb) page(rw http.ResponseWriter, r *http.Request, route string, s
 		p.Write, p.CSRF = true, sess.csrf
 		if w.Now().Before(sess.flashUntil) {
 			p.Flash = sess.flash
+			w.mu.Lock() // shown once: the next page load does not repeat it
+			if s, ok := w.sessions[key]; ok {
+				s.flash, s.flashUntil = "", time.Time{}
+				w.sessions[key] = s
+			}
+			w.mu.Unlock()
 		}
 	}
 	var buf bytes.Buffer
