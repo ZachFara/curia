@@ -8,8 +8,8 @@ Design in decision 0045. Code lives in `cmd/curia/serve_web*.go` (package main) 
 | --- | --- | --- | --- | --- |
 | Today | `/` | W2 | what needs you now: tickets to answer, sessions waiting, reviews ready, held messages; one line each, oldest first | answer a ticket |
 | Sessions | `/sessions` | W2 | every session: state, repo, branch, sub-agents (expandable), recency, cost | none |
-| Session zoom | `/sessions/{id}` | W3 | state and agent settings, tasks as a kanban (ready, running, done), its decisions, recent transcript, sub-agents | assign a task, send a message, answer a ticket |
-| PR review | `/review/{pr}` | W4 | the pull request's CI checks (ciwatch style), diff, comments | comment, approve, request changes |
+| Session zoom | `/session/{id}` | W3 | state and agent settings, tasks as a kanban (ready, running, done), its decisions, recent transcript, sub-agents | assign a task, send a message, answer a ticket |
+| Review | `/review` (queue) and `/review/{id}` (one review) | W4 | the review queue; one review's pull request CI checks (ciwatch style), diff, comments | comment, approve, request changes |
 | Charts | `/charts` | W5 | cost and time histograms as server-drawn SVG | none |
 | Timeline | `/timeline` | W6 | lanes (one per task, and per session without a task) of working, waiting and idle bars from `curia time`, ticket and review markers, a now line, grouped by derived status (`?since=6h`, `24h`, `7d`); a text table and the event table below | none |
 | Board | `/board` | existing | backlog, ready, dropped (100 cards a column) | move a task, spawn a ready task |
