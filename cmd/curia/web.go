@@ -71,7 +71,12 @@ func init() {
 			"--url-only prints the link instead of opening it. Other browsers use curia serve token.",
 		Annotations: userOnlyMark(),
 		Args:        cobra.NoArgs,
-		RunE:        userOnlyRunE("web", "open the web page", runWeb),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := webGuard(); err != nil {
+				return err
+			}
+			return runWeb(cmd, args)
+		},
 	}
 	cmd.Flags().BoolVar(&webURLOnly, "url-only", false, "print the login link and open nothing")
 	rootCmd.AddCommand(cmd)
@@ -173,4 +178,36 @@ func webLoginURL(ctx context.Context, cfg config.Config) (string, error) {
 		return "", err
 	}
 	return serveBaseURL(cfg) + "/login/" + plain, nil
+}
+
+// webGuard is userOnly, except that `--url-only` run by Curia.app (macos/, decision 0047), which has no
+// terminal, gets only the agent checks. An agent that starts the app gets nothing: the link goes into
+// the app's own window. shortcut: the app is known by its path, which any same-user process can copy
+// (the guard's stated limit); a secret only the app holds would need signing with a real identity.
+func webGuard() error {
+	if webURLOnly && webFromApp() {
+		return userOnlyNoTerminal("web", "open the web page")
+	}
+	return userOnly("web", "open the web page")
+}
+
+// webFromApp reports whether Curia.app's executable is among the caller's first few parents (the app
+// runs curia through a login shell).
+func webFromApp() bool {
+	table, err := userProcesses()
+	if err != nil {
+		return false
+	}
+	pid := os.Getppid()
+	for range 3 {
+		p, ok := table[pid]
+		if !ok {
+			return false
+		}
+		if strings.HasSuffix(p.Comm, "/Curia.app/Contents/MacOS/Curia") {
+			return true
+		}
+		pid = p.PPID
+	}
+	return false
 }

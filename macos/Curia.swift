@@ -50,12 +50,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         }
     }
 
-    // Runs `curia web --url-only` in the owner's login shell, so PATH has curia, tmux and git.
+    // Runs `curia web --url-only` in the owner's login shell, so PATH has tmux and git. A login shell
+    // skips ~/.zshrc, where `go install`'s bin directory is often added, so that is appended too.
     // CURIA_BIN, when set, is the curia binary to run (the tests use a stub).
     private static func curiaWebURL() -> Result<URL, LaunchError> {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        process.arguments = ["-lc", "\"${CURIA_BIN:-curia}\" web --url-only"]
+        process.arguments = ["-lc", """
+            PATH="$PATH:${GOBIN:-${GOPATH:-$HOME/go}/bin}"; "${CURIA_BIN:-curia}" web --url-only
+            """]
         let out = Pipe(), err = Pipe()
         process.standardOutput = out
         process.standardError = err

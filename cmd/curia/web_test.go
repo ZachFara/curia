@@ -113,3 +113,32 @@ func TestWebServeCommandDoesNotInheritOutput(t *testing.T) {
 		t.Errorf("serve command stdio = %v %v %v, want the log file twice, no stdin, own session", c.Stdout, c.Stderr, c.Stdin)
 	}
 }
+
+// webAppTable is Curia.app (macos/, decision 0047) running curia through a login shell: no terminal.
+func webAppTable() map[int]userProc {
+	return map[int]userProc{os.Getppid(): {fakePID + 1, "/bin/zsh", ""}, fakePID + 1: {1, "/Users/u/Applications/Curia.app/Contents/MacOS/Curia", ""}}
+}
+
+// TestWebFromTheAppNeedsNoTerminal: only `--url-only` under Curia.app skips the terminal check; the
+// agent checks still apply.
+func TestWebFromTheAppNeedsNoTerminal(t *testing.T) {
+	webFixture(t, true)
+	userTerminalAs(t, false)
+	userProcessesAs(t, webAppTable())
+	if _, err := runRoot(t, "web", "--url-only"); err != nil {
+		t.Fatalf("from the app: %v", err)
+	}
+	webURLOnly = false // the flag variable outlives one run
+	if _, err := runRoot(t, "web"); err == nil || !strings.Contains(err.Error(), "without a terminal") {
+		t.Errorf("opening a browser from the app = %v, want the terminal refusal", err)
+	}
+	userProcessesAs(t, userShellTable())
+	if _, err := runRoot(t, "web", "--url-only"); err == nil || !strings.Contains(err.Error(), "without a terminal") {
+		t.Errorf("no terminal and no app = %v, want the terminal refusal", err)
+	}
+	userProcessesAs(t, webAppTable())
+	t.Setenv("CLAUDECODE", "1")
+	if _, err := runRoot(t, "web", "--url-only"); err == nil || !strings.Contains(err.Error(), "agent session") {
+		t.Errorf("agent env under the app = %v, want the agent refusal", err)
+	}
+}
