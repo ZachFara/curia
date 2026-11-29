@@ -133,13 +133,7 @@ func serveGuard() error {
 	if os.Getenv(serveDetachedEnv) == "" {
 		return userOnly("serve", "answer a decision")
 	}
-	if sign := agentSign(); sign != "" {
-		return fmt.Errorf("curia serve cannot run inside an agent session (%s)", sign)
-	}
-	if why := agentAncestor(); why != "" {
-		return fmt.Errorf("curia serve cannot run inside an agent session (%s)", why)
-	}
-	return nil
+	return userOnlyNoTerminal("serve", "answer a decision")
 }
 
 // serveBaseURL is [serve] public_url, or the loopback listen address as a URL, with no trailing slash.

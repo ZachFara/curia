@@ -20,3 +20,7 @@ Status: proposed (Cairn MIT-413, owner: "make it its own app too ... re-use as m
 
 - `macos` is an allowed top-level directory in `scripts/check-layout.sh`.
 - The app holds no state of its own; the frame is remembered by AppKit (`setFrameAutosaveName`).
+
+## Amendment (2026-11-28): the app and the user guard
+
+`curia web` is user-only, and the guard requires a controlling terminal, which an app opened from Finder never has, so the first build could not log in. Owner's choice: `curia web --url-only` whose parent chain (up to three processes) includes `.../Curia.app/Contents/MacOS/Curia` skips only the terminal check; the agent-environment and ancestry checks still run (`userOnlyNoTerminal`, shared with the detached serve). An agent that launches the app gets nothing, since the link is loaded in the app's own window. The app is recognised by path, which a same-user process could imitate; that is within the guard's stated limit (README, "What the user guard does and does not do"). The app also appends `${GOBIN:-${GOPATH:-$HOME/go}/bin}` to the login shell's PATH, because a login shell skips `~/.zshrc`.

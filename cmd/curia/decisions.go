@@ -103,6 +103,18 @@ func userOnly(command, what string) error {
 	return nil
 }
 
+// userOnlyNoTerminal is userOnly without the terminal check, for a caller that has none by design (a
+// serve that `curia web` started, `curia web --url-only` under Curia.app): the agent checks still apply.
+func userOnlyNoTerminal(command, what string) error {
+	if sign := agentSign(); sign != "" {
+		return fmt.Errorf("curia %s cannot run inside an agent session (%s): only the user may %s", command, sign, what)
+	}
+	if why := agentAncestor(); why != "" {
+		return fmt.Errorf("curia %s cannot run inside an agent session (%s): only the user may %s", command, why, what)
+	}
+	return nil
+}
+
 // userAncestryLimit bounds the walk up the parent processes.
 const userAncestryLimit = 64
 
