@@ -1085,6 +1085,7 @@ var userOnlyCommands = map[string][]string{
 	"curia serve token":     {"phone"},
 	"curia serve revoke":    {"phone"},
 	"curia serve devices":   {},
+	"curia web":             {"--url-only"},
 	"curia export obsidian": {},
 	"curia export commons":  {"D-1"},
 	"curia monitor stop":    {},                             // ends a process the user runs

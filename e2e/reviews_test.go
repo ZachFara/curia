@@ -217,7 +217,7 @@ func (r *reviewsRun) answerFromPhone(t *testing.T) {
 	t.Helper()
 	r.serve = r.startServe(t)
 	for _, want := range []string{
-		"curia serve: loopback only: put tailscale serve in front of it so your phone reaches it (never Funnel)\n",
+		"curia serve: loopback only: this Mac reaches it; for other devices put tailscale serve in front of it (never Funnel)\n",
 		"Keep the ntfy topic private (self-hosted or access-controlled) and this endpoint on your tailnet\n",
 	} {
 		if out := reviewsRead(r.serve.out); !strings.Contains(out, want) {
