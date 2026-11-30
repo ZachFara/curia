@@ -131,8 +131,10 @@ type Event struct {
 // the hook saw start, shown under the session while it is expanded.
 type Subagent struct {
 	Key, AgentType, Description string
-	Running                     bool
-	StartedAt, EndedAt          time.Time
+	// AgentID is the id the sub-agent's own hook events carry ('' until its stop or a background list names it).
+	AgentID            string
+	Running            bool
+	StartedAt, EndedAt time.Time
 	SubagentStats
 	// Outcome is "" while running, then "done", "failed" or "ended" (no stop seen).
 	Outcome string

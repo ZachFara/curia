@@ -292,3 +292,49 @@ func TestTimelineAxisAcrossDST(t *testing.T) {
 		t.Errorf("ticks = %d, want 7: %+v", len(got), got)
 	}
 }
+
+// The parent waits on its sub-agent (a task, not working or idle); the
+// sub-agent's own command is its lane, linked to its conversation, and the
+// parent's working time excludes it.
+func TestServewebTimelineSubagentLanes(t *testing.T) {
+	f := servewebNewFix(t, true, "http")
+	ctx := context.Background()
+	at := func(m int) time.Time { return serveT0.Add(time.Duration(m) * time.Minute) }
+	if err := f.st.UpsertSession(ctx, model.Session{ID: "c2", Repo: "/r/api", Branch: "main", State: model.StateEnded}); err != nil {
+		t.Fatal(err)
+	}
+	ev := func(k model.EventKind, m int, raw string) {
+		if err := f.st.AppendEvent(ctx, model.Event{Kind: k, SessionID: "c2", At: at(m)}, []byte(raw)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tx := func(f2 func(*store.Tx) error) {
+		if err := f.st.UpdateSessionTx(ctx, "c2", func(tx *store.Tx, cur model.Session, _ bool) (model.Session, error) {
+			return cur, f2(tx)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ev(model.UserPromptSubmit, -60, `{}`)
+	ev(model.Stop, -50, `{}`)
+	tx(func(tx *store.Tx) error {
+		return tx.OpenSubagent(ctx, "c2", "tu1", "general-purpose", "Web A: kanban board", at(-45))
+	})
+	ev(model.PreToolUse, -44, `{"tool_name":"Bash","agent_id":"a1","tool_input":{"command":"go test ./..."}}`)
+	ev(model.PostToolUse, -30, `{"tool_name":"Bash","agent_id":"a1"}`)
+	tx(func(tx *store.Tx) error {
+		return tx.CloseSubagent(ctx, "c2", "a1", "general-purpose", model.SubagentStats{}, at(-30))
+	})
+	ev(model.SessionEnd, -10, `{}`)
+	page := servewebGet(t, f, f.login(f.device("phone")), "/timeline")
+	for _, want := range []string{`href="/code/c2?agent=a1"`, "general-purpose · Web A: kanban board", `class="bar task"`, `class="bar working"`, `class="sw task"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page does not contain %s", want)
+		}
+	}
+	_, row, _ := strings.Cut(page, "<td>api@main</td>")
+	row, _, _ = strings.Cut(row, "</tr>")
+	if !strings.Contains(row, "10m") || !strings.Contains(row, "15m") {
+		t.Errorf("parent row = %s, want 10m working and 15m waiting on a task", row)
+	}
+}

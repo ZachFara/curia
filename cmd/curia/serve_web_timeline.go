@@ -2,12 +2,15 @@ package main
 
 import (
 	"cmp"
+	"net/url"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/ZachFara/curia/internal/model"
 	"github.com/ZachFara/curia/internal/store"
+	"github.com/ZachFara/curia/internal/task"
 	"github.com/ZachFara/curia/internal/usage"
 )
 
@@ -93,7 +96,9 @@ type servewebLane struct {
 	Bars                      []servewebBar
 	Marks                     []servewebMark
 	Working, Waiting, Idle    time.Duration
-	Cmd, CI                   time.Duration
+	Cmd, CI, Task             time.Duration
+	Sub                       bool   // a sub-agent's lane: its own work, drawn as working
+	Href                      string // a sub-agent's lane links to its conversation
 	Tickets, Answers, Reviews int
 	Failed                    int
 	spans                     []usage.Span
@@ -195,7 +200,31 @@ func tlBuild(w *serveWeb, c *webCtx, span time.Duration) ([]*servewebLane, error
 	if err != nil {
 		return nil, err
 	}
+	agents, err := w.Store.ListSubagents(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	byKey, lanes := tlLanes(cards, items, agents)
+	for _, e := range evs {
+		l := byKey[e.TaskID]
+		if l == nil {
+			l = byKey[e.SessionID]
+		}
+		if l != nil {
+			tlMark(l, e, since, span)
+		}
+	}
+	// A task with nothing in the window is shown only while it needs attention.
+	return slices.DeleteFunc(lanes, func(l *servewebLane) bool {
+		return len(l.spans) == 0 && len(l.fails) == 0 && len(l.Marks) == 0 && !slices.Contains(tlGroups[:4], l.Group)
+	}), nil
+}
+
+// tlLanes makes the task lanes, then a lane per session without a task and
+// the sub-agent lanes under each, with every span of the window in its lane.
+func tlLanes(cards []task.Card, items []activityItem, agents map[string][]model.Subagent) (map[string]*servewebLane, []*servewebLane) {
 	byKey := map[string]*servewebLane{}
+	kids := map[*servewebLane][]*servewebLane{}
 	var lanes, loose []*servewebLane
 	for _, k := range cards {
 		g := tlGroupOf(k.Status, len(k.WaitingOn) > 0)
@@ -214,22 +243,56 @@ func tlBuild(w *serveWeb, c *webCtx, span time.Duration) ([]*servewebLane, error
 		}
 		byKey[key].spans = append(byKey[key].spans, it.t.Spans...)
 		byKey[key].fails = append(byKey[key].fails, it.t.Failed...)
+		tlAddSubLanes(kids, byKey[key], it, agents[it.s.ID])
 	}
 	slices.SortStableFunc(loose, func(a, b *servewebLane) int { return cmp.Compare(a.key, b.key) })
 	lanes = append(lanes, loose...)
-	for _, e := range evs {
-		l := byKey[e.TaskID]
-		if l == nil {
-			l = byKey[e.SessionID]
-		}
-		if l != nil {
-			tlMark(l, e, since, span)
+	return byKey, tlWithSubLanes(lanes, kids)
+}
+
+// tlAddSubLanes gives a session's lane one lane per sub-agent that ran in the window.
+func tlAddSubLanes(kids map[*servewebLane][]*servewebLane, parent *servewebLane, it activityItem, rows []model.Subagent) {
+	for id, sp := range it.agents {
+		if len(sp) > 0 {
+			kids[parent] = append(kids[parent], tlSubLane(it.s, id, sp, rows))
 		}
 	}
-	// A task with nothing in the window is shown only while it needs attention.
-	return slices.DeleteFunc(lanes, func(l *servewebLane) bool {
-		return len(l.spans) == 0 && len(l.fails) == 0 && len(l.Marks) == 0 && !slices.Contains(tlGroups[:4], l.Group)
-	}), nil
+}
+
+// tlWithSubLanes puts each session's sub-agents after its lane, in the order
+// they started, in the lane's group.
+func tlWithSubLanes(lanes []*servewebLane, kids map[*servewebLane][]*servewebLane) []*servewebLane {
+	out := make([]*servewebLane, 0, len(lanes))
+	for _, l := range lanes {
+		out = append(out, l)
+		slices.SortFunc(kids[l], func(a, b *servewebLane) int { return a.spans[0].Start.Compare(b.spans[0].Start) })
+		for _, k := range kids[l] {
+			k.Group = l.Group
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// tlSubLane is one sub-agent's lane under its session's: its label is its
+// type and description when the sub-agent rows name it, and the lane links
+// to its conversation on the Code panel.
+func tlSubLane(s model.Session, id string, spans []usage.Span, rows []model.Subagent) *servewebLane {
+	l := &servewebLane{Sub: true, Title: id, spans: spans, Href: "/code/" + url.PathEscape(s.ID) + "?agent=" + url.QueryEscape(id)}
+	l.Label = "sub-agent " + shortSessionID(id)
+	for _, r := range rows {
+		if r.AgentID == id {
+			var parts []string
+			for _, p := range []string{r.AgentType, r.Description} {
+				if p != "" {
+					parts = append(parts, p)
+				}
+			}
+			l.Label = servewebText(strings.Join(parts, " · "), 40)
+			break
+		}
+	}
+	return l
 }
 
 // tlGroupOf names the lane group of a task status; a task waiting on others
@@ -303,6 +366,8 @@ func tlClass(s usage.Span) string {
 		if s.End.Sub(s.Start) >= tlLongCmd {
 			return "cmd"
 		}
+	case usage.ClassWaitingTask:
+		return "task"
 	}
 	return "working"
 }
@@ -319,9 +384,14 @@ func tlDraw(l *servewebLane, since time.Time, span time.Duration) {
 	}
 	for _, s := range l.spans {
 		class, d := tlClass(s), s.End.Sub(s.Start)
+		if l.Sub {
+			class = "working"
+		}
 		switch class {
 		case "waiting":
 			l.Waiting += d
+		case "task":
+			l.Task += d
 		case "cmd":
 			l.Cmd += d
 		case "ci":
@@ -352,4 +422,5 @@ func (l *servewebLane) WorkingT() string { return usage.ActivityDuration(l.Worki
 func (l *servewebLane) CmdT() string     { return usage.ActivityDuration(l.Cmd) }
 func (l *servewebLane) CIT() string      { return usage.ActivityDuration(l.CI) }
 func (l *servewebLane) WaitingT() string { return usage.ActivityDuration(l.Waiting) }
+func (l *servewebLane) TaskT() string    { return usage.ActivityDuration(l.Task) }
 func (l *servewebLane) IdleT() string    { return usage.ActivityDuration(l.Idle) }
