@@ -15,6 +15,14 @@ import (
 //go:embed skill/SKILL.md
 var skillMD []byte
 
+// curiaSkillMD is the agent-facing skill that says when to use Curia's tools.
+//
+//go:embed skill/curia/SKILL.md
+var curiaSkillMD []byte
+
+// curiaSkillName is its directory under the skills directory.
+const curiaSkillName = "curia"
+
 // skillMarker is the line that marks a SKILL.md as Curia's own.
 const skillMarker = "<!-- curia:managed -->"
 
@@ -26,19 +34,31 @@ const skillName = "curia-decisions"
 var ErrForeignSkill = errors.New("SKILL.md exists and is not Curia's (no " + skillMarker + " line); left alone")
 
 // SkillPath is where WriteSkill puts the skill under skillsDir.
-func SkillPath(skillsDir string) string {
-	return filepath.Join(skillsDir, skillName, "SKILL.md")
+func SkillPath(skillsDir string) string { return skillPath(skillsDir, skillName) }
+
+// CuriaSkillPath is where WriteCuriaSkill puts the curia skill under skillsDir.
+func CuriaSkillPath(skillsDir string) string { return skillPath(skillsDir, curiaSkillName) }
+
+func skillPath(skillsDir, name string) string {
+	return filepath.Join(skillsDir, name, "SKILL.md")
 }
 
 // WriteSkill writes the embedded skill to skillsDir/curia-decisions/SKILL.md,
 // atomically, creating the directories if needed. A file already there is
 // replaced only if it holds the marker line; otherwise it is left alone and
 // the error wraps ErrForeignSkill.
-func WriteSkill(skillsDir string) error {
-	path := filepath.Clean(SkillPath(skillsDir))
+func WriteSkill(skillsDir string) error { return writeSkill(skillsDir, skillName, skillMD) }
+
+// WriteCuriaSkill is WriteSkill for the curia skill (skillsDir/curia/SKILL.md).
+func WriteCuriaSkill(skillsDir string) error {
+	return writeSkill(skillsDir, curiaSkillName, curiaSkillMD)
+}
+
+func writeSkill(skillsDir, name string, body []byte) error {
+	path := filepath.Clean(skillPath(skillsDir, name))
 	ours, err := skillIsOurs(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return writeAtomic(path, skillMD)
+		return writeAtomic(path, body)
 	}
 	if err != nil {
 		return err
@@ -46,7 +66,7 @@ func WriteSkill(skillsDir string) error {
 	if !ours {
 		return fmt.Errorf("%s: %w", path, ErrForeignSkill)
 	}
-	return writeAtomic(path, skillMD)
+	return writeAtomic(path, body)
 }
 
 // RemoveSkill removes skillsDir/curia-decisions/SKILL.md if it holds the
@@ -59,8 +79,13 @@ func WriteSkill(skillsDir string) error {
 // When the curia-decisions directory itself is a symlink, the SKILL.md inside
 // its target is removed and then, if that target is left empty, the link is
 // removed and the empty target directory stays.
-func RemoveSkill(skillsDir string) error {
-	path := filepath.Clean(SkillPath(skillsDir))
+func RemoveSkill(skillsDir string) error { return removeSkill(skillsDir, skillName) }
+
+// RemoveCuriaSkill is RemoveSkill for the curia skill.
+func RemoveCuriaSkill(skillsDir string) error { return removeSkill(skillsDir, curiaSkillName) }
+
+func removeSkill(skillsDir, name string) error {
+	path := filepath.Clean(skillPath(skillsDir, name))
 	ours, err := skillIsOurs(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil

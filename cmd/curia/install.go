@@ -339,8 +339,13 @@ func installStatusLine(out io.Writer, settings, bin string) error {
 // installSkill writes the skill; a SKILL.md that is not Curia's is reported
 // and left alone.
 func installSkill(out io.Writer, skills string) error {
-	path := install.SkillPath(skills)
-	err := install.WriteSkill(skills)
+	if err := installOneSkill(out, install.SkillPath(skills), install.WriteSkill(skills)); err != nil {
+		return err
+	}
+	return installOneSkill(out, install.CuriaSkillPath(skills), install.WriteCuriaSkill(skills))
+}
+
+func installOneSkill(out io.Writer, path string, err error) error {
 	if errors.Is(err, install.ErrForeignSkill) {
 		installSay(out, "Skill: %s exists and is not Curia's; left alone", path)
 		return nil
@@ -447,9 +452,16 @@ func uninstallKeys() install.TmuxKeys {
 // uninstallSkill removes the skill if it is ours and says what it found; a
 // SKILL.md that is not Curia's is reported and left alone.
 func uninstallSkill(out io.Writer, skills string) error {
-	path := install.SkillPath(skills)
-	_, statErr := os.Lstat(path)
-	err := install.RemoveSkill(skills)
+	p1, p2 := install.SkillPath(skills), install.CuriaSkillPath(skills)
+	_, s1 := os.Lstat(p1)
+	_, s2 := os.Lstat(p2)
+	if err := uninstallOneSkill(out, p1, s1, install.RemoveSkill(skills)); err != nil {
+		return err
+	}
+	return uninstallOneSkill(out, p2, s2, install.RemoveCuriaSkill(skills))
+}
+
+func uninstallOneSkill(out io.Writer, path string, statErr, err error) error {
 	switch {
 	case errors.Is(err, install.ErrForeignSkill):
 		installSay(out, "Skill: %s is not Curia's; left alone", path)

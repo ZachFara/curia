@@ -294,6 +294,9 @@ func TestInstallWritesSkillAndRegistersMCP(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Clean(h.skill)); err != nil || !strings.Contains(string(b), "<!-- curia:managed -->") {
 		t.Errorf("skill file = %q, %v", b, err)
 	}
+	if b, err := os.ReadFile(filepath.Clean(install.CuriaSkillPath(filepath.Dir(filepath.Dir(h.skill))))); err != nil || !strings.Contains(string(b), "name: curia\n") {
+		t.Errorf("curia skill file = %q, %v", b, err)
+	}
 	if calls := rec.joined(); !slices.Equal(calls, []string{installAddCall(h.bin)}) {
 		t.Errorf("claude calls = %q, want only the add", calls)
 	}
@@ -378,6 +381,9 @@ func TestUninstallReversesPlan2Items(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Dir(h.skill)); !os.IsNotExist(err) {
 		t.Errorf("skill dir still there: %v", err)
+	}
+	if _, err := os.Stat(filepath.Dir(install.CuriaSkillPath(filepath.Dir(filepath.Dir(h.skill))))); !os.IsNotExist(err) {
+		t.Errorf("curia skill dir still there: %v", err)
 	}
 	if got := installAllow(t, h.settings); !slices.Equal(got, []string{"Bash(ls:*)"}) {
 		t.Errorf("allow after uninstall = %q, want as before", got)
