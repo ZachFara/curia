@@ -100,3 +100,34 @@ func TestServewebBoardProjectDropdownAndTags(t *testing.T) {
 		t.Error("a chosen project shows tags, or the dropdown and view do not keep the choice")
 	}
 }
+
+// MIT-457: a Cairn task shows its Cairn key on the card, with the T-n id small beside it.
+func TestServewebBoardCairnKeyOnCard(t *testing.T) {
+	f := servewebWFix(t)
+	if _, err := f.st.CreateTask(context.Background(), model.Task{Title: "imported", Repo: "/r/api", Status: model.TaskBacklog, CreatedAt: serveT0, Source: model.SourceCairn, SourceRef: "MIT-457"}); err != nil {
+		t.Fatal(err)
+	}
+	cookie := f.login(f.device("phone"))
+	kan := servewebGet(t, f, cookie, "/board")
+	if !strings.Contains(kan, `<b>MIT-457</b> <small class="meta">T-`) {
+		t.Error("a Cairn card does not show its Cairn key before the T-n id")
+	}
+	if strings.Contains(kan, `href="cairn://`) {
+		t.Error("a card links to cairn:// although no Cairn URL scheme is registered")
+	}
+}
+
+// MIT-457: one select and one Move button per card replace the ready and dropped buttons.
+func TestServewebBoardMoveSelect(t *testing.T) {
+	f := servewebWFix(t)
+	f.addTask(model.TaskBacklog, "idea")
+	cookie := f.login(f.device("phone"))
+	for _, b := range []string{servewebGet(t, f, cookie, "/board"), servewebGet(t, f, cookie, "/board?view=table")} {
+		if !strings.Contains(b, `<select name="to"><option value="ready">ready</option><option value="dropped">dropped</option></select>`) || !strings.Contains(b, `>Move</button>`) {
+			t.Error("a card lacks the move select with its Move button")
+		}
+		if strings.Contains(b, `<button type="submit" name="to"`) {
+			t.Error("the per-target move buttons are still shown")
+		}
+	}
+}

@@ -32,6 +32,7 @@ type servewebColumn struct {
 
 type servewebCard struct {
 	ID, Title, Repo, Priority string
+	Key                       string   // the Cairn key of an imported task, "" otherwise
 	Tag                       string   // "proj-N" color class of the project tag; "" when no tag is shown
 	BlockedBy                 string   // ids of the needs not done, "" when none
 	Moves                     []string // the drop targets this card may go to (writes on)
@@ -129,6 +130,7 @@ func boardCard(w *serveWeb, c *webCtx, k task.Card, cfg config.WebBoard) servewe
 		pri = model.PriorityNormal
 	}
 	card := servewebCard{ID: k.Task.ID, Title: servewebText(k.Task.Title, servewebTextLimit), Repo: servewebText(filepath.Base(k.Task.Repo), 40), Priority: fmt.Sprint(pri)}
+	card.Key = boardCairnKey(k.Task)
 	if len(k.WaitingOn) > 0 { // servewebText turns "" into a dash
 		card.BlockedBy = servewebText(strings.Join(k.WaitingOn, " "), 80)
 	}
@@ -156,6 +158,14 @@ func boardCard(w *serveWeb, c *webCtx, k task.Card, cfg config.WebBoard) servewe
 		card.Moves = servewebMovesFrom(k.Status)
 	}
 	return card
+}
+
+// boardCairnKey is the Cairn key an import stored as the source ref, "" for any other task.
+func boardCairnKey(t model.Task) string {
+	if t.Source != model.SourceCairn {
+		return ""
+	}
+	return servewebText(t.SourceRef, 40)
 }
 
 // boardHref is the board's address for a view ("" or "table") and a repo ("" for all).
