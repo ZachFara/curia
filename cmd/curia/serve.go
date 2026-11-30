@@ -160,7 +160,7 @@ func serveRunServer(cmd *cobra.Command, ln net.Listener, st *store.Store, cfg co
 		if pub == "" {
 			pub = "http://" + where
 		}
-		deps.Web = servewebNew(servewebOpts{Store: st, Log: logger, Now: clock, TTL: cfg.Serve.WebSession, PublicURL: pub, Tmux: deps.Tmux, Write: cfg.Serve.WebWrite, Activity: cfg.Activity})
+		deps.Web = servewebNew(servewebOpts{Store: st, Log: logger, Now: clock, TTL: cfg.Serve.WebSession, PublicURL: pub, Tmux: deps.Tmux, Write: cfg.Serve.WebWrite, Code: cfg.Serve.WebCode, Activity: cfg.Activity})
 	}
 	h := serveHandler(deps)
 	srv := serveNewServer(h, logger)

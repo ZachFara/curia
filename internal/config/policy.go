@@ -91,6 +91,7 @@ var keyPolicy = map[string]Policy{
 	"agent_retry.backoff":                  PolicyRaise,
 	"web.board.repo":                       PolicyNone, "web.board.session": PolicyNone, "web.board.blocked_by": PolicyNone, "web.board.priority": PolicyNone, // display only
 	"web.board.cost": PolicyNone, "web.board.time": PolicyNone, "web.board.review": PolicyNone, "web.board.points": PolicyNone,
+	"serve.web_code":               PolicyNone, // the Code screen shows transcript text and types into agents (decision 0048)
 	"serve.web_write":              PolicyNone, // lets a device token move tasks and type into agents (F26)
 	"rc.launch":                    PolicyNone, // Remote Control is a reach extension (F21, F28)
 	"mode.default":                 PolicyNone, // a repository can never raise a mode (F20)

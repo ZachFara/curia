@@ -36,7 +36,7 @@ import (
 
 // servewebWriteRoutes are the legacy POST routes that exist only with
 // serve.web_write (new writes go through /w/, serve_web_hold.go).
-var servewebWriteRoutes = map[string]bool{"/task/move": true, "/say/send": true, "/say/confirm": true}
+var servewebWriteRoutes = map[string]bool{"/task/move": true, "/say/send": true, "/say/confirm": true, "/code/send": true}
 
 const servewebHold = 10 * time.Minute // how long a message waits for its confirmation
 
@@ -66,6 +66,7 @@ func (w *serveWeb) action(rw http.ResponseWriter, r *http.Request, route string)
 	}
 	var result string
 	var bad bool
+	back := "/say"
 	switch route {
 	case "/task/move":
 		result, bad = w.move(r.Context(), sess.device, r.PostForm.Get("id"), r.PostForm.Get("to"), now)
@@ -73,15 +74,20 @@ func (w *serveWeb) action(rw http.ResponseWriter, r *http.Request, route string)
 		result = w.send(r.Context(), sess.device, r.PostForm.Get("target"), r.PostForm.Get("text"), now)
 	case "/say/confirm":
 		result = w.confirm(r.Context(), sess.device, r.PostForm.Get("id"), now)
+	case "/code/send":
+		if !w.Code {
+			w.text(rw, r, route, http.StatusNotFound, "not found")
+			return
+		}
+		result, back = w.codeSend(r.Context(), sess.device, r.PostForm.Get("session"), r.PostForm.Get("text"), now)
 	}
 	if bad {
 		w.text(rw, r, route, http.StatusBadRequest, "bad request")
 		return
 	}
 	w.setFlash(key, result, now)
-	back := "/board"
-	if route != "/task/move" {
-		back = "/say"
+	if route == "/task/move" {
+		back = "/board"
 	}
 	rw.Header().Set("Location", back)
 	w.reply(rw, r, route, http.StatusSeeOther, "", nil)
@@ -235,13 +241,7 @@ func (w *serveWeb) confirm(ctx context.Context, device, id string, now time.Time
 	}
 	w.record(ctx, device, m.TargetTask, "message "+id+" confirmed", now)
 	out, err := deliver.Message(ctx, w.Store, w.Tmux, w.Log, id, now)
-	if err != nil {
-		return servewebText(id+" queued for the agent's next stop; typing failed: "+err.Error(), 300)
-	}
-	if out.Note != "" {
-		return servewebText(id+" "+string(out.Message.Status)+": "+out.Note, 300)
-	}
-	return servewebText(id+" "+string(out.Message.Status), 100)
+	return w.deliveryResult(id, out, err)
 }
 
 // parseBody fills r.PostForm from a form or a flat JSON object of strings.

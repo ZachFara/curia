@@ -1,6 +1,7 @@
 {{define "body"}}{{with .Data}}<section class="panel"><header><h2><span class="st" data-s="{{.State}}">{{.Glyph}} {{.State}}</span></h2><span class="count">session {{.ID}}</span></header>
 <div class="scroll"><table>
 <tr><th>Repo@branch</th><td>{{.Where}}</td></tr>
+<tr><th>Code</th><td><a href="/code/{{.ID}}">Open in Code</a></td></tr>
 <tr><th>Task</th><td>{{.Task}}</td></tr>
 <tr><th>Model</th><td>{{.Model}}</td></tr>
 <tr><th>Context</th><td>{{.Context}}</td></tr>

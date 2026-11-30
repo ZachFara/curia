@@ -68,6 +68,7 @@ type servewebOpts struct {
 	PublicURL string          // serve.public_url, or the listener's own URL
 	Tmux      tmux.Client     // delivers a confirmed message
 	Write     bool            // serve.web_write
+	Code      bool            // serve.web_code: the Code screen
 	Activity  config.Activity // the timeline classifies time as `curia time` does
 }
 

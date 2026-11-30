@@ -1,0 +1,31 @@
+.code{--sans:system-ui,-apple-system,"Segoe UI",sans-serif;font:16px/1.5 var(--sans);max-width:1200px;margin:0 auto}
+.code .top2{margin:0 0 14px}
+.switch{position:relative;display:inline-block}
+.switch summary{cursor:pointer;list-style:none;padding:6px 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.switch .menu{position:absolute;z-index:5;min-width:280px;margin-top:6px;padding:6px;border:1px solid var(--line);border-radius:12px;background:var(--panel2);display:flex;flex-direction:column}
+.switch .menu a{padding:6px 10px;border-radius:8px;color:var(--fg);text-decoration:none}
+.switch .menu a:hover{background:var(--hover)}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:24px;align-items:start}
+.chat{max-width:760px;width:100%;margin:0 auto;padding-bottom:16px}
+.chat p,.chat pre{margin:0 0 .6em}
+.chat .user p,.chat .reply p,.chat .ask p{white-space:pre-wrap;overflow-wrap:anywhere}
+.chat pre{font:13px/1.45 var(--mono);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px;overflow:auto}
+.user{margin:18px 0;padding:10px 16px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.reply{margin:14px 0}
+.tool{margin:4px 0;padding:0 4px;color:var(--dim);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tool b{color:var(--fg);font-weight:600}
+.tool.err{color:var(--bad)}
+.ask{margin:14px 0;padding:10px 16px;border:1px solid var(--accent);border-radius:12px}
+.ask .dim,.dim{color:var(--dim)}
+.work,.more{color:var(--dim);font-size:14px}
+.side{position:sticky;top:12px;font-size:14px}
+.side section{margin:0 0 14px;padding:12px 16px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.side h3{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim)}
+.side p{margin:0 0 4px;overflow-wrap:anywhere}
+.gauge{height:6px;border-radius:3px;background:var(--panel2)}
+.gauge i{display:block;height:100%;border-radius:3px;background:var(--accent)}
+.bar{position:sticky;bottom:0;max-width:760px;margin:0 auto;padding:10px 0 12px;background:var(--bg)}
+.box{display:flex;gap:10px;align-items:flex-end;padding:8px 10px;border:1px solid var(--line);border-radius:16px;background:var(--panel)}
+.box textarea{flex:1;resize:none;border:0;outline:0;background:transparent;color:var(--fg);font:16px/1.5 var(--sans)}
+.bar .meta{margin:4px 6px 0;text-align:right;color:var(--dim);font-size:12px}
+@media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}.side{position:static}}

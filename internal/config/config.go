@@ -147,7 +147,7 @@ func Default() Config {
 		Review:  Review{Approve: "merge", Remote: "origin", DiffTool: "git"},
 		Ntfy:    Ntfy{Devices: map[string]string{}},
 		Restore: Restore{MaxAge: 24 * time.Hour},
-		Serve:   Serve{WebSession: 12 * time.Hour},
+		Serve:   Serve{WebSession: 12 * time.Hour, WebCode: true},
 
 		// Plan 5 additions.
 		Usage:  Usage{CheaperModel: "sonnet"},
@@ -260,6 +260,8 @@ type Serve struct {
 	WebSession time.Duration `toml:"web_session"`
 	// WebWrite adds the page's three task moves and its messages (F26 part 2).
 	WebWrite bool `toml:"web_write"`
+	// WebCode shows conversation text on the Code screen (decision 0048).
+	WebCode bool `toml:"web_code"`
 }
 
 // Restore configures `curia restore`.
