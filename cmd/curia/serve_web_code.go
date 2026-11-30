@@ -102,7 +102,18 @@ func webCodeChat(w *serveWeb, c *webCtx) (any, error) {
 		return nil, err
 	}
 	live := slices.DeleteFunc(slices.Clone(ss), func(s model.Session) bool { return !codeLive(s) })
-	slices.SortStableFunc(live, func(a, b model.Session) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+	needs := func(s model.Session) bool {
+		return s.State == model.StateWaiting || s.State == model.StateNeedsDecision
+	}
+	slices.SortStableFunc(live, func(a, b model.Session) int { // who needs you first, then the most recent
+		if needs(a) != needs(b) {
+			if needs(a) {
+				return -1
+			}
+			return 1
+		}
+		return b.UpdatedAt.Compare(a.UpdatedAt)
+	})
 	v := webCodeView{Context: -1}
 	for _, s := range live {
 		v.Sessions = append(v.Sessions, webCodeSess{servewebText(s.ID, 40), codeLabel(s), string(s.State)})

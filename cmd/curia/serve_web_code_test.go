@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ZachFara/curia/internal/model"
 	"github.com/ZachFara/curia/internal/store"
@@ -335,4 +336,21 @@ func TestCodeSubAgentView(t *testing.T) {
 		}
 	}
 	_ = csrf
+}
+
+// MIT-446: the session that needs you lists first, ahead of a more recent one, and /code opens it.
+func TestCodeSessionsNeedsYouFirst(t *testing.T) {
+	f, cookie, _ := codeFix(t, true, "")
+	s := readSession("s2", model.StateWaiting, "%2")
+	s.UpdatedAt, s.StartedAt = f.clock().Add(-time.Hour), f.clock().Add(-2*time.Hour)
+	if err := f.st.UpsertSession(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	body := f.do(http.MethodGet, "/code", cookie, nil).body
+	if i, j := strings.Index(body, `href="/code/s2"`), strings.Index(body, `href="/code/s1"`); i < 0 || j < 0 || i > j {
+		t.Errorf("waiting s2 at %d, working s1 at %d; want s2 listed first", i, j)
+	}
+	if !strings.Contains(body, `name="session" value="s2"`) {
+		t.Error("/code did not open the session that needs you")
+	}
 }

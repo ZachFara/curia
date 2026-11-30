@@ -76,6 +76,14 @@
   document.querySelectorAll('select[data-submit]').forEach(function (sel) {
     sel.addEventListener('change', function () { if (sel.value) sel.form.requestSubmit(); });
   });
+  // A row with a rowlink opens on a click anywhere in it, except on its own controls. Not a CSS overlay:
+  // WebKit (Curia.app) does not position an overlay against a <tr>, so every overlay covered the whole table (MIT-474).
+  document.addEventListener('click', function (e) {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (e.target.closest('a, button, input, select, textarea, summary, details, form, label')) return;
+    var tr = e.target.closest('tr'), a = tr && tr.querySelector('a.rowlink');
+    if (a && !(window.getSelection && String(window.getSelection()))) a.click();
+  });
   // Keyboard: j/k move a selection over table rows, Enter follows the row's first link, 1-9 follow the nav,
   // Esc clears the selection (or goes back), ? toggles the key list. Fields and modified keys are never taken.
   var picked = null, keys = document.getElementById('keys');

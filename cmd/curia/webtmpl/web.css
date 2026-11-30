@@ -152,9 +152,7 @@ blockquote{margin:12px 0;padding:10px 14px;background:var(--raised);border-radiu
 .pre{white-space:pre-wrap}
 
 /* sessions: the whole row opens the session; long text stays on one line */
-table.sess tr{position:relative}
-table.sess a.rowlink::after{content:"";position:absolute;inset:0}
-table.sess details,table.sess form.jump{position:relative;z-index:1}
+table.sess tr:has(a.rowlink){cursor:pointer} /* app.js opens the row; WebKit cannot anchor an overlay to a <tr> (MIT-474) */
 table.sess td{white-space:nowrap}
 table.sess td.lu{max-width:240px;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
 table.sess td.dir{max-width:220px;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
