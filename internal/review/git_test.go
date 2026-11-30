@@ -1780,7 +1780,7 @@ func TestApproveSubmittedHandStarted(t *testing.T) {
 	head := f.Head(f.Wt, "HEAD")
 	line, err := Approve(context.Background(), Approval{
 		Store: f.St, Config: f.Cfg, ReviewID: "R-1", How: model.ApprovePR, Via: model.AnsweredCLI, Now: f.Now,
-		Tmux: f.Fake, Logger: testLoggerOnly(),
+		Tmux: f.Fake, Logger: testLoggerOnly(), Seen: head,
 	})
 	if err != nil || !strings.Contains(line, "nothing was merged or pushed") {
 		t.Fatalf("Approve = %q, %v", line, err)
@@ -1790,10 +1790,28 @@ func TestApproveSubmittedHandStarted(t *testing.T) {
 	}
 	ms, err := f.St.ListMessages(context.Background(), store.MessageFilter{})
 	if err != nil || len(ms) != 1 || !strings.Contains(ms[0].Text, "open the pull request yourself") ||
-		!strings.Contains(ms[0].Text, "Fixed the auth refresh.") {
+		!strings.Contains(ms[0].Text, "Fixed the auth refresh.") || !strings.Contains(ms[0].Text, "git push origin "+head+":refs/heads/") {
 		t.Fatalf("messages = %+v, %v", ms, err)
 	}
 	if refs := testkit.WorktreeGit(t, f.Origin, "for-each-ref"); len(gh.calls) != 0 || f.HasMergeHead() || refs != "" {
 		t.Errorf("a push, merge or gh ran: gh %+v, merge under way %v, origin refs %q", gh.calls, f.HasMergeHead(), refs)
+	}
+}
+
+// A foreign approval binds to the commit the user looked at: without --head it is refused, naming the head.
+func TestApproveSubmittedHandStartedNeedsHead(t *testing.T) {
+	f := reviewNew(t)
+	reviewUseGH(t, "")
+	f.Update("T-1", func(tk *model.Task) { tk.Worktree = f.Repo })
+	head := f.Head(f.Wt, "HEAD")
+	_, err := Approve(context.Background(), Approval{
+		Store: f.St, Config: f.Cfg, ReviewID: "R-1", How: model.ApprovePR, Via: model.AnsweredCLI, Now: f.Now,
+		Tmux: f.Fake, Logger: testLoggerOnly(),
+	})
+	if err == nil || !strings.Contains(err.Error(), "--head "+head) {
+		t.Fatalf("approve without the head = %v, want a refusal naming %s", err, head)
+	}
+	if r := f.Review(); r.Status != model.ReviewPending {
+		t.Errorf("review = %s after a refused approve, want pending", r.Status)
 	}
 }

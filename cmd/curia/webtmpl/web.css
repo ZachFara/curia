@@ -228,7 +228,15 @@ td.nw{white-space:nowrap}
 .dsheet .pick:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:1px}
 .dsheet .pick input{position:absolute;opacity:0;pointer-events:none}
 .dsheet .pick .key{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:var(--rc);background:var(--raised);font-size:12px}
+.dsheet .pick,.dsheet .pick strong{color:var(--text)}
 .dsheet .pick strong{font-size:14px;font-weight:600}
+.dsheet .pick:has(input:checked) .key{background:var(--accent);color:#fff}
+.dsheet .why-rec{margin:0 0 12px;color:var(--text)}
+.dsheet .ans-form label.why{display:block;margin-top:14px;max-width:560px}
+.dsheet .ans-form label.why input{width:100%;margin-top:4px}
+.dsheet .ans-form .go{margin:14px 0 0}
+.dsheet .ans-form .go button{height:32px;padding:0 18px}
+.dsheet .yours{background:var(--surface)}
 .dsheet .pick .dim{display:block;margin-top:2px;font-size:13px;color:var(--muted)}
 .dsheet .ans-form details{margin:12px 0 0}
 .dsheet .ans-form summary{cursor:pointer}

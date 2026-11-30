@@ -151,7 +151,10 @@ func approveForeign(ctx context.Context, p Approval, r model.Review, t model.Tas
 		return "", err
 	case head == "":
 		return "", fmt.Errorf("branch %s does not exist in %s", t.Branch, sanitize.Line(t.Repo, 300))
-	case p.Seen != "" && p.Seen != head:
+	case p.Seen != head: // the approval binds to the commit the user looked at, as on the merge path
+		if p.Via == model.AnsweredCLI {
+			return "", fmt.Errorf("approve %s with --head %s after looking at it (curia review %s)", r.ID, head, r.ID)
+		}
 		return "", gitops.ErrBranchChanged
 	}
 	target, err := reviewTarget(ctx, st, r)
@@ -167,8 +170,9 @@ func approveForeign(ctx context.Context, p Approval, r model.Review, t model.Tas
 	if target == "" {
 		return r.ID + " approved; " + t.ID + " has no agent session to tell to open the pull request." + reviewExpired(expired), nil
 	}
-	text := fmt.Sprintf("Review %s of %s was approved. Push branch %s and open the pull request yourself now (nothing was pushed). "+
-		"Title %s. Description %s", r.ID, t.ID, t.Branch, sanitize.Line(t.Title, 120), sanitize.Text(r.Summary, 1500))
+	text := fmt.Sprintf("Review %s of %s was approved at commit %s. Push exactly that commit and open the pull request yourself now "+
+		"(nothing was pushed): git push origin %s:refs/heads/%s. Do not add commits first; if something must change, submit it for review again. "+
+		"Title %s. Description %s", r.ID, t.ID, head, head, t.Branch, sanitize.Line(t.Title, 120), sanitize.Text(r.Summary, 1500))
 	m, err := st.CreateMessage(ctx, model.Message{
 		Text: text, Kind: model.KindInstruction, Sender: model.SenderUser, TargetSession: target, TargetTask: t.ID,
 		TargetRepo: t.Repo, RoutedBy: model.RoutedAddress, Status: model.MsgQueued, CreatedAt: p.Now,
