@@ -88,7 +88,7 @@ func TestServewebTimelineLanes(t *testing.T) {
 	order := []string{"Review", "Blocked", "Sessions without a task"}
 	last := -1
 	for _, g := range order {
-		i := strings.Index(page, ">"+g+"</text>")
+		i := strings.Index(page, ">"+g)
 		if i <= last {
 			t.Errorf("group %q at %d, after %d", g, i, last)
 		}
@@ -174,6 +174,11 @@ func TestServewebTimelineSessionLanesByRepoBranch(t *testing.T) {
 			t.Errorf("lane %s at %d, after %d", l, i, last)
 		}
 		last = i
+	}
+	for _, g := range []string{">Sessions without a task · api<", ">Sessions without a task · web<"} {
+		if !strings.Contains(page, g) {
+			t.Errorf("no project group %q", g)
+		}
 	}
 	if !strings.Contains(page, "<title>a1</title>") {
 		t.Error("the session id is not the lane tooltip")

@@ -99,7 +99,7 @@
   // Esc clears the selection (or goes back), ? toggles the key list. Fields and modified keys are never taken.
   var picked = null, keys = document.getElementById('keys');
   function rows() {
-    return Array.prototype.filter.call(document.querySelectorAll('table tr'), function (r) { return r.querySelector('td'); });
+    return Array.prototype.filter.call(document.querySelectorAll('table tr'), function (r) { return r.querySelector('td') && !r.closest('table.subs'); });
   }
   function select(r) {
     document.querySelectorAll('tr.kbd').forEach(function (x) { x.classList.remove('kbd'); });

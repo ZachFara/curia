@@ -73,6 +73,29 @@ func tlTicks(now time.Time, span time.Duration) []servewebTick {
 	return out
 }
 
+// tlSections are the lane groups in the order shown, each with its lanes; the
+// lanes of sessions without a task are split into one section per project
+// (their lanes are already sorted by project, and a sub-agent lane follows its session's).
+func tlSections(lanes []*servewebLane) []servewebGroup {
+	var out []servewebGroup
+	for _, g := range tlGroups {
+		for _, l := range lanes {
+			if l.Group != g {
+				continue
+			}
+			name := g
+			if l.Project != "" {
+				name += " · " + l.Project
+			}
+			if n := len(out); n == 0 || out[n-1].Name != name {
+				out = append(out, servewebGroup{Name: name})
+			}
+			out[len(out)-1].Rows = append(out[len(out)-1].Rows, l)
+		}
+	}
+	return out
+}
+
 // tlGroups are the lane groups in the order shown.
 var tlGroups = []string{"Running", "Needs decision", "Review", "Blocked", "Done", "Other tasks", "Sessions without a task"}
 
@@ -89,7 +112,8 @@ type servewebMark struct {
 type servewebLane struct {
 	Label                     string
 	Title                     string // the tooltip: a session's short id
-	key                       string // sorts a session lane: repo, then branch
+	key                       string // sorts a session lane: project, then branch
+	Project                   string // a session-without-a-task lane: its project (repository, else directory)
 	Y                         int
 	Group                     string
 	Bars                      []servewebBar
@@ -149,17 +173,9 @@ func webTimeline(w *serveWeb, c *webCtx) (any, error) {
 		return out, err
 	}
 	y := 0
-	for _, g := range tlGroups {
-		var rows []*servewebLane
-		for _, l := range lanes {
-			if l.Group == g {
-				rows = append(rows, l)
-			}
-		}
-		if len(rows) == 0 {
-			continue
-		}
-		grp := servewebGroup{Name: g, Y: y + 14}
+	for _, g := range tlSections(lanes) {
+		rows := g.Rows
+		grp := servewebGroup{Name: g.Name, Y: y + 14}
 		y += tlHeadH
 		for _, l := range rows {
 			l.Y = y
@@ -237,7 +253,7 @@ func tlLanes(cards []task.Card, items []activityItem, agents map[string][]model.
 		if byKey[key] == nil || key == "" {
 			key = it.s.ID
 			if byKey[key] == nil {
-				byKey[key] = &servewebLane{Group: tlGroups[6], Label: sessionLabel(it.s), Title: shortSessionID(it.s.ID), key: it.s.Repo + "\x00" + it.s.Branch}
+				byKey[key] = &servewebLane{Group: tlGroups[6], Label: sessionLabel(it.s), Title: shortSessionID(it.s.ID), Project: servewebProject(it.s), key: servewebProject(it.s) + "\x00" + it.s.Branch}
 				loose = append(loose, byKey[key])
 			}
 		}
@@ -267,7 +283,7 @@ func tlWithSubLanes(lanes []*servewebLane, kids map[*servewebLane][]*servewebLan
 		out = append(out, l)
 		slices.SortFunc(kids[l], func(a, b *servewebLane) int { return a.spans[0].Start.Compare(b.spans[0].Start) })
 		for _, k := range kids[l] {
-			k.Group = l.Group
+			k.Group, k.Project = l.Group, l.Project
 			out = append(out, k)
 		}
 	}
