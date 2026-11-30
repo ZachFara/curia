@@ -1,8 +1,12 @@
 package main
 
 import (
+	"cmp"
+	"context"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/ZachFara/curia/internal/model"
@@ -16,7 +20,7 @@ import (
 
 func init() {
 	registerWebScreen(webScreen{
-		Name: "charts", Path: "/charts", Title: "Charts", Order: 50, Tmpl: webTmpl("charts"), Assets: []string{"charts.css"},
+		Name: "charts", Path: "/charts", Title: "Charts", Order: 50, Tmpl: webTmpl("charts"), Assets: []string{"charts.css", "timeline.css"},
 		Page: webCharts, Panels: map[string]webData{"main": webCharts},
 	})
 }
@@ -25,6 +29,47 @@ func init() {
 type webChart struct {
 	Title string
 	Bars  []webBar
+}
+
+// webChartsView is the page: the bar charts, then the cost-per-day panel.
+type webChartsView struct {
+	Charts []webChart
+	Stack  webStack
+}
+
+// The cost-per-day panel: one column per day, the top stackTop tasks or
+// sessions as segments and the rest as "other".
+const (
+	stackDays = 14
+	stackTop  = 5
+)
+
+var stackClasses = []string{"k1", "k2", "k3", "k4", "k5"}
+
+// webStack is the cost-per-day panel: its switch, its legend and its columns.
+type webStack struct {
+	By     string
+	Links  []servewebWindowLink
+	Query  string // "?by=session" for the session split, so a refresh keeps it
+	Legend []webSeg
+	Cols   []webCol
+}
+
+// webSeg is one segment's CSS class (k1 to k5, or other) and name.
+type webSeg struct{ Class, Label string }
+
+// webCol is one day: its axis label, its name and total, and its segments
+// drawn at x (each column is ten SVG units wide).
+type webCol struct {
+	Label, Name, Total string
+	X                  int
+	Rects              []webRect
+}
+
+// webRect is one segment in 0 to 100 SVG units, y counted from the top.
+type webRect struct {
+	Y, H  int
+	Class string
 }
 
 // webBar is a row's label and value as text, and its width (0 to 100) in the SVG.
@@ -121,12 +166,112 @@ func webCharts(w *serveWeb, c *webCtx) (any, error) {
 	for i, b := range daily.Buckets {
 		dayLabels[i], dayVals[i] = b.Start.Format("2006-01-02"), b.Value
 	}
-	return []webChart{
+	stack, err := webCostPerDay(w, c)
+	if err != nil {
+		return nil, err
+	}
+	return webChartsView{Charts: []webChart{
 		webRowsChart("Cost per task, last 24 hours", taskCost.Rows, usd, webTaskName),
 		webRowsChart("Cost per session, last 24 hours", sessCost.Rows, usd, sessName),
 		webRowsChart("Agent time per task, last 24 hours", timeRows, func(v float64) string {
 			return usage.ActivityDuration(time.Duration(v * float64(time.Second)))
 		}, webTaskName),
 		{Title: "Cost per day, last 7 days", Bars: webBarsOf(dayLabels, dayVals, usd)},
-	}, nil
+	}, Stack: stack}, nil
+}
+
+// webCostPerDay builds the cost-per-day panel, split by the ?by= query.
+func webCostPerDay(w *serveWeb, c *webCtx) (webStack, error) {
+	by := "task"
+	if c.Query.Get("by") == "session" {
+		by = "session"
+	}
+	return webCostStack(c.Ctx, w.Store, c.Now, by)
+}
+
+// webCostStack builds the cost-per-day panel for the last stackDays days,
+// split by task or session (by).
+func webCostStack(ctx context.Context, st *store.Store, now time.Time, by string) (webStack, error) {
+	since := now.Add(-(stackDays - 1) * 24 * time.Hour) // today and the 13 days before it, the first partly
+	cost, err := st.CostSince(ctx, since)
+	if err != nil {
+		return webStack{}, err
+	}
+	sessions, err := st.ListSessions(ctx, store.ListFilter{IncludeEnded: true})
+	if err != nil {
+		return webStack{}, err
+	}
+	taskOf := map[string]string{}
+	for _, s := range sessions {
+		taskOf[s.ID] = s.TaskID
+	}
+	total, per, err := usage.CostSplit(cost, taskOf, by, "day", since, now)
+	if err != nil {
+		return webStack{}, err
+	}
+	keys := slices.SortedFunc(maps.Keys(per), func(a, b string) int {
+		return cmp.Or(cmp.Compare(bucketSum(per[b]), bucketSum(per[a])), cmp.Compare(a, b))
+	})
+	keys = keys[:min(len(keys), stackTop)]
+	classes, legend := slices.Clone(stackClasses[:len(keys)]), make([]webSeg, 0, len(keys)+1)
+	for i, k := range keys {
+		legend = append(legend, webSeg{stackClasses[i], servewebText(k, servewebTextLimit)})
+	}
+	if len(per) > len(keys) {
+		classes, legend = append(classes, "other"), append(legend, webSeg{"other", "Other"})
+	} else {
+		classes = append(classes, "other")
+	}
+	out := webStack{By: by, Query: "?by=" + by, Legend: legend, Cols: webStackCols(total, per, keys, classes)}
+	for _, o := range []string{"task", "session"} {
+		out.Links = append(out.Links, servewebWindowLink{"by " + o, "/charts?by=" + o, o == by})
+	}
+	return out, nil
+}
+
+// webStackCols draws one column per day: the keys' segments from the bottom,
+// then "other" (the day's total less the keys), all scaled to the busiest day.
+func webStackCols(total []usage.Bucket, per map[string][]usage.Bucket, keys []string, classes []string) []webCol {
+	top := 0.0
+	for _, b := range total {
+		top = max(top, b.Value)
+	}
+	cols := make([]webCol, len(total))
+	for i, b := range total {
+		vals, rest := make([]float64, 0, len(keys)+1), b.Value
+		for _, k := range keys {
+			vals = append(vals, per[k][i].Value)
+			rest -= per[k][i].Value
+		}
+		vals = append(vals, max(rest, 0))
+		cols[i] = webCol{Label: b.Start.Format("2"), Name: b.Start.Format("Jan 2"), Total: usage.CostCell(b.Value, true), X: i * 10, Rects: webStackRects(vals, top, classes)}
+	}
+	return cols
+}
+
+// webStackRects stacks the values in 0 to 100 units, each scaled to top; a
+// positive value gets at least one unit, and the stack never passes 100.
+func webStackRects(vals []float64, top float64, classes []string) []webRect {
+	var out []webRect
+	cum := 0
+	for i, v := range vals {
+		h := 0
+		if top > 0 && v > 0 {
+			h = min(max(int(math.Round(v/top*100)), 1), 100-cum)
+		}
+		if h == 0 {
+			continue
+		}
+		out = append(out, webRect{Y: 100 - cum - h, H: h, Class: classes[i]})
+		cum += h
+	}
+	return out
+}
+
+func bucketSum(bs []usage.Bucket) float64 {
+	sum := 0.0
+	for _, b := range bs {
+		sum += b.Value
+	}
+	return sum
 }
