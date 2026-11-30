@@ -33,17 +33,49 @@ var tlWindows = []struct {
 	Span  time.Duration
 }{{"6h", 6 * time.Hour}, {"24h", 24 * time.Hour}, {"7d", 7 * 24 * time.Hour}}
 
+// tlStep is the tick spacing and label layout per window.
+var tlStep = map[time.Duration]struct {
+	Every  time.Duration
+	Layout string
+}{6 * time.Hour: {time.Hour, "15:04"}, 24 * time.Hour: {4 * time.Hour, "15:04"}, 7 * 24 * time.Hour: {24 * time.Hour, "Mon 02"}}
+
+const tlAxisH = 18
+
+type servewebTick struct {
+	X     int
+	Label string
+}
+
+// tlTicks are the axis ticks inside the window at whole steps of local time
+// (a day step is local midnight).
+func tlTicks(now time.Time, span time.Duration) []servewebTick {
+	st := tlStep[span]
+	since := now.Add(-span)
+	t := time.Date(since.Year(), since.Month(), since.Day(), 0, 0, 0, 0, since.Location())
+	for t.Before(since) {
+		t = t.Add(st.Every)
+		if st.Every == 24*time.Hour { // a day is not always 24 hours
+			t = time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
+		}
+	}
+	var out []servewebTick
+	for ; t.Before(now); t = t.Add(st.Every) {
+		out = append(out, servewebTick{tlX(t, since, span), t.Format(st.Layout)})
+	}
+	return out
+}
+
 // tlGroups are the lane groups in the order shown.
 var tlGroups = []string{"Running", "Needs decision", "Review", "Blocked", "Done", "Other tasks", "Sessions without a task"}
 
 type servewebBar struct {
 	X, W, Y int
-	Class   string // working, waiting or idle
+	Class   string // working, cmd, ci, waiting or idle
 }
 
 type servewebMark struct {
 	X, Y  int
-	Class string // ticket, answer or review
+	Class string // ticket, answer, review or failed
 }
 
 type servewebLane struct {
@@ -55,8 +87,11 @@ type servewebLane struct {
 	Bars                      []servewebBar
 	Marks                     []servewebMark
 	Working, Waiting, Idle    time.Duration
+	Cmd, CI                   time.Duration
 	Tickets, Answers, Reviews int
+	Failed                    int
 	spans                     []usage.Span
+	fails                     []time.Time // interrupted tool calls
 }
 
 type servewebGroup struct {
@@ -74,6 +109,8 @@ type servewebLanes struct {
 	Links  []servewebWindowLink
 	Query  string // "" or "?since=...", so a refetch of the panel keeps the window
 	Height int
+	AxisY  int
+	Ticks  []servewebTick
 	Width  int
 	LabelW int
 	NowX   int
@@ -122,7 +159,8 @@ func webTimeline(w *serveWeb, c *webCtx) (any, error) {
 		out.Groups = append(out.Groups, grp)
 		out.Lanes = append(out.Lanes, rows...)
 	}
-	out.Height = y
+	out.AxisY, out.Height = y, y+tlAxisH
+	out.Ticks = tlTicks(c.Now, win.Span)
 	evs, err := w.Store.Timeline(c.Ctx, store.TimelineQuery{Since: c.Now.Add(-servewebSince), Limit: servewebRowCap})
 	for _, e := range evs {
 		line := servewebText(e.Line, servewebTextLimit)
@@ -169,6 +207,7 @@ func tlBuild(w *serveWeb, c *webCtx, span time.Duration) ([]*servewebLane, error
 			}
 		}
 		byKey[key].spans = append(byKey[key].spans, it.t.Spans...)
+		byKey[key].fails = append(byKey[key].fails, it.t.Failed...)
 	}
 	slices.SortStableFunc(loose, func(a, b *servewebLane) int { return cmp.Compare(a.key, b.key) })
 	lanes = append(lanes, loose...)
@@ -183,7 +222,7 @@ func tlBuild(w *serveWeb, c *webCtx, span time.Duration) ([]*servewebLane, error
 	}
 	// A task with nothing in the window is shown only while it needs attention.
 	return slices.DeleteFunc(lanes, func(l *servewebLane) bool {
-		return len(l.spans) == 0 && len(l.Marks) == 0 && !slices.Contains(tlGroups[:4], l.Group)
+		return len(l.spans) == 0 && len(l.fails) == 0 && len(l.Marks) == 0 && !slices.Contains(tlGroups[:4], l.Group)
 	}), nil
 }
 
@@ -233,14 +272,37 @@ func tlMark(l *servewebLane, e model.TimelineEvent, since time.Time, span time.D
 		class, l.Answers = "answer", l.Answers+1
 	case "review_opened":
 		class, l.Reviews = "review", l.Reviews+1
+	case "action_denied":
+		class, l.Failed = "failed", l.Failed+1
 	default:
 		return
 	}
 	l.Marks = append(l.Marks, servewebMark{X: tlX(e.At, since, span), Class: class})
 }
 
-// tlDraw turns a lane's spans into bars: working and waiting from the
-// classes, idle for the gaps between them.
+// tlLongCmd is how long a command runs before its bar says so.
+const tlLongCmd = 2 * time.Minute
+
+// tlClass is a span's bar class: a CI wait is ci; a test, build, git or other
+// tool call in flight for tlLongCmd or more is cmd; waiting on me is waiting.
+// shortcut: spans carry no tool name, so a long MCP or sub-agent call also
+// reads as a command; revisit if that misleads.
+func tlClass(s usage.Span) string {
+	switch s.Class {
+	case usage.ClassWaitingMe:
+		return "waiting"
+	case usage.ClassCI:
+		return "ci"
+	case usage.ClassTesting, usage.ClassBuilding, usage.ClassGit, usage.ClassOther:
+		if s.End.Sub(s.Start) >= tlLongCmd {
+			return "cmd"
+		}
+	}
+	return "working"
+}
+
+// tlDraw turns a lane's spans into bars: working, cmd, ci and waiting from
+// the classes, idle for the gaps between them.
 func tlDraw(l *servewebLane, since time.Time, span time.Duration) {
 	slices.SortFunc(l.spans, func(a, b usage.Span) int { return a.Start.Compare(b.Start) })
 	var end time.Time
@@ -250,12 +312,16 @@ func tlDraw(l *servewebLane, since time.Time, span time.Duration) {
 		}
 	}
 	for _, s := range l.spans {
-		class := "working"
-		if s.Class == usage.ClassWaitingMe {
-			class = "waiting"
-			l.Waiting += s.End.Sub(s.Start)
-		} else {
-			l.Working += s.End.Sub(s.Start)
+		class, d := tlClass(s), s.End.Sub(s.Start)
+		switch class {
+		case "waiting":
+			l.Waiting += d
+		case "cmd":
+			l.Cmd += d
+		case "ci":
+			l.CI += d
+		default:
+			l.Working += d
 		}
 		if !end.IsZero() && s.Start.After(end) {
 			bar(end, s.Start, "idle")
@@ -266,6 +332,10 @@ func tlDraw(l *servewebLane, since time.Time, span time.Duration) {
 			end = s.End
 		}
 	}
+	for _, at := range l.fails {
+		l.Failed++
+		l.Marks = append(l.Marks, servewebMark{X: tlX(at, since, span), Class: "failed"})
+	}
 	for i := range l.Marks {
 		l.Marks[i].Y = l.Y
 	}
@@ -273,5 +343,7 @@ func tlDraw(l *servewebLane, since time.Time, span time.Duration) {
 
 // WorkingT, WaitingT and IdleT are the lane's durations as `curia time` prints them.
 func (l *servewebLane) WorkingT() string { return usage.ActivityDuration(l.Working) }
+func (l *servewebLane) CmdT() string     { return usage.ActivityDuration(l.Cmd) }
+func (l *servewebLane) CIT() string      { return usage.ActivityDuration(l.CI) }
 func (l *servewebLane) WaitingT() string { return usage.ActivityDuration(l.Waiting) }
 func (l *servewebLane) IdleT() string    { return usage.ActivityDuration(l.Idle) }

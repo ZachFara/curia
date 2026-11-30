@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ZachFara/curia/internal/model"
+	"github.com/ZachFara/curia/internal/store"
 )
 
 // servewebLanesSeed makes T-1 running (a live session: working, then waiting on me
@@ -200,5 +201,82 @@ func TestServewebTimelineLegendSwatches(t *testing.T) {
 func TestSessionLabelWithoutRepo(t *testing.T) {
 	if got := sessionLabel(model.Session{ID: "abcdef123456"}); got != "abcdef12" {
 		t.Errorf("label = %q, want abcdef12", got)
+	}
+}
+
+// A long command, a CI wait and a failure each get their own bar or mark, a
+// legend swatch and a column in the lane table.
+func TestServewebTimelineCommandCIAndFailed(t *testing.T) {
+	f := servewebNewFix(t, true, "http")
+	ctx := context.Background()
+	at := func(m int) time.Time { return serveT0.Add(time.Duration(m) * time.Minute) }
+	if err := f.st.UpsertSession(ctx, model.Session{ID: "c1", Repo: "/r/api", Branch: "main", State: model.StateEnded}); err != nil {
+		t.Fatal(err)
+	}
+	ev := func(k model.EventKind, m int, raw string) {
+		if err := f.st.AppendEvent(ctx, model.Event{Kind: k, SessionID: "c1", At: at(m)}, []byte(raw)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ev(model.UserPromptSubmit, -60, `{}`)
+	ev(model.PreToolUse, -59, `{"tool_name":"Bash","tool_input":{"command":"go test ./..."}}`) // 9 minutes: a long command
+	ev(model.PostToolUse, -50, `{"tool_response":{"interrupted":true}}`)
+	ev(model.PreToolUse, -49, `{"tool_name":"Bash","tool_input":{"command":"gh run watch 1"}}`)
+	ev(model.PostToolUse, -38, `{}`)
+	ev(model.PreToolUse, -37, `{"tool_name":"Bash","tool_input":{"command":"go test ./x"}}`) // 10 seconds: still working
+	ev(model.PostToolUse, -37, `{}`)
+	ev(model.SessionEnd, -30, `{}`)
+	if err := f.st.AddPermissionEvent(ctx, store.PermissionEvent{SessionID: "c1", Mode: "auto", Tool: "Bash", Summary: "rm -rf", Verdict: "deny", At: at(-35)}); err != nil {
+		t.Fatal(err)
+	}
+	page := servewebGet(t, f, f.login(f.device("phone")), "/timeline")
+	for _, c := range []string{"bar cmd", "bar ci", "mark failed"} {
+		if !strings.Contains(page, `class="`+c+`"`) {
+			t.Errorf("no element with class %q", c)
+		}
+	}
+	if n := strings.Count(page, `class="mark failed"`); n != 2 { // the interrupted call and the denied action
+		t.Errorf("%d failed marks, want 2", n)
+	}
+	for _, c := range []string{"cmd", "ci", "failed"} {
+		if !strings.Contains(page, `class="sw `+c+`"`) {
+			t.Errorf("no legend swatch for %q", c)
+		}
+	}
+	for _, name := range []string{"running a command", "waiting on CI", "failed"} {
+		if !strings.Contains(page, name) {
+			t.Errorf("page does not name %q", name)
+		}
+	}
+	_, row, _ := strings.Cut(page, "<td>api@main</td>")
+	row, _, _ = strings.Cut(row, "</tr>")
+	if !strings.Contains(row, "9m") || !strings.Contains(row, "11m") {
+		t.Errorf("lane row = %s, want 9m command and 11m CI", row)
+	}
+}
+
+// The lanes drawing has a time axis: hourly for 6h, every 4 hours for 24h, daily for 7d.
+func TestServewebTimelineAxis(t *testing.T) {
+	now := time.Date(2026, 11, 14, 12, 30, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		span  time.Duration
+		n     int
+		first string
+		last  string
+	}{
+		{6 * time.Hour, 6, "07:00", "12:00"},
+		{24 * time.Hour, 6, "16:00", "12:00"},
+		{7 * 24 * time.Hour, 7, "Sun 08", "Sat 14"},
+	} {
+		got := tlTicks(now, tc.span)
+		if len(got) != tc.n || got[0].Label != tc.first || got[len(got)-1].Label != tc.last {
+			t.Errorf("%v: ticks = %v, want %d from %s to %s", tc.span, got, tc.n, tc.first, tc.last)
+		}
+	}
+	f := servewebNewFix(t, true, "http")
+	servewebLanesSeed(t, f)
+	page := servewebGet(t, f, f.login(f.device("phone")), "/timeline")
+	if n := strings.Count(page, `class="tick"`); n != 6 {
+		t.Errorf("%d tick labels on the 6h page, want 6", n)
 	}
 }
