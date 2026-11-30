@@ -101,6 +101,8 @@ type activityItem struct {
 	typ   string
 	t     usage.ActivityTime
 	agent time.Duration
+	// agents are the session's sub-agents' own spans, by agent id.
+	agents map[string][]usage.Span
 }
 
 // activityOpts is the selection of curia time (its flags).
@@ -132,6 +134,10 @@ func activityItems(ctx context.Context, st *store.Store, now, since time.Time, r
 	if err != nil {
 		return nil, err
 	}
+	tasks, err := st.ActivitySubagents(ctx, since)
+	if err != nil {
+		return nil, err
+	}
 	sessions, err := st.ListSessions(ctx, store.ListFilter{IncludeEnded: true})
 	if err != nil {
 		return nil, err
@@ -143,7 +149,9 @@ func activityItems(ctx context.Context, st *store.Store, now, since time.Time, r
 		}
 		live := s.State != model.StateEnded && s.State != model.StateStale
 		it := activityItem{s: s, typ: usage.ActivityTaskType(s.Branch, types)}
-		it.t = usage.ClassifyActivity(evs[s.ID], rulesFor(s.Repo), usage.ActivityOpts{IdleCap: idleCap, Since: since, Now: now, Live: live})
+		ao := usage.ActivityOpts{IdleCap: idleCap, Since: since, Now: now, Live: live, Tasks: tasks[s.ID]}
+		it.t = usage.ClassifyActivity(evs[s.ID], rulesFor(s.Repo), ao)
+		it.agents = usage.ClassifyAgents(evs[s.ID], rulesFor(s.Repo), ao)
 		for _, d := range it.t.ByClass {
 			it.agent += d
 		}

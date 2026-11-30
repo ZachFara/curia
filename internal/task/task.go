@@ -177,7 +177,7 @@ func needsPath(from, to string, all map[string][]string, seen map[string]bool) [
 func Validate(t model.Task) []Problem {
 	var ps []Problem
 	for _, check := range []func(model.Task) []Problem{
-		checkTitle, checkBody, checkRepo, checkBase, checkTags, checkNeeds, checkModel, checkPriority, checkAgent, checkBudget,
+		checkTitle, checkBody, checkRepo, checkBase, checkTags, checkNeeds, checkModel, checkPriority, checkAgent, checkBudget, checkPoints,
 	} {
 		ps = append(ps, check(t)...)
 	}
@@ -263,6 +263,13 @@ func checkPriority(t model.Task) []Problem {
 func checkBudget(t model.Task) []Problem {
 	if v := t.BudgetUSD; math.IsNaN(v) || v < 0 || v > model.MaxBudgetUSD {
 		return one("budget", fmt.Sprintf("must be between 0 and %d dollars (0: none)", model.MaxBudgetUSD))
+	}
+	return nil
+}
+
+func checkPoints(t model.Task) []Problem {
+	if v := t.Points; v != nil && (math.IsNaN(*v) || *v < 0 || *v > model.MaxPoints) {
+		return one("points", fmt.Sprintf("must be between 0 and %d", model.MaxPoints))
 	}
 	return nil
 }

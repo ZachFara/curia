@@ -65,7 +65,7 @@ func TestChartsShowEachLabelAndValue(t *testing.T) {
 	if r.StatusCode != http.StatusOK {
 		t.Fatalf("GET /charts = %d", r.StatusCode)
 	}
-	for _, want := range []string{"Cost per task", "Cost per session", "Agent time per task", "Cost per day", task, "$12.00", "10m", "<svg"} {
+	for _, want := range []string{"Cost per task", "Cost per session", "Agent time per task", "Cost per day", task, "api@feat/x", `title="s-cost-1"`, "$12.00", "10m", "<svg"} {
 		if !strings.Contains(b, want) {
 			t.Errorf("/charts lacks %q", want)
 		}
@@ -84,6 +84,15 @@ func TestChartsEscapeHostileLabels(t *testing.T) {
 	servewebCheckClean(t, "charts panel", b)
 	if !strings.Contains(b, "&lt;script&gt;alert(1)&lt;/script&gt;") {
 		t.Errorf("hostile label not escaped:\n%s", b)
+	}
+}
+
+func TestChartsNoTaskBucketReadsNoTask(t *testing.T) {
+	if got := webTaskName("-"); got != "No task" {
+		t.Errorf("webTaskName(\"-\") = %q, want No task", got)
+	}
+	if got := webTaskName(""); got != "No task" {
+		t.Errorf("webTaskName(\"\") = %q, want No task", got)
 	}
 }
 

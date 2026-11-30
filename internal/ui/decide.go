@@ -443,6 +443,8 @@ func (m DecideModel) commandKey(msg tea.KeyMsg) (DecideModel, tea.Cmd) {
 		return m.answerRecommended()
 	case "w":
 		return m.openText(), nil
+	case "5", "6", "7":
+		return m.prefillRelated(int(k[0] - '5')), nil
 	case "r", "s":
 		// Both stage part of the next answer, so they wait like an answer
 		// key (defect 4: typed text changed a ticket's scope).
@@ -606,6 +608,21 @@ func (m DecideModel) openText() DecideModel {
 	a := model.Answer{Reasoning: m.reasoning, Scope: m.scope, Via: m.opts.Via}
 	m.pending, m.input, m.buf = pendingAnswer{ticket: t, a: a}, inputText, []rune(m.draft)
 	m.inputSince, m.inputByEnter = m.now(), false
+	return m
+}
+
+// prefillRelated opens the free-text input holding the answer of related
+// decision i; the user still edits and sends it.
+func (m DecideModel) prefillRelated(i int) DecideModel {
+	t, ok := m.current()
+	if !ok || i >= len(t.Related) {
+		return m
+	}
+	was := m.draft
+	m.draft = sanitize.Text(t.Related[i].Answer, decision.MaxAnswerText)
+	if m = m.openText(); m.input == inputNone {
+		m.draft = was // the guard refused: nothing opened
+	}
 	return m
 }
 

@@ -1,6 +1,23 @@
 .legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:0 0 12px;color:var(--dim);font-size:12px}
 .legend a,.legend strong{padding:1px 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel)}
 .legend strong{color:var(--fg);background:var(--panel2)}
+.key{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0 0 12px;color:var(--dim);font-size:12px}
+.key span{display:inline-flex;align-items:center;gap:6px}
+.sw{display:inline-block;width:14px;height:9px;border-radius:4px;background:var(--line)}
+:root{--task:#4fd1c5}
+@media(prefers-color-scheme:light){:root{--task:#0f766e}}
+.sw.working{background:var(--ok)}
+.sw.task{background:var(--task)}
+.sw.waiting{background:var(--warn)}
+.sw.cmd{background:var(--accent)}
+.sw.ci{background:var(--info)}
+.sw.idle{background:var(--line)}
+.sw.ticket,.sw.answer,.sw.review,.sw.failed,.sw.now{width:3px;height:14px;border-radius:1px}
+.sw.ticket{background:var(--bad)}
+.sw.answer{background:var(--accent)}
+.sw.review{background:var(--info)}
+.sw.failed{background:var(--bad);border:1px solid var(--fg)}
+.sw.now{width:2px;background:var(--fg)}
 .lanewrap{overflow-x:auto}
 svg.lanes{width:100%;max-width:60rem;min-width:640px;height:auto;display:block}
 svg.lanes text{font:11px ui-monospace,Menlo,Consolas,monospace;fill:var(--fg)}
@@ -8,9 +25,18 @@ svg.lanes text.group{font-weight:700;fill:var(--dim)}
 svg.lanes .bar{rx:4px;ry:4px}
 svg.lanes .bar.working{fill:var(--ok)}
 svg.lanes .bar.waiting{fill:var(--warn)}
+svg.lanes .bar.cmd{fill:var(--accent)}
+svg.lanes .bar.ci{fill:var(--info)}
 svg.lanes .bar.idle{fill:var(--line)}
+svg.lanes .bar.task{fill:var(--task)}
+svg.lanes a{cursor:pointer}
+svg.lanes text.sub{fill:var(--dim)}
+tr.sub td:nth-child(2){padding-left:18px}
 svg.lanes .mark{rx:1px}
 svg.lanes .mark.ticket{fill:var(--bad)}
 svg.lanes .mark.answer{fill:var(--accent)}
 svg.lanes .mark.review{fill:var(--info)}
+svg.lanes .mark.failed{fill:var(--bad);stroke:var(--fg);stroke-width:1}
+svg.lanes .grid{stroke:var(--line);stroke-width:1;opacity:.5}
+svg.lanes text.tick{fill:var(--dim)}
 svg.lanes .now{fill:var(--fg);opacity:.8}

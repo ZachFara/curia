@@ -221,6 +221,10 @@ func (s decideSource) Tickets(ctx context.Context) ([]model.Ticket, error) {
 	if err != nil {
 		return nil, err
 	}
+	for i := range t {
+		// A failed search only means no related list: the queue must still show.
+		t[i].Related, _ = relatedDecisions(ctx, s.st, t[i].Decision)
+	}
 	return decision.Triage(t, now), nil
 }
 

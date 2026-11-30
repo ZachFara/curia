@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 	"time"
@@ -35,7 +36,9 @@ func (s *Store) ActivityEvents(ctx context.Context, since time.Time, sessionID s
        COALESCE((SELECT group_concat(id, char(31)) FROM (
          SELECT json_extract(j.value, '$.id') AS id FROM json_each(p, '$.background_tasks') j
          WHERE j.type = 'object' AND json_type(j.value, '$.id') = 'text' AND length(json_extract(j.value, '$.id')) <= 64 LIMIT 64)), '') END,
-  CASE WHEN kind = ?4 AND json_type(p, '$.prompt') = 'text' THEN substr(json_extract(p, '$.prompt'), 1, 400) END
+  CASE WHEN kind = ?4 AND json_type(p, '$.prompt') = 'text' THEN substr(json_extract(p, '$.prompt'), 1, 400) END,
+  CASE WHEN kind = ?2 AND json_type(p, '$.tool_response.interrupted') = 'true' THEN 1 ELSE 0 END,
+  CASE WHEN json_type(p, '$.agent_id') = 'text' AND length(json_extract(p, '$.agent_id')) <= 64 THEN json_extract(p, '$.agent_id') END
 FROM (SELECT session_id, kind, at, id, CASE WHEN json_valid(payload) THEN payload END AS p FROM events
       WHERE at >= ?5 AND kind IN (?6, ?4, ?1, ?2, ?7, ?3, ?8) AND (?9 = '' OR session_id = ?9))
 ORDER BY session_id, id`,
@@ -49,20 +52,22 @@ ORDER BY session_id, id`,
 	for rows.Next() {
 		var id, kind, at string
 		var tool, cmd, use, task, listed, prompt any
-		var bg int
-		if err = rows.Scan(&id, &kind, &at, &tool, &cmd, &bg, &use, &task, &listed, &prompt); err != nil {
+		var bg, intr int
+		var agent any
+		if err = rows.Scan(&id, &kind, &at, &tool, &cmd, &bg, &use, &task, &listed, &prompt, &intr, &agent); err != nil {
 			return nil, fmt.Errorf("store: read activity events: %w", err)
 		}
 		t, perr := time.Parse(timeLayout, at)
 		if perr != nil {
 			return nil, fmt.Errorf("store: read activity events: %w", perr)
 		}
-		ev := usage.ActivityEvent{Kind: model.EventKind(kind), At: t, Background: bg == 1}
+		ev := usage.ActivityEvent{Kind: model.EventKind(kind), At: t, Background: bg == 1, Interrupted: intr == 1}
 		ev.Tool, _ = tool.(string)
 		ev.Command, _ = cmd.(string)
 		ev.ToolUseID, _ = use.(string)
 		ev.TaskID, _ = task.(string)
 		ev.Prompt, _ = prompt.(string)
+		ev.Agent, _ = agent.(string)
 		if l, ok := listed.(string); ok {
 			ev.HasList = true
 			if l != "" {
@@ -75,4 +80,33 @@ ORDER BY session_id, id`,
 		return nil, fmt.Errorf("store: read activity events: %w", err)
 	}
 	return out, nil
+}
+
+// ActivitySubagents returns each session's sub-agent runs that are running
+// or ended at or after since, as spans (a running one has a zero end): the
+// time its turn-end wait is a wait on a task (F27).
+func (s *Store) ActivitySubagents(ctx context.Context, since time.Time) (map[string][]usage.Span, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT session_id, started_at, ended_at FROM subagents
+WHERE state = 'running' OR ended_at >= ?`, formatTime(since))
+	if err != nil {
+		return nil, fmt.Errorf("store: read sub-agent spans: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string][]usage.Span{}
+	for rows.Next() {
+		var id, started string
+		var ended sql.NullString
+		if err = rows.Scan(&id, &started, &ended); err != nil {
+			return nil, fmt.Errorf("store: read sub-agent spans: %w", err)
+		}
+		var sp usage.Span
+		if sp.Start, err = parseTime(sql.NullString{String: started, Valid: true}); err == nil {
+			sp.End, err = parseTime(ended)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("store: read sub-agent spans: %w", err)
+		}
+		out[id] = append(out[id], sp)
+	}
+	return out, rows.Err()
 }

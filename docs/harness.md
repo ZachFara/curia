@@ -65,7 +65,7 @@ Terminal page: click in the terminal first. Keys are tmux's prefix `Ctrl-b`, the
 - [ ] Log in with the token: the Board shows T-1 to T-4 in their columns and refreshes every 5 seconds.
 - [ ] Timeline, Decisions (D-1 answered; open tickets show no ticket text), Usage, Settings (paths and commands show `(set)`).
 - [ ] Write: on the Board, move T-1 to ready and to dropped, T-2 back to backlog; each needs the move form's button.
-- [ ] Message (`/say`): send to a session or T-3; it is held and asks for a second tap to confirm within 10 minutes; after the confirm the message shows in `curia messages` / the pane.
+- [ ] Talk (`/say`): send to a session or T-3; it is held and asks for a second tap to confirm within 10 minutes; after the confirm the message shows in `curia messages` / the pane.
 - [ ] Log out or restart `curia serve`: the session is gone (sessions live in memory only).
 
 ## Command line (from a shell in the terminal page, `Ctrl-b c`)

@@ -1344,3 +1344,12 @@ func TestRequestRecordsNearMatch(t *testing.T) {
 		t.Errorf("near_match = %v, want %v", got, want)
 	}
 }
+
+// The server instructions decide when to ask by whose call a choice is (MIT-468).
+func TestInstructionsSayWhenToAsk(t *testing.T) {
+	for _, want := range []string{"whose call", "outside the repository", "taste or product direction", "even when it is cheap", "settle it, decide yourself"} {
+		if !strings.Contains(Instructions, want) {
+			t.Errorf("Instructions lack %q", want)
+		}
+	}
+}

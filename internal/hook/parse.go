@@ -89,6 +89,7 @@ func Parse(kind model.EventKind, payload []byte, pane string, now time.Time) (mo
 		raw, present := fields["agent_type"]
 		ev.HelperAgent = present && str(raw) == ""
 		ev.AgentID, ev.SubagentType = str(fields["agent_id"]), str(raw)
+		ev.AgentTranscript = str(fields["agent_transcript_path"])
 	case model.SessionEnd:
 		ev.EndReason = endReason(fields["reason"])
 	}

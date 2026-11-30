@@ -34,3 +34,7 @@ Everything else in 0036 stands: off by default (`serve.web`, `serve.web_write`),
 - `servewebCSP` gains `script-src` and `connect-src`; the old tests asserting "no script" change with it.
 - `AGENTS.md` ("Web routes") and the README "The web page" paragraph and known limit need an update when the scaffold lands (shared files).
 - Unverified, as in 0036: behind `tailscale serve` the rate limiter sees one address; SSE through it is untried; the app has never been opened on a phone.
+
+## Amendment (MIT-429, 2026-11-29): writes on by default
+
+The owner, on the Talk page: "I can't type into the talk page. If this is off, it should be on by default." `serve.web_write` now defaults to `true`; an explicit `serve.web_write = false` in the user file still turns it off. Nothing else in this record changes: every write stays held until confirmed, and the device token or loopback, the Origin and Sec-Fetch-Site checks, the CSRF token and the rate limit still apply to every POST. `serve.web` stays off by default, so the page is still not reachable until the owner turns it on.

@@ -1,0 +1,37 @@
+{{define "body"}}{{template "chrome" .}}{{end}}
+{{define "chrome"}}<div class="code">
+<div data-panel="code-one/chat{{.Data.Query}}">{{template "panel-chat" .}}</div>
+{{with .Data}}{{if .ID}}<div class="pillrow">{{template "pill" .}}</div>{{end}}{{end}}
+{{with .Data}}{{if and .ID (not .Sub)}}<div class="bar"><form class="send" method="post" action="/code/send">{{if $.Write}}<input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="session" value="{{.ID}}">{{end}}
+<ul class="slash" hidden>{{range .Cmds}}<li data-cmd="/{{.Name}}"><b>/{{.Name}}</b> <span class="dim">{{.Desc}}</span></li>{{end}}</ul>
+<div class="box"><textarea name="text" rows="2" maxlength="2000" placeholder="&#9166; to send, / for commands" autocomplete="off"{{if or (not $.Write) (not .Live)}} disabled{{end}}></textarea><button type="submit" class="primary"{{if or (not $.Write) (not .Live)}} disabled{{end}}>Send</button></div></form>
+<div class="meta">{{if not $.Write}}<span>Typing is off: <code>curia config set serve.web_write true</code></span>{{else if not .Live}}<span>This session is not live.</span>{{else}}{{$d := .}}<form class="pick" method="post" action="/code/cmd"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="session" value="{{.ID}}"><input type="hidden" name="kind" value="model"><select name="value" data-submit aria-label="Model">{{if not .CurModel}}<option value="" selected>{{if and .Model (ne .Model "-")}}{{.Model}}{{else}}model{{end}}</option>{{end}}{{range .Models}}<option{{if eq . $d.CurModel}} selected{{end}}>{{.}}</option>{{end}}</select><noscript><button type="submit">Set</button></noscript></form><form class="pick" method="post" action="/code/cmd"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="session" value="{{.ID}}"><input type="hidden" name="kind" value="effort"><select name="value" data-submit aria-label="Effort"><option value="" selected>effort</option>{{range .Efforts}}<option>{{.}}</option>{{end}}</select><noscript><button type="submit">Set</button></noscript></form>{{end}}</div>
+</div>{{end}}{{end}}
+</div>{{end}}
+{{define "pill"}}<span class="pill" data-state="{{.Pill}}" id="pill"><span class="dots">{{range .Dots}}<i></i>{{end}}</span><span class="lbl">{{.PillLabel}}</span><small>{{.Elapsed}}</small></span>{{end}}
+{{define "panel-chat"}}{{with .Data}}<i hidden data-pill="{{.Pill}}" data-label="{{.PillLabel}}" data-elapsed="{{.Elapsed}}"></i>
+<div class="top2"><details class="switch"><summary>{{if .ID}}<span class="pill sm" data-state="{{.Pill}}"><span class="dots">{{range .Dots}}<i></i>{{end}}</span></span> {{.Label}}{{else}}No live session{{end}}</summary>
+<div class="menu">{{range .Sessions}}<a href="/code/{{.ID}}"><span class="st" data-s="{{.State}}">{{.State}}</span> {{.Label}}</a>{{else}}<span class="dim">none</span>{{end}}</div></details></div>
+{{if .Sub}}<p class="subhdr">Sub-agent of <a href="/code/{{.ID}}">{{.Label}}</a>: <b>{{.Sub.Type}}</b> &middot; {{.Sub.Desc}} <span class="dim">({{.Sub.State}})</span></p>{{end}}
+<div class="cols"><div class="chat">
+{{if .Earlier}}<p class="more"><a href="/code/{{.ID}}?before={{.Earlier}}{{if .Sub}}&amp;agent={{.Agent}}{{end}}">Load earlier</a></p>{{end}}
+{{range .Entries}}{{if eq .Kind "user"}}<div class="user">{{template "md" .Toks}}</div>
+{{else if eq .Kind "assistant"}}<div class="reply">{{template "md" .Toks}}</div>
+{{else if eq .Kind "ask"}}<div class="ask"><b>{{.Tool}}</b>{{template "md" .Toks}}{{if .Answer}}<p class="dim">{{.Answer}}</p>{{end}}</div>
+{{else if eq .Kind "error"}}<div class="tool err">&#9888; tool error</div>
+{{else}}<div class="tool"><span class="g">&#9656;</span> <b>{{.Tool}}</b> {{.Line}}</div>{{end}}
+{{else}}<p class="dim">{{if .ID}}No conversation text found for this session.{{else}}Start an agent from Talk; it will show up here.{{end}}</p>{{end}}
+{{with .Perm}}<form class="perm" method="post" action="/code/choose"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="session" value="{{$.Data.ID}}"><p><b>Waiting for your answer</b></p>{{if .Body}}<pre class="permbody">{{range .Body}}{{.}}
+{{end}}</pre>{{end}}<p>{{.Question}}</p>{{range .Options}}<button type="submit" name="n" value="{{.N}}">{{.N}}. {{.Text}}</button>{{end}}</form>{{end}}
+{{if and .Working (not .Sub)}}{{if $.Write}}<form class="work" method="post" action="/code/stop"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="session" value="{{.ID}}"><button type="submit">Stop</button></form>{{end}}{{end}}
+</div>
+{{if .ID}}<aside class="side">
+<section><h3>Environment</h3><p>{{.Label}}</p><p class="dim">{{.Dir}}</p><p class="dim">tmux {{.Tmux}}</p>{{if and $.Write .Live}}<form class="jump" method="post" action="/w/jump/switch"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="session" value="{{.ID}}"><button type="submit">Jump</button></form>{{end}}</section>
+<section class="ctx{{if ge .Context 90}} crit{{else if ge .Context 70}} warn{{end}}"><h3>Context</h3>{{if ge .Context 0}}<p>{{.Context}}%{{if ge .Context 90}} full{{else if ge .Context 70}} high{{end}}</p><div class="gauge"><i style="width:{{.Context}}%"></i></div>{{else}}<p class="dim">unknown</p>{{end}}</section>
+<section><h3>Background tasks</h3>{{range .Running}}<p><a href="{{.Link}}">{{.Type}}</a> <span class="dim">{{.Desc}} &middot; {{.Age}} &middot; {{.State}}</span></p>{{else}}<p class="dim">none running</p>{{end}}
+{{if .Finished}}<details{{if .Sub}} open{{end}}><summary class="dim">{{len .Finished}} finished</summary>{{range .Finished}}<p><a href="{{.Link}}">{{.Type}}</a> <span class="dim">{{.Desc}} &middot; {{.State}}</span></p>{{end}}</details>{{end}}</section>
+</aside>{{end}}</div>
+{{end}}{{end}}
+{{define "md"}}<div class="md">{{range .}}{{if not .Tag}}{{.Text}}{{else if .Close}}{{template "shut" .}}{{else}}{{template "open" .}}{{end}}{{end}}</div>{{end}}
+{{define "open"}}{{if eq .Tag "p"}}<p>{{else if eq .Tag "h3"}}<h3>{{else if eq .Tag "h4"}}<h4>{{else if eq .Tag "h5"}}<h5>{{else if eq .Tag "ul"}}<ul>{{else if eq .Tag "ol"}}<ol>{{else if eq .Tag "li"}}<li>{{else if eq .Tag "blockquote"}}<blockquote>{{else if eq .Tag "pre"}}<pre>{{else if eq .Tag "code"}}<code>{{else if eq .Tag "strong"}}<strong>{{else if eq .Tag "em"}}<em>{{else if eq .Tag "table"}}<table>{{else if eq .Tag "thead"}}<thead>{{else if eq .Tag "tbody"}}<tbody>{{else if eq .Tag "tr"}}<tr>{{else if eq .Tag "th"}}<th>{{else if eq .Tag "td"}}<td>{{else if eq .Tag "a"}}<a href="{{.Href}}" target="_blank" rel="noopener noreferrer">{{end}}{{end}}
+{{define "shut"}}{{if eq .Tag "p"}}</p>{{else if eq .Tag "h3"}}</h3>{{else if eq .Tag "h4"}}</h4>{{else if eq .Tag "h5"}}</h5>{{else if eq .Tag "ul"}}</ul>{{else if eq .Tag "ol"}}</ol>{{else if eq .Tag "li"}}</li>{{else if eq .Tag "blockquote"}}</blockquote>{{else if eq .Tag "pre"}}</pre>{{else if eq .Tag "code"}}</code>{{else if eq .Tag "strong"}}</strong>{{else if eq .Tag "em"}}</em>{{else if eq .Tag "table"}}</table>{{else if eq .Tag "thead"}}</thead>{{else if eq .Tag "tbody"}}</tbody>{{else if eq .Tag "tr"}}</tr>{{else if eq .Tag "th"}}</th>{{else if eq .Tag "td"}}</td>{{else if eq .Tag "a"}}</a>{{end}}{{end}}

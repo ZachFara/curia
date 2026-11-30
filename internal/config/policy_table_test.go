@@ -18,9 +18,9 @@ var wantPolicy = map[string]Policy{
 	"key_dashboard": PolicyNone, "key_decisions": PolicyNone, "key_next": PolicyNone, "key_message": PolicyNone,
 	"editor": PolicyNone, "review.approve": PolicyNone, "review.remote": PolicyNone, "review.diff_tool": PolicyNone,
 	"ntfy.url": PolicyNone, "ntfy.quiet": PolicyNone, "ntfy.devices": PolicyNone,
-	"serve.listen": PolicyNone, "serve.public_url": PolicyNone, "serve.web": PolicyNone, "serve.web_write": PolicyNone, "serve.web_session": PolicyNone,
+	"serve.listen": PolicyNone, "serve.public_url": PolicyNone, "serve.web": PolicyNone, "serve.web_write": PolicyNone, "serve.web_code": PolicyNone, "serve.web_session": PolicyNone,
 	"restore.max_age": PolicyNone, "usage.cheaper_model": PolicyNone, "obsidian.dir": PolicyNone, "linear.url": PolicyNone, "linear.team": PolicyNone,
-	"costlens.analyzer": PolicyNone, "cairn.cli": PolicyNone, "cairn.write_status": PolicyNone, "cost.task_budget_default": PolicyLower, "cost.budget_hard_stop": PolicyTrue,
+	"costlens.analyzer": PolicyNone, "cairn.cli": PolicyNone, "cairn.write_status": PolicyNone, "cairn.projects": PolicyNone, "cairn.sync_every": PolicyNone, "cost.task_budget_default": PolicyLower, "cost.budget_hard_stop": PolicyTrue,
 	"activity.idle_cap": PolicyNone, "activity.task_types": PolicyNone, "activity.rules": PolicyRepoRules,
 	"resources.enabled": PolicyNone, "resources.interval": PolicyNone, "monitor.autostart": PolicyNone,
 	"resources.max_containers_per_session": PolicyLower, "resources.max_containers_total": PolicyLower, "resources.docker_memory_refuse_pct": PolicyLower,
@@ -33,7 +33,9 @@ var wantPolicy = map[string]Policy{
 	"pr_watch.enabled": PolicyFalse, "pr_watch.interval": PolicyRaise,
 	"agent.create_task": PolicyFalse, "agent.edit_task": PolicyFalse, "agent.mark_ready": PolicyFalse, "agent.spawn": PolicyFalse, "agent.pause": PolicyFalse,
 	"agent.resume": PolicyFalse, "agent.clean": PolicyFalse, "agent.approve_merge": PolicyFalse, "agent.push": PolicyFalse, "agent.answer_ticket": PolicyFalse,
-	"agent.repos": PolicyNone,
+	"agent.repos":    PolicyNone,
+	"web.board.repo": PolicyNone, "web.board.session": PolicyNone, "web.board.blocked_by": PolicyNone, "web.board.priority": PolicyNone,
+	"web.board.cost": PolicyNone, "web.board.time": PolicyNone, "web.board.review": PolicyNone, "web.board.points": PolicyNone,
 }
 
 // looseValue is a value for key that the policy says a repository must not set: a change for a

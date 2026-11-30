@@ -1,9 +1,12 @@
-{{define "body"}}<section class="panel"><header><h2>Message an agent</h2></header><div class="body"><form method="post" action="/say/send">
-<input type="hidden" name="csrf" value="{{.CSRF}}">
-<p><label>To <select name="target">{{range .Data.Targets}}<option value="{{.Ref}}">{{.Label}}</option>{{end}}</select></label></p>
-<p><label>Message (up to 800 characters)<br><textarea name="text" rows="4" cols="40" maxlength="800"></textarea></label></p>
-<button type="submit" class="primary">Queue it</button>
-</form></div></section>
+{{define "body"}}{{if .Data.Compact}}<i class="say-compact"></i>{{end}}{{if not .Write}}<p class="hint">Talking to agents from the web is off. Turn it on with <code>curia config set serve.web_write true</code>.</p>{{end}}
+<section class="panel"><header><h2>Say something</h2></header><div class="body">{{if .Write}}<form method="post" action="/say/route">
+<input type="hidden" name="csrf" value="{{.CSRF}}">{{end}}
+<fieldset{{if not .Write}} disabled{{end}}>
+<p><label>Message (up to 800 characters). Curia picks the agent, task or repository, then asks you to confirm.<br><textarea name="text" rows="4" cols="40" maxlength="800"></textarea></label></p>
+<button type="submit" class="primary">Route it</button>
+</fieldset>{{if .Write}}</form>{{end}}</div></section>
 <section class="panel"><header><h2>Waiting for your confirmation</h2><span class="count">{{len .Data.Held}}</span></header><div class="body">
-{{range .Data.Held}}<form method="post" action="/say/confirm"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><p>{{.ID}} to {{.Target}}: {{.Text}} <button type="submit" class="primary">Send</button></p></form>
+{{range .Data.Held}}<form method="post" action="/say/confirm"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><p>{{.ID}}: {{.Text}}</p>
+<p>To <select name="target">{{$ref := .Ref}}{{range $.Data.Targets}}<option value="{{.Ref}}"{{if eq .Ref $ref}} selected{{end}}>{{.Label}}</option>{{end}}</select> <span class="dim">{{.Why}}</span></p>
+<p><button type="submit" class="primary">Send</button> <button type="submit" formaction="/say/cancel">Cancel</button></p></form>
 {{else}}<p class="dim">none</p>{{end}}</div></section>{{end}}

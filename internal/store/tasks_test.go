@@ -465,7 +465,7 @@ func TestCreateRejectsDerivedStatus(t *testing.T) {
 	path := dbPath(t)
 	s := open(t, path)
 	for _, st := range []model.TaskStatus{
-		model.TaskRunning, model.TaskNeedsDecision, model.TaskReview, model.TaskDone, "",
+		model.TaskRunning, model.TaskNeedsDecision, model.TaskReview, "",
 	} {
 		task := newTask("Derived")
 		task.Status = st
@@ -1055,5 +1055,41 @@ func TestCairnTaskAndStatusClaim(t *testing.T) {
 	}
 	if got, _, _ := s.GetTask(ctx, tk.ID); got.CairnStatus != "Done" {
 		t.Errorf("cairn_status = %q, want Done", got.CairnStatus)
+	}
+}
+
+func TestTaskPointsRoundTripAndImportUpdate(t *testing.T) {
+	s := open(t, dbPath(t))
+	ctx := context.Background()
+	in := newTask("sized")
+	got, err := s.CreateTask(ctx, in)
+	if err != nil || got.Points != nil {
+		t.Fatalf("a task without points stores %v, %v", got.Points, err)
+	}
+	two := 2.5
+	got, err = s.UpdateTask(ctx, got.ID, func(cur model.Task) (model.Task, error) { cur.Points = &two; return cur, nil })
+	if err != nil || got.Points == nil || *got.Points != 2.5 {
+		t.Fatalf("points after update = %v, %v", got.Points, err)
+	}
+	imp := model.Task{Title: "c", Repo: "/src/curia", Status: model.TaskBacklog, Source: model.SourceCairn, SourceRef: "MIT-9", CreatedAt: taskT0, Points: &two}
+	first, _ := importTask(t, s, imp)
+	three := 3.0
+	imp.Points = &three
+	if again, _ := importTask(t, s, imp); again.ID != first.ID || again.Points == nil || *again.Points != 3 {
+		t.Errorf("re-import points = %v, want 3", again.Points)
+	}
+	imp.Points = nil
+	if again, _ := importTask(t, s, imp); again.Points != nil {
+		t.Errorf("points removed in Cairn stay %v", *again.Points)
+	}
+}
+
+func TestStoredDoneStatus(t *testing.T) {
+	s := open(t, dbPath(t))
+	in := newTask("Finished in Cairn")
+	in.Status = model.TaskDone
+	got := createTask(t, s, in)
+	if got.Status != model.TaskDone {
+		t.Errorf("status %s, want done", got.Status)
 	}
 }

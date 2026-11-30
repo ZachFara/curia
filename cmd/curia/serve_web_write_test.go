@@ -89,7 +89,7 @@ func TestServewebWriteOffHasNoRoutesAndNoForms(t *testing.T) {
 	f := servewebNewFix(t, true, "http")
 	f.addTask(model.TaskBacklog, "a task")
 	cookie := f.login(f.device("phone"))
-	for _, p := range append([]string{"/say"}, servewebActionRoutes...) {
+	for _, p := range servewebActionRoutes {
 		for _, m := range []string{http.MethodGet, http.MethodPost} {
 			if r := f.do(m, p, cookie, url.Values{"x": {"y"}}, func(r *http.Request) { r.Header.Set("Origin", f.origin()) }); r.StatusCode != http.StatusNotFound {
 				t.Errorf("%s %s with serve.web_write off = %d, want 404", m, p, r.StatusCode)
@@ -97,8 +97,8 @@ func TestServewebWriteOffHasNoRoutesAndNoForms(t *testing.T) {
 		}
 	}
 	for _, p := range servewebPages[:5] {
-		if b := f.do(http.MethodGet, p, cookie, nil).body; strings.Contains(b, "<form") || strings.Contains(b, "csrf") || strings.Contains(b, `href="/say"`) {
-			t.Errorf("%s holds a form, a token or a link to /say with writes off", p)
+		if b := f.do(http.MethodGet, p, cookie, nil).body; strings.Contains(b, "<form") || strings.Contains(b, "csrf") {
+			t.Errorf("%s holds a form or a token with writes off", p)
 		}
 	}
 }

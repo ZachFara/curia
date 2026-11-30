@@ -13,6 +13,7 @@ import (
 	"github.com/ZachFara/curia/internal/store"
 	"github.com/ZachFara/curia/internal/task"
 	"github.com/ZachFara/curia/internal/ui"
+	"github.com/ZachFara/curia/internal/usage"
 )
 
 // The review screens (roadmap W4, decision 0045): /review lists the pending
@@ -25,6 +26,53 @@ const (
 	webReviewSummaryLimit = 2000
 	webReviewCIWait       = 4 * time.Second // the page never waits longer for gh
 )
+
+// webTaskCosts is "$4.10 · 38m agent time" per task id over the last 24 hours, from the
+// queries the Charts page runs (cost samples are per session, sub-agents included).
+func webTaskCosts(ctx context.Context, st *store.Store, now time.Time) (map[string]string, error) {
+	cfg, err := loadConfig()
+	if err != nil {
+		return nil, err
+	}
+	const day = 24 * time.Hour
+	cost, err := usageHistogram(ctx, st, now, usageHistOpts{By: "task", Since: day})
+	if err != nil {
+		return nil, err
+	}
+	act, err := activityBuild(ctx, st, now, activityRulesFor(cfg.Activity.Rules), max(cfg.Activity.IdleCap, time.Minute), cfg.Activity.TaskTypes, activityOpts{Since: day, By: "task"})
+	if err != nil {
+		return nil, err
+	}
+	usd, secs := map[string]float64{}, map[string]float64{}
+	for _, r := range cost.Rows {
+		usd[r.Key] = r.Value
+	}
+	for _, r := range act.Rows {
+		secs[r.Key] = r.AgentSecs
+	}
+	out := map[string]string{}
+	for k := range usd {
+		out[k] = ""
+	}
+	for k := range secs {
+		out[k] = ""
+	}
+	for k := range out {
+		out[k] = usage.CostCell(usd[k], true) + " · " + usage.ActivityDuration(time.Duration(secs[k]*float64(time.Second))) + " agent time"
+	}
+	return out, nil
+}
+
+// webCostText is the cost cell of a row whose task is taskID.
+func webCostText(costs map[string]string, taskID string) string {
+	if taskID == "" {
+		return "no task linked"
+	}
+	if s, ok := costs[taskID]; ok {
+		return s
+	}
+	return "$0.00 · 0m agent time"
+}
 
 // webReviewCITimeout is a variable so that a test can make gh time out.
 var webReviewCITimeout = webReviewCIWait
@@ -43,9 +91,13 @@ func init() {
 	registerWebScreen(webScreen{Name: "review-one", Path: "/review/{id}", Title: "Review", Tmpl: webTmpl("review_one"), Page: webReviewOne})
 }
 
-type webReviewRow struct{ ID, Task, Title, Age, Tests, Summary string }
+type webReviewRow struct{ ID, Task, Title, Age, Tests, Summary, Cost string }
 
 func webReviewList(w *serveWeb, c *webCtx) (any, error) {
+	costs, err := webTaskCosts(c.Ctx, w.Store, c.Now)
+	if err != nil {
+		return nil, err
+	}
 	rs, err := w.Store.ListReviews(c.Ctx, store.ReviewFilter{Statuses: []model.ReviewStatus{model.ReviewPending}})
 	var rows []webReviewRow
 	for _, r := range rs[:min(len(rs), servewebRowCap)] {
@@ -58,7 +110,7 @@ func webReviewList(w *serveWeb, c *webCtx) (any, error) {
 		}
 		rows = append(rows, webReviewRow{
 			servewebText(r.ID, 20), servewebText(r.TaskID, 20), servewebText(t.Title, servewebTextLimit), ui.Age(r.CreatedAt, c.Now),
-			servewebText(reviewsTestsText(r), 30), servewebText(reviewsFirstLine(r.Summary), servewebTextLimit),
+			servewebText(reviewsTestsText(r), 30), servewebText(reviewsFirstLine(r.Summary), servewebTextLimit), webCostText(costs, t.ID),
 		})
 	}
 	return rows, err
@@ -79,6 +131,7 @@ type webReviewPage struct {
 	CI                                 webReviewCI
 	Assumptions, Blocking, Decided     []webReviewDecision
 	Pending                            bool
+	Cost                               string
 }
 
 func webReviewDecisions(ds []model.Decision) []webReviewDecision {
@@ -108,8 +161,12 @@ func webReviewOne(w *serveWeb, c *webCtx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	costs, err := webTaskCosts(c.Ctx, w.Store, c.Now)
+	if err != nil {
+		return nil, err
+	}
 	p := webReviewPage{
-		ID: r.ID, Task: servewebText(t.ID, 20), Title: servewebText(t.Title, servewebTextLimit), Status: reviewsStatusText(r),
+		Cost: webCostText(costs, t.ID), ID: r.ID, Task: servewebText(t.ID, 20), Title: servewebText(t.Title, servewebTextLimit), Status: reviewsStatusText(r),
 		Tests: servewebText(reviewsTestsText(r), 30), TestsDetail: servewebText(r.TestsDetail, servewebTextLimit),
 		Summary: servewebText(r.Summary, webReviewSummaryLimit), PR: servewebText(r.PRURL, 200), Branch: servewebText(t.Branch, 100),
 		Pending: r.Status == model.ReviewPending,

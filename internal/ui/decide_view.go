@@ -309,6 +309,10 @@ func (m DecideModel) tailLines(t model.Ticket, w int, p detailPlan) []string {
 	if t.Mode == model.ModeAssume {
 		out = append(out, para("assumes: "+sanitize.Text(t.Assumption, decision.MaxAssumption), w, p.oneLine)...)
 	}
+	for i, r := range t.Related {
+		line := fmt.Sprintf("%d same as %s: %s (asked: %s)", i+5, sanitize.Line(r.ID, maxIDCells), sanitize.Line(r.Answer, decision.MaxAnswerText), sanitize.Line(r.Question, decision.MaxQuestion))
+		out = append(out, para(line, w, true)...)
+	}
 	if t.DiffersFrom != "" {
 		why := sanitize.Text(t.DiffersWhy, decision.MaxDiffersWhy)
 		out = append(out, para("differs from "+sanitize.Line(t.DiffersFrom, maxIDCells)+": "+why, w, p.oneLine)...)

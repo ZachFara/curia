@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -50,7 +51,8 @@ func TestActivityDefaultClasses(t *testing.T) {
 		{"Bash", "cd a && git diff", ClassGit},
 		{"Bash", "./check.sh", ClassOther},
 		{"Bash", "git commit -m 'go test'", ClassGit},
-		{"Task", "", ClassOther},
+		{"Task", "", ClassWaitingTask}, // a sub-agent launch: the parent waits for it
+		{"Agent", "", ClassWaitingTask},
 		{"mcp__x__y", "", ClassOther},
 		{"Read", "go test", ClassReading}, // a command is read only for Bash
 	} {
@@ -413,4 +415,108 @@ func TestActivityBackgroundClippedToWindow(t *testing.T) {
 		notice(75, "b1"),
 	}, ActivityOpts{Since: actAt(50), Live: true, Now: actAt(80)})
 	checkTimes(t, a.Background, map[string]time.Duration{ClassTesting: 25 * time.Second})
+}
+
+func TestActivityInterruptedToolIsFailed(t *testing.T) {
+	post := ev(model.PostToolUse, 20, "", "")
+	post.Interrupted = true
+	evs := []ActivityEvent{ev(model.UserPromptSubmit, 0, "", ""), ev(model.PreToolUse, 10, "Bash", "go test"), post, ev(model.PostToolUse, 30, "", "")}
+	got := ClassifyActivity(evs, mustRules(t), ActivityOpts{IdleCap: time.Hour, Now: actAt(100)}).Failed
+	if len(got) != 1 || !got[0].Equal(actAt(20)) {
+		t.Errorf("Failed = %v, want [%v]", got, actAt(20))
+	}
+}
+
+// subagent is a sub-agent that started at 12 seconds and ended at end (zero: still running).
+func subagent(end int) Span {
+	s := Span{Start: actAt(12)}
+	if end > 0 {
+		s.End = actAt(end)
+	}
+	return s
+}
+
+func TestActivityWaitingOnSubagent(t *testing.T) {
+	a := classifyFull(t, []ActivityEvent{
+		ev(model.UserPromptSubmit, 0, "", ""),
+		stopListing(10),
+		ev(model.UserPromptSubmit, 100, "", ""),
+		ev(model.SessionEnd, 100, "", ""),
+	}, ActivityOpts{Tasks: []Span{subagent(70)}})
+	// The turn ended at 10; a builder runs 12 to 70. That is waiting on a
+	// task, not on me; the rest of the wait is waiting on me.
+	checkTimes(t, a.ByClass, map[string]time.Duration{ClassThinking: 10 * time.Second, ClassWaitingTask: 58 * time.Second, ClassWaitingMe: 32 * time.Second})
+}
+
+func TestActivityWaitingOnRunningSubagentUntilNow(t *testing.T) {
+	a := classifyFull(t, []ActivityEvent{
+		ev(model.UserPromptSubmit, 0, "", ""),
+		stopListing(10),
+	}, ActivityOpts{Tasks: []Span{subagent(0)}, Live: true, Now: actAt(50)})
+	checkTimes(t, a.ByClass, map[string]time.Duration{ClassThinking: 10 * time.Second, ClassWaitingMe: 2 * time.Second, ClassWaitingTask: 38 * time.Second})
+}
+
+func TestActivityNewPromptEndsWaitingOnTask(t *testing.T) {
+	a := classifyFull(t, []ActivityEvent{
+		ev(model.UserPromptSubmit, 0, "", ""),
+		stopListing(10),
+		ev(model.UserPromptSubmit, 30, "", ""),
+		ev(model.SessionEnd, 100, "", ""),
+	}, ActivityOpts{Tasks: []Span{subagent(70)}})
+	// The user's prompt at 30 ends the wait: the sub-agent still running
+	// after it is the agent working (thinking), not waiting on a task.
+	checkTimes(t, a.ByClass, map[string]time.Duration{ClassWaitingMe: 2 * time.Second, ClassWaitingTask: 18 * time.Second, ClassThinking: 80 * time.Second})
+}
+
+// fromAgent is ev from a sub-agent (its hook events carry its agent_id).
+func fromAgent(e ActivityEvent, agent string) ActivityEvent {
+	e.Agent = agent
+	return e
+}
+
+func TestActivitySubagentEventsAreNotTheParent(t *testing.T) {
+	evs := []ActivityEvent{
+		ev(model.UserPromptSubmit, 0, "", ""),
+		fromAgent(ev(model.PreToolUse, 12, "Bash", "go test ./..."), "a1"),
+		fromAgent(ev(model.PostToolUse, 60, "Bash", ""), "a1"),
+		ev(model.Stop, 10, "", ""),
+		ev(model.UserPromptSubmit, 100, "", ""),
+		ev(model.SessionEnd, 100, "", ""),
+	}
+	a := classifyFull(t, evs, ActivityOpts{Tasks: []Span{subagent(60)}})
+	// The builder's test run is not the parent working: the parent waits on
+	// it (12 to 60), thinks until its turn ends, and waits on me after.
+	checkTimes(t, a.ByClass, map[string]time.Duration{ClassThinking: 10 * time.Second, ClassWaitingTask: 48 * time.Second, ClassWaitingMe: 42 * time.Second})
+	if _, ok := a.ByClass[ClassTesting]; ok {
+		t.Errorf("sub-agent test run counted for the parent: %v", a.ByClass)
+	}
+}
+
+func TestActivityAgentSpansAreTheSubagentsOwnWork(t *testing.T) {
+	evs := []ActivityEvent{
+		fromAgent(ev(model.PreToolUse, 12, "Bash", "go test ./..."), "a1"),
+		fromAgent(ev(model.PostToolUse, 60, "Bash", ""), "a1"),
+		fromAgent(ev(model.PreToolUse, 61, "Edit", ""), "a1"),
+		fromAgent(ev(model.PostToolUse, 70, "Edit", ""), "a1"),
+		fromAgent(ev(model.PreToolUse, 80, "Read", ""), "a2"),
+		fromAgent(ev(model.PostToolUse, 85, "Read", ""), "a2"),
+		ev(model.UserPromptSubmit, 0, "", ""),
+	}
+	got := ClassifyAgents(evs, mustRules(t), ActivityOpts{IdleCap: time.Minute, Now: actAt(100000)})
+	if want := []Span{{Start: actAt(12), End: actAt(60), Class: ClassTesting}, {Start: actAt(60), End: actAt(61), Class: ClassThinking}, {Start: actAt(61), End: actAt(70), Class: ClassCoding}}; !slices.Equal(got["a1"], want) {
+		t.Errorf("a1 spans = %v, want %v", got["a1"], want)
+	}
+	if len(got["a2"]) != 1 || got["a2"][0].Class != ClassReading {
+		t.Errorf("a2 spans = %v", got["a2"])
+	}
+}
+
+func TestActivityAgentToolIsWaitingOnATask(t *testing.T) {
+	// The parent's own Agent call is the wait for its sub-agent.
+	a := classifyFull(t, []ActivityEvent{
+		ev(model.UserPromptSubmit, 0, "", ""),
+		ev(model.PreToolUse, 5, "Agent", ""), ev(model.PostToolUse, 50, "Agent", ""),
+		ev(model.SessionEnd, 60, "", ""),
+	}, ActivityOpts{})
+	checkTimes(t, a.ByClass, map[string]time.Duration{ClassThinking: 15 * time.Second, ClassWaitingTask: 45 * time.Second})
 }

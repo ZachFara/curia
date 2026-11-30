@@ -3,9 +3,12 @@ package task
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"regexp"
+	"slices"
 	"strings"
 
+	"github.com/ZachFara/curia/internal/model"
 	"github.com/ZachFara/curia/internal/sanitize"
 )
 
@@ -36,6 +39,30 @@ type CairnIssue struct {
 	Key, Title, Description string
 	Priority                int
 	Labels                  []string
+	Points                  *float64 // nil when Cairn has none
+	Status                  string   // Cairn's status name, "" when the CLI gave none
+	Archived                bool
+}
+
+// Closed reports whether Cairn has closed the issue: Done, Canceled, Duplicate or archived. Cairn closing wins over Curia.
+func (c CairnIssue) Closed() bool {
+	return c.Archived || c.Status == "Done" || c.Status == "Canceled" || c.Status == "Duplicate"
+}
+
+// Stored is the Curia status Cairn's status maps to (MIT-459), "" for one Curia does not know: leave the task alone.
+// Started and Next work is ready, never running: running needs a live agent, and Derive shows it when there is one.
+func (c CairnIssue) Stored() model.TaskStatus {
+	switch {
+	case c.Archived || c.Status == "Canceled" || c.Status == "Duplicate":
+		return model.TaskDropped
+	case c.Status == "Done":
+		return model.TaskDone
+	case slices.Contains([]string{"Next", "Reminder", "In Progress", "Delegated", "In Review"}, c.Status):
+		return model.TaskReady
+	case slices.Contains([]string{"Backlog", "Inbox", "Someday", "Consideration", "Todo"}, c.Status):
+		return model.TaskBacklog
+	}
+	return ""
 }
 
 // ParseCairnList returns the keys of the For AI issues in `issue list` output: valid keys, once each.
@@ -74,11 +101,14 @@ func ParseCairnIssue(data []byte) (CairnIssue, error) {
 		Description string   `json:"description"`
 		Priority    int      `json:"priority"`
 		Labels      []string `json:"labels"`
+		Points      *float64 `json:"points"`
+		Status      string   `json:"status"`
+		ArchivedAt  *string  `json:"archived_at"`
 	}
 	if len(data) > CairnMaxOutput || json.Unmarshal(data, &w) != nil {
 		return CairnIssue{}, errCairn
 	}
-	return CairnIssue{ID: w.ID, Key: w.Key, Title: w.Title, Description: w.Description, Priority: w.Priority, Labels: w.Labels}, nil
+	return CairnIssue{ID: w.ID, Key: w.Key, Title: w.Title, Description: w.Description, Priority: w.Priority, Labels: w.Labels, Points: w.Points, Status: w.Status, Archived: w.ArchivedAt != nil}, nil
 }
 
 // ParseCairnBlocks returns the [from, to] issue ids of the "blocks" relations in `api call relations_for_issue` output.
@@ -105,6 +135,7 @@ type CairnFields struct {
 	SourceRef, Title, Body string
 	Tags                   []string
 	Priority               int
+	Points                 *float64
 }
 
 // CairnMap cleans one issue into task fields, or says why it cannot be one. Pure.
@@ -128,9 +159,18 @@ func CairnMap(is CairnIssue) (CairnFields, string) {
 		}
 	}
 	return CairnFields{
-		SourceRef: is.Key, Title: title, Tags: tags, Priority: p,
+		SourceRef: is.Key, Title: title, Tags: tags, Priority: p, Points: cairnPoints(is.Points),
 		Body: sanitize.Block("Cairn "+is.Key+"\n\n"+is.Description, MaxBody),
 	}, ""
+}
+
+// cairnPoints keeps a sane estimate to one decimal; anything else is no estimate.
+func cairnPoints(p *float64) *float64 {
+	if p == nil || math.IsNaN(*p) || *p < 0 || *p > model.MaxPoints {
+		return nil
+	}
+	r := math.Round(*p*10) / 10
+	return &r
 }
 
 // CairnNeeds turns blocks edges into keys: for each issue of the set, the keys of the issues of the set that block it.

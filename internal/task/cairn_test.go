@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ZachFara/curia/internal/model"
 )
 
 func TestParseCairnList(t *testing.T) {
@@ -63,5 +65,20 @@ func TestParseCairnBlocksAndNeeds(t *testing.T) {
 	got := CairnNeeds(issues, b)
 	if !slices.Equal(got["MIT-22"], []string{"MIT-21"}) || len(got["MIT-21"]) != 0 {
 		t.Errorf("needs = %v: only the edge inside the set counts (26 is not imported)", got)
+	}
+}
+
+func TestCairnStored(t *testing.T) {
+	for st, want := range map[string]model.TaskStatus{
+		"Backlog": model.TaskBacklog, "Inbox": model.TaskBacklog, "Someday": model.TaskBacklog, "Consideration": model.TaskBacklog, "Todo": model.TaskBacklog,
+		"Next": model.TaskReady, "Reminder": model.TaskReady, "In Progress": model.TaskReady, "Delegated": model.TaskReady, "In Review": model.TaskReady,
+		"Done": model.TaskDone, "Canceled": model.TaskDropped, "Duplicate": model.TaskDropped, "": "", "Mystery": "",
+	} {
+		if got := (CairnIssue{Status: st}).Stored(); got != want {
+			t.Errorf("Cairn %q maps to %q, want %q", st, got, want)
+		}
+	}
+	if got := (CairnIssue{Status: "In Progress", Archived: true}).Stored(); got != model.TaskDropped {
+		t.Errorf("archived maps to %q, want dropped", got)
 	}
 }

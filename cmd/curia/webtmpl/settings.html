@@ -1,5 +1,11 @@
-{{define "body"}}<p class="hint">Read-only. Change settings with curia config on the machine.</p>
+{{define "body"}}<p class="hint">{{if .Write}}Each change is held until you confirm it. The same checks as curia config set apply.{{else}}Change settings with curia config set on the machine, or turn on serve.web_write to change them here.{{end}}</p>
 <div data-panel="settings/main">{{template "panel-main" .}}</div>{{end}}
-{{define "panel-main"}}<section class="panel"><header><h2>Settings</h2><span class="count">{{len .Data}}</span></header><div class="scroll"><table><thead><tr><th>Key</th><th>Value</th><th>From</th></tr></thead>
-{{range .Data}}<tr><td>{{.Key}}</td><td>{{.Value}}</td><td>{{.Source}}{{if .Refused}} (repository value refused: {{.Refused}}){{end}}</td></tr>
-{{end}}</table></div></section>{{end}}
+{{define "panel-main"}}<section class="panel"><header><h2>Settings</h2><span class="count">{{.Data.Count}}</span></header>
+{{if .Write}}<form method="get" action="/settings"><input type="search" name="q" value="{{.Data.Query}}" placeholder="Search settings"> <button type="submit">Search</button></form>{{end}}
+{{range .Data.Groups}}<div class="scroll"><h3>{{.Name}}</h3><table><thead><tr><th>Key</th><th>Value</th><th>From</th></tr></thead>
+{{range .Rows}}<tr><td><b>{{.Label}}</b>{{if .Help}}<div class="hint">{{.Help}}</div>{{end}}<small>{{.Key}}</small></td><td>{{if .Kind}}<form method="post" action="/w/settings/set">
+<input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="key" value="{{.Key}}">
+{{if eq .Kind "bool"}}<label><input type="checkbox" name="value" value="true"{{if .Checked}} checked{{end}}> on</label><input type="hidden" name="value" value="false">{{else if eq .Kind "choice"}}<select name="value">{{range .Options}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select>{{else}}<input type="text" name="value" value="{{.Input}}" size="10">{{end}}
+<button type="submit">Change</button></form>{{else}}{{.Value}}{{end}}</td><td>{{.Source}}{{if .Refused}} (repository value refused: {{.Refused}}){{end}}</td></tr>
+{{end}}</table></div>
+{{end}}</section>{{end}}

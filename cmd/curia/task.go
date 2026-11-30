@@ -37,6 +37,7 @@ var (
 	taskEditBase, taskEditStatus          string
 	taskEditTags, taskEditNeeds           []string
 	taskAddBudget, taskEditBudget         float64
+	taskAddPoints, taskEditPoints         float64
 )
 
 // taskEditMax bounds the read of the file the editor leaves: a title, a
@@ -72,6 +73,7 @@ func init() {
 	add.Flags().StringArrayVar(&taskAddNeeds, "needs", nil, "a task id this task waits for (repeatable)")
 	add.Flags().StringVar(&taskAddPriority, "priority", "P2", "P1, P2 or P3 (also 1, 2, 3)")
 	add.Flags().Float64Var(&taskAddBudget, "budget", 0, "a budget in dollars (0: none; the default is cost.task_budget_default)")
+	add.Flags().Float64Var(&taskAddPoints, "points", 0, "a story-point estimate")
 	ls := &cobra.Command{
 		Use:   "ls",
 		Short: "List tasks with their derived status",
@@ -103,6 +105,7 @@ func init() {
 	edit.Flags().StringVar(&taskEditStatus, "status", "", "backlog, ready or dropped")
 	edit.Flags().StringVar(&taskEditPriority, "priority", "", "P1, P2 or P3 (also 1, 2, 3)")
 	edit.Flags().Float64Var(&taskEditBudget, "budget", 0, "the new budget in dollars (0: none, the default applies)")
+	edit.Flags().Float64Var(&taskEditPoints, "points", 0, "the new story-point estimate")
 	ready := &cobra.Command{
 		Use:         "ready <id>",
 		Short:       "Mark a task ready to spawn",
@@ -255,6 +258,9 @@ func runTaskAdd(cmd *cobra.Command, args []string) error {
 	t := model.Task{
 		Title: args[0], BaseBranch: taskAddBase, Tags: taskAddTags, Needs: taskAddNeeds, Priority: priority,
 		Status: model.TaskBacklog, Source: model.SourceLocal, CreatedAt: clock(), BudgetUSD: taskAddBudget,
+	}
+	if cmd.Flags().Changed("points") {
+		t.Points = &taskAddPoints
 	}
 	var early []task.Problem
 	repo, branch, err := taskMainRepo(cmd.Context(), taskAddRepo, logger)
@@ -612,7 +618,7 @@ func runTaskEdit(cmd *cobra.Command, args []string) error {
 
 // taskEditAnyFlag reports whether any flag that changes a task was given.
 func taskEditAnyFlag(changed func(name string) bool) bool {
-	for _, n := range []string{"title", "body", "base", "tag", "needs", "status", "priority", "budget"} {
+	for _, n := range []string{"title", "body", "base", "tag", "needs", "status", "priority", "budget", "points"} {
 		if changed(n) {
 			return true
 		}
@@ -654,6 +660,9 @@ func taskEditChange(changed func(name string) bool, body string, status model.Ta
 		}
 		if changed("budget") {
 			t.BudgetUSD = taskEditBudget
+		}
+		if changed("points") {
+			t.Points = &taskEditPoints
 		}
 	}
 }

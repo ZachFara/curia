@@ -93,6 +93,18 @@ func (f *Fake) SendKeys(_ context.Context, pane, text string) error {
 	return f.SendKeysErr
 }
 
+// Press records the call and returns SendKeysErr.
+func (f *Fake) Press(_ context.Context, pane string, keys ...string) error {
+	f.record("Press %s %s", pane, strings.Join(keys, " "))
+	return f.SendKeysErr
+}
+
+// Paste records the call and returns SendKeysErr.
+func (f *Fake) Paste(_ context.Context, pane, text string) error {
+	f.record("Paste %s %s", pane, text)
+	return f.SendKeysErr
+}
+
 // CapturePane records the call and returns Screen (Styled when set, with
 // its escape sequences removed), Synchronized, the cursor and CaptureErr,
 // for any pane.

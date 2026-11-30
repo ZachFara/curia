@@ -1,0 +1,335 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/ZachFara/curia/internal/model"
+	"github.com/ZachFara/curia/internal/store"
+)
+
+// codeFix is a write-on fixture with session s1 whose transcript is lines.
+func codeFix(t *testing.T, code bool, lines string) (*servewebFix, string, string) {
+	t.Helper()
+	f := servewebWFix(t)
+	f.web.Code = code
+	f.session("")
+	p := filepath.Join(t.TempDir(), "t.jsonl")
+	if err := os.WriteFile(p, []byte(lines), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := f.st.UpdateSession(context.Background(), "s1", func(s model.Session, _ bool) model.Session {
+		s.Repo, s.Branch, s.TranscriptPath, s.State = "/r/api", "feat/x", p, model.StateWorking
+		return s
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := f.login(f.device("phone"))
+	return f, cookie, f.csrf(cookie)
+}
+
+func TestCodeRendersConversation(t *testing.T) {
+	f, cookie, _ := codeFix(t, true, `{"type":"user","message":{"content":"fix <b>it</b>"}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Done.\n`+"```"+`\nx := 1\n`+"```"+`"},{"type":"tool_use","id":"t","name":"Bash","input":{"command":"go test ./..."}}]}}
+`)
+	for _, p := range []string{"/code", "/code/s1"} {
+		r := f.do(http.MethodGet, p, cookie, nil)
+		for _, want := range []string{"fix &lt;b&gt;it&lt;/b&gt;", "<pre><code>x := 1</code></pre>", "<b>Bash</b> go test ./...", "api@feat/x", "Thinking", `action="/code/send"`} {
+			if r.StatusCode != 200 || !strings.Contains(r.body, want) {
+				t.Errorf("%s = %d, lacks %q", p, r.StatusCode, want)
+			}
+		}
+	}
+	if strings.Contains(f.do(http.MethodGet, "/code/s1", cookie, nil).body, "<b>it</b>") {
+		t.Error("hostile text not escaped")
+	}
+	if r := f.do(http.MethodGet, "/code/nope", cookie, nil); r.StatusCode != 404 {
+		t.Errorf("unknown session = %d", r.StatusCode)
+	}
+}
+
+func TestCodeWindowAndBefore(t *testing.T) {
+	var b strings.Builder
+	for i := range 250 {
+		fmt.Fprintf(&b, `{"type":"user","message":{"content":"msg%03d"}}`+"\n", i)
+	}
+	f, cookie, _ := codeFix(t, true, b.String())
+	body := f.do(http.MethodGet, "/code/s1", cookie, nil).body
+	if !strings.Contains(body, "msg249") || !strings.Contains(body, "msg050") || strings.Contains(body, "msg049") {
+		t.Fatalf("not the last 200 entries")
+	}
+	i := strings.Index(body, "?before=")
+	if i < 0 {
+		t.Fatal("no load earlier link")
+	}
+	off := body[i+8 : i+8+strings.IndexByte(body[i+8:], '"')]
+	older := f.do(http.MethodGet, "/code/s1?before="+off, cookie, nil).body
+	if !strings.Contains(older, "msg049") || !strings.Contains(older, "msg000") || strings.Contains(older, "msg050") {
+		t.Errorf("?before= did not show the earlier entries")
+	}
+}
+
+func TestCodeSendDeliversWithoutAHold(t *testing.T) {
+	f, cookie, csrf := codeFix(t, true, "")
+	codeState(t, f, model.StateIdle)
+	r := f.post("/code/send", cookie, csrf, url.Values{"session": {"s1"}, "text": {"hello there"}})
+	if r.StatusCode != http.StatusSeeOther || r.Header.Get("Location") != "/code/s1" {
+		t.Fatalf("send = %d to %q", r.StatusCode, r.Header.Get("Location"))
+	}
+	// exactly the owner's text: no "Message M-1 from the user" label, no check_messages
+	if got := sent(f); !slices.Equal(got, []string{"SendKeys %1 hello there"}) {
+		t.Errorf("typed %q", got)
+	}
+}
+
+func TestCodeSendRefusals(t *testing.T) {
+	f, cookie, csrf := codeFix(t, true, "")
+	if r := f.post("/code/send", cookie, "bad", url.Values{"session": {"s1"}, "text": {"x"}}); r.StatusCode != http.StatusForbidden {
+		t.Errorf("bad csrf = %d", r.StatusCode)
+	}
+	codeState(t, f, model.StateStale)
+	f.post("/code/send", cookie, csrf, url.Values{"session": {"s1"}, "text": {"x"}})
+	f.post("/code/send", cookie, csrf, url.Values{"session": {"nope"}, "text": {"x"}})
+	if n := len(f.messages()); n != 0 {
+		t.Errorf("%d messages for a stale or unknown session", n)
+	}
+}
+
+func TestCodeOffAndWriteOff(t *testing.T) {
+	f, cookie, csrf := codeFix(t, false, "")
+	for _, p := range []string{"/code", "/code/s1", "/p/code-one/chat?id=s1"} {
+		if r := f.do(http.MethodGet, p, cookie, nil); r.StatusCode != 404 {
+			t.Errorf("GET %s with web_code off = %d", p, r.StatusCode)
+		}
+	}
+	if r := f.post("/code/send", cookie, csrf, url.Values{"session": {"s1"}, "text": {"x"}}); r.StatusCode != 404 || len(f.messages()) != 0 {
+		t.Errorf("send with web_code off = %d", r.StatusCode)
+	}
+	if strings.Contains(f.do(http.MethodGet, "/say", cookie, nil).body, `href="/code"`) {
+		t.Error("nav shows Code while off")
+	}
+	w := servewebNewFix(t, true, "http")
+	w.web.Code = true
+	w.session("")
+	c2 := w.login(w.device("p"))
+	if b := w.do(http.MethodGet, "/code/s1", c2, nil).body; strings.Contains(b, "csrf") || !strings.Contains(b, "disabled") {
+		t.Errorf("write off: page offers a send form")
+	}
+	if r := w.do(http.MethodPost, "/code/send", c2, url.Values{"session": {"s1"}, "text": {"x"}}, func(r *http.Request) { r.Header.Set("Origin", w.origin()) }); r.StatusCode != 404 {
+		t.Errorf("send with write off = %d", r.StatusCode)
+	}
+}
+
+func codeState(t *testing.T, f *servewebFix, st model.State) {
+	t.Helper()
+	if err := f.st.UpdateSession(context.Background(), "s1", func(s model.Session, _ bool) model.Session { s.State = st; return s }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCodeRendersMarkdownSafely(t *testing.T) {
+	md := "## Plan\n\nDo **this** and `that`:\n\n- one\n- two\n\n1. first\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nSee [docs](https://x.io/a) and [bad](javascript:alert(1)) <script>alert(1)</script> **open"
+	line, _ := json.Marshal(map[string]any{"type": "assistant", "message": map[string]any{"content": md}})
+	f, cookie, _ := codeFix(t, true, string(line)+"\n")
+	body := f.do(http.MethodGet, "/code/s1", cookie, nil).body
+	for _, want := range []string{
+		"<h4>Plan</h4>", "<strong>this</strong>", "<code>that</code>", "<ul><li>one</li><li>two</li></ul>", "<ol><li>first</li></ol>", "<th>a</th>", "<td>2</td>",
+		`<a href="https://x.io/a" target="_blank" rel="noopener noreferrer">docs</a>`, "&lt;script&gt;", "[bad](javascript:alert(1))", "**open",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	for _, bad := range []string{"<script>alert", `href="javascript`} {
+		if strings.Contains(body, bad) {
+			t.Errorf("page has %q", bad)
+		}
+	}
+}
+
+func sent(f *servewebFix) []string {
+	var out []string
+	for _, c := range f.tm.Calls {
+		if strings.HasPrefix(c, "SendKeys") || strings.HasPrefix(c, "Press") || strings.HasPrefix(c, "Paste") {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func TestCodeSlashAndPickersTypeRaw(t *testing.T) {
+	f, cookie, csrf := codeFix(t, true, "")
+	codeState(t, f, model.StateIdle)
+	f.post("/code/send", cookie, csrf, url.Values{"session": {"s1"}, "text": {"/compact"}})
+	f.post("/code/cmd", cookie, csrf, url.Values{"session": {"s1"}, "kind": {"model"}, "value": {"sonnet"}})
+	f.post("/code/cmd", cookie, csrf, url.Values{"session": {"s1"}, "kind": {"effort"}, "value": {"high"}})
+	f.post("/code/cmd", cookie, csrf, url.Values{"session": {"s1"}, "kind": {"model"}, "value": {"gpt-9"}})
+	f.post("/code/cmd", cookie, csrf, url.Values{"session": {"s1"}, "kind": {"rm"}, "value": {"-rf"}})
+	want := []string{"SendKeys %1 /compact", "SendKeys %1 /model sonnet", "SendKeys %1 /effort high"}
+	if got := sent(f); !slices.Equal(got, want) {
+		t.Errorf("typed %q, want %q", got, want)
+	}
+	if n := len(f.messages()); n != 0 {
+		t.Errorf("%d messages for raw commands", n)
+	}
+}
+
+func TestCodeStop(t *testing.T) {
+	f, cookie, csrf := codeFix(t, true, "") // the fixture's session is working
+	body := f.do(http.MethodGet, "/code/s1", cookie, nil).body
+	for _, want := range []string{`action="/code/stop"`, `action="/code/cmd"`, "<option>opus</option>", "<option>xhigh</option>"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("working page lacks %q", want)
+		}
+	}
+	if r := f.post("/code/stop", cookie, "bad", url.Values{"session": {"s1"}}); r.StatusCode != http.StatusForbidden {
+		t.Errorf("bad csrf = %d", r.StatusCode)
+	}
+	f.post("/code/stop", cookie, csrf, url.Values{"session": {"s1"}})
+	if got := sent(f); !slices.Equal(got, []string{"Press %1 Escape"}) {
+		t.Errorf("calls = %q", got)
+	}
+	codeState(t, f, model.StateIdle)
+	if strings.Contains(f.do(http.MethodGet, "/code/s1", cookie, nil).body, `action="/code/stop"`) {
+		t.Error("Stop shown while idle")
+	}
+	f.post("/code/stop", cookie, csrf, url.Values{"session": {"s1"}})
+	if len(sent(f)) != 1 {
+		t.Errorf("interrupted an idle session: %q", sent(f))
+	}
+}
+
+func TestCodeNewRoutesOffAndStale(t *testing.T) {
+	f, cookie, csrf := codeFix(t, false, "")
+	for _, p := range []string{"/code/cmd", "/code/stop"} {
+		if r := f.post(p, cookie, csrf, url.Values{"session": {"s1"}, "kind": {"model"}, "value": {"opus"}}); r.StatusCode != 404 {
+			t.Errorf("%s with web_code off = %d", p, r.StatusCode)
+		}
+	}
+	f, cookie, csrf = codeFix(t, true, "")
+	codeState(t, f, model.StateStale)
+	f.post("/code/cmd", cookie, csrf, url.Values{"session": {"s1"}, "kind": {"model"}, "value": {"opus"}})
+	f.post("/code/stop", cookie, csrf, url.Values{"session": {"s1"}})
+	if got := sent(f); len(got) != 0 {
+		t.Errorf("typed into a stale session: %q", got)
+	}
+}
+
+func TestCodeMultilineIsOnePaste(t *testing.T) {
+	f, cookie, csrf := codeFix(t, true, "")
+	codeState(t, f, model.StateIdle)
+	f.post("/code/send", cookie, csrf, url.Values{"session": {"s1"}, "text": {"line one\nline two"}})
+	if got := sent(f); !slices.Equal(got, []string{"Paste %1 line one\nline two"}) {
+		t.Errorf("typed %q", got)
+	}
+}
+
+const codePermScreen = " Create file\n hello.txt\n Do you want to create hello.txt?\n \u276f 1. Yes\n   2. Yes, and switch to accept edits for this session (shift+tab)\n   3. No\n\n Esc to cancel \u00b7 Tab to amend\n"
+
+func TestCodePermissionCard(t *testing.T) {
+	f, cookie, csrf := codeFix(t, true, "")
+	codeState(t, f, model.StateWaiting)
+	f.tm.Screen = codePermScreen
+	body := f.do(http.MethodGet, "/code/s1", cookie, nil).body
+	for _, want := range []string{"Do you want to create hello.txt?", `action="/code/choose"`, `value="3">3. No`, "2. Yes, and switch to accept edits"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("card lacks %q", want)
+		}
+	}
+	f.post("/code/choose", cookie, csrf, url.Values{"session": {"s1"}, "n": {"3"}})
+	f.post("/code/choose", cookie, csrf, url.Values{"session": {"s1"}, "n": {"9"}})
+	if got := sent(f); !slices.Equal(got, []string{"Press %1 Down Down Enter"}) {
+		t.Errorf("keys %q", got)
+	}
+	codeState(t, f, model.StateIdle)
+	f.tm.Screen = decideIdleScreen
+	if strings.Contains(f.do(http.MethodGet, "/code/s1", cookie, nil).body, "/code/choose") {
+		t.Error("card shown with no prompt")
+	}
+}
+
+func TestCodeCommandsMenu(t *testing.T) {
+	f, cookie, _ := codeFix(t, true, "")
+	home := t.TempDir()
+	t.Setenv("HOME", home) // after the fixture, which sets its own
+	for p, c := range map[string]string{
+		".claude/commands/ship.md":       "---\ndescription: Ship it <b>now</b>\n---\nbody secret",
+		".claude/skills/deploy/SKILL.md": "---\nname: deploy\ndescription: Deploy the app\n---\n",
+		".claude/commands/bad name!.md":  "x",
+	} {
+		_ = os.MkdirAll(filepath.Dir(filepath.Join(home, p)), 0o750)
+		if err := os.WriteFile(filepath.Join(home, p), []byte(c), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body := f.do(http.MethodGet, "/code/s1", cookie, nil).body
+	for _, want := range []string{`data-cmd="/model"`, `data-cmd="/compact"`, `data-cmd="/ship"`, "Ship it &lt;b&gt;now&lt;/b&gt;", `data-cmd="/deploy"`, "Deploy the app"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("menu lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "bad name") || strings.Contains(body, "body secret") {
+		t.Error("menu has a bad name or a file body")
+	}
+}
+
+func TestCodePill(t *testing.T) {
+	f, cookie, _ := codeFix(t, true, "")
+	for st, want := range map[model.State]string{model.StateWorking: `data-state="working"`, model.StateNeedsDecision: `data-state="needs"`, model.StateIdle: `data-state="idle"`} {
+		codeState(t, f, st)
+		if body := f.do(http.MethodGet, "/code/s1", cookie, nil).body; !strings.Contains(body, want) {
+			t.Errorf("%s: no %s", st, want)
+		}
+	}
+}
+
+func TestCodeSubAgentView(t *testing.T) {
+	f, cookie, csrf := codeFix(t, true, `{"type":"user","message":{"content":"parent text"}}`+"\n")
+	var tp string
+	if s, ok, _ := f.st.GetSession(context.Background(), "s1"); ok {
+		tp = s.TranscriptPath
+	}
+	if err := os.MkdirAll(filepath.Join(filepath.Dir(tp), "subagents"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(tp), "subagents", "agent-ag1.jsonl"), []byte(`{"type":"assistant","message":{"content":[{"type":"text","text":"sub **says** hi"},{"type":"tool_use","id":"x","name":"Read","input":{"file_path":"/r/a.go"}}]}}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.UpdateSessionTx(context.Background(), "s1", func(tx *store.Tx, cur model.Session, _ bool) (model.Session, error) {
+		if err := tx.OpenSubagent(context.Background(), "s1", "ag1", "Explore", "look <around>", serveT0); err != nil {
+			return cur, err
+		}
+		return cur, tx.OpenSubagent(context.Background(), "s1", "../../etc", "Explore", "evil", serveT0)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	body := f.do(http.MethodGet, "/code/s1?agent=ag1", cookie, nil).body
+	for _, want := range []string{"Sub-agent of", "Explore", "look &lt;around&gt;", "<strong>says</strong>", "<b>Read</b> /r/a.go", `href="/code/s1"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("sub view lacks %q", want)
+		}
+	}
+	for _, bad := range []string{"parent text", `class="bar"`, `action="/code/stop"`} {
+		if strings.Contains(body, bad) {
+			t.Errorf("sub view has %q", bad)
+		}
+	}
+	if main := f.do(http.MethodGet, "/code/s1", cookie, nil).body; !strings.Contains(main, `href="/code/s1?agent=ag1"`) {
+		t.Error("sidebar does not link the sub-agent")
+	}
+	for _, p := range []string{"/code/s1?agent=nope", "/code/s1?agent=..%2F..%2Fetc"} {
+		if r := f.do(http.MethodGet, p, cookie, nil); r.StatusCode != 404 && strings.Contains(r.body, "parent text") {
+			t.Errorf("%s = %d with the parent's text", p, r.StatusCode)
+		}
+	}
+	_ = csrf
+}
