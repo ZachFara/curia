@@ -35,8 +35,6 @@ Since 2026-11-30 (2 tickets, D-27 and D-28): both match the recommendation, 0 of
 
 Caveat on "since the new skill": the skill file was installed 2026-11-30 08:42 local (14:42Z). No session has started since then (the latest session started 2026-11-30 03:53Z). Only D-28 (17:04Z) was raised after install, by a session that began before it. D-27 (04:07Z) predates the skill. So the store has no post-skill sample of new sessions at all.
 
-By period: 11-19 to 11-20, 12 of 16 tickets resolved by the owner with a difference... precisely: overridden or answered differently on 11-19 to 11-20: D-1, D-3, D-4, D-5, D-8, D-13 (6 of 13 resolved); 11-28: D-17, D-18, D-19 (3 of 9 resolved). The rate is near 40% in both bursts, above the 10-30% target if the broader measure is used, inside it if the status-only measure is used.
-
 ### Sessions with the MCP server available but no ticket
 
 The curia MCP server is configured at user scope in `~/.claude.json`, so it is available in every Claude Code session on this Mac, in every repository.
