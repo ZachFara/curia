@@ -55,6 +55,8 @@ var keyPolicy = map[string]Policy{
 	"costlens.analyzer":                    PolicyNone, // an exec path
 	"cairn.cli":                            PolicyNone, // an exec path
 	"cairn.write_status":                   PolicyNone,
+	"cairn.projects":                       PolicyNone, // repository paths
+	"cairn.sync_every":                     PolicyNone,
 	"cost.task_budget_default":             PolicyLower, // lower, if nonzero (F28; 0 = none counts as the loosest)
 	"cost.budget_hard_stop":                PolicyTrue,  // set true only (F28)
 	"activity.idle_cap":                    PolicyNone,

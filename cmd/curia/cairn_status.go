@@ -26,7 +26,7 @@ func (e *monitorEnv) cairnWriteStatus(ctx context.Context) error {
 	for _, c := range cards {
 		want := cairnStatusNames[c.Status]
 		t := c.Task
-		if t.Source != model.SourceCairn || want == "" || want == t.CairnStatus || !task.CairnKeyRe.MatchString(t.SourceRef) {
+		if t.Source != model.SourceCairn || want == "" || want == t.CairnStatus || t.CairnStatus == cairnClosedMark || !task.CairnKeyRe.MatchString(t.SourceRef) {
 			continue
 		}
 		if ok, err := e.st.ClaimCairnStatus(ctx, t.ID, t.CairnStatus, want); err != nil || !ok {

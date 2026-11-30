@@ -49,6 +49,7 @@ var monitorJobs = []monitorJob{
 	{"auto-spawn", (*monitorEnv).autoSpawn},
 	{"auto-continue", (*monitorEnv).autoContinue},
 	{"pr watch", (*monitorEnv).prWatch},
+	{"sync cairn", (*monitorEnv).cairnSync},
 	{"write cairn status", (*monitorEnv).cairnWriteStatus},
 	{"sample resources", (*monitorEnv).sampleResources},
 	{"prune resources", (*monitorEnv).pruneResources},
@@ -71,6 +72,8 @@ type monitorEnv struct {
 	lastPRWatch time.Time
 	lastPrune   time.Time
 	lastAuto    time.Time
+
+	lastCairnSync time.Time
 }
 
 const (
