@@ -1,7 +1,9 @@
-.chart{margin:0 0 16px}
-.chart .bar{display:grid;grid-template-columns:minmax(5rem,12rem) 1fr auto;gap:10px;align-items:center;padding:4px 12px}
-.chart .bar svg{width:100%;height:14px;border-radius:7px;background:var(--panel2);overflow:hidden}
+/* Charts: bar lists. One hue on the bars, a pale track, values right-aligned on one edge. */
+.chart{margin:0 0 20px}
+.chart .bar{display:grid;grid-template-columns:minmax(6rem,13rem) 1fr 5.5rem;gap:14px;align-items:center;padding:5px 16px}
+.chart .bar:last-child{padding-bottom:14px}
+.chart .bar svg{width:100%;height:8px;border-radius:4px;background:var(--raised);overflow:hidden}
 .chart .bar rect{fill:var(--accent)}
-.chart .val{color:var(--dim);font-variant-numeric:tabular-nums;text-align:right}
-.chart>p{padding:0 12px}
+.chart .val{color:var(--muted);text-align:right;white-space:nowrap}
+.chart>p{padding:0 16px 14px;margin:0;color:var(--muted)}
 @media(max-width:600px){.chart .bar{grid-template-columns:1fr auto}.chart .bar svg{grid-column:1/-1;grid-row:2}}

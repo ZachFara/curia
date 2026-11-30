@@ -64,6 +64,10 @@ type webScreen struct {
 type webView struct {
 	Title, Active string
 	Nav           []webNav
+	Jobs          []webJob // the nav by job (serve_web_jobs.go)
+	Job           string   // the title over a job's tabs, when this screen is one
+	Tabs          []webNav // the job's screens, when it has more than one
+	Speak         bool     // Quick speak is on
 	Write         bool
 	CSRF, Flash   string
 	FlashDetail   string // the raw error behind Flash, under details
@@ -188,6 +192,8 @@ func (w *serveWeb) ctx(r *http.Request, sess servewebSession, param string) *web
 
 func (w *serveWeb) view(s *webScreen, c *webCtx, data any) webView {
 	v := webView{Title: s.Title, Active: s.Path, Nav: w.navOn(), Write: w.Write, CSRF: c.CSRF, Refresh: len(s.Panels) > 0, Data: data}
+	v.Jobs, v.Job, v.Tabs = webJobs(v.Nav, s.Path)
+	v.Speak = slices.ContainsFunc(v.Nav, func(n webNav) bool { return n.Path == webQuickSpeak })
 	for _, a := range s.Assets {
 		if strings.HasSuffix(a, ".css") {
 			v.CSS = append(v.CSS, a)

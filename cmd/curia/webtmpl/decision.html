@@ -1,19 +1,19 @@
 {{define "body"}}{{with .Data}}{{if .Missing}}<p class="empty">{{.Missing}}</p>{{else}}
-<p class="hint"><a href="/decisions">All decisions</a></p>
-<section class="panel"><header><h2>{{.ID}}</h2><span class="count">{{.Status}}</span></header><div class="body">
-<p class="pre">{{.Question}}</p>
-<p>Asked by session <a href="/code/{{.Session}}" title="{{.Session}}">{{.SessionName}}</a> in {{.Repo}}. Mode {{.Mode}}, scope {{.Scope}}, reversibility {{.Reversibility}}.</p>
-<p>Created {{.Created}}{{if .Answered}}. Answered {{.Answered}}{{end}}{{if .Confirmed}}. Confirmed {{.Confirmed}}{{end}}{{if .Superseded}}. Superseded {{.Superseded}}{{if .SupersededBy}} by {{.SupersededBy}}{{end}}{{end}}.</p>
-</div></section>
-{{if .Context}}<section class="panel"><header><h2>Context</h2></header><div class="body"><p class="pre">{{.Context}}</p></div></section>{{end}}
-{{if .Assumption}}<section class="panel"><header><h2>Assumption</h2></header><div class="body"><p class="pre">{{.Assumption}}</p></div></section>{{end}}
-<section class="panel"><header><h2>Options</h2><span class="count">{{len .Options}}</span></header><div class="body"><ul>
-{{range .Options}}<li><strong>{{.Key}}: {{.Label}}</strong>{{if .Recommended}} (recommended){{end}}{{if .Tradeoffs}}. Tradeoffs: {{.Tradeoffs}}{{end}}</li>{{end}}</ul>
-{{if .Recommendation}}<p>Recommendation: {{.Recommendation}}.</p>{{end}}{{if .Rationale}}<p class="pre">{{.Rationale}}</p>{{end}}</div></section>
-<section class="panel"><header><h2>Answer</h2></header><div class="body">{{if .Answer}}<p>{{.Answer}}{{if .AnsweredVia}} (via {{.AnsweredVia}}){{end}}.</p>{{if .AnswerReasoning}}<p class="pre">{{.AnswerReasoning}}</p>{{end}}{{else}}<p class="empty">Not answered yet.</p>{{end}}</div></section>
-<section class="panel"><header><h2>Precedent</h2></header><div class="body"><p>{{.Reuse}}.</p>
-{{if .Precedent}}<p>Reused precedent: {{.Precedent}}.</p>{{end}}{{if .DiffersFrom}}<p>Differs from {{.DiffersFrom}}{{if .DiffersWhy}}: <span class="pre">{{.DiffersWhy}}</span>{{end}}</p>{{end}}</div></section>
-{{if .Related}}<section class="panel"><header><h2>Related past decisions</h2><span class="count">{{len .Related}}</span></header><div class="body"><ul>
-{{range .Related}}<li><a href="/decisions/{{.ID}}">{{.ID}}</a>: <span class="pre">{{.Question}}</span> Answer: {{.Answer}}.
-{{if and $.Write $.Data.Open}}<form method="post" action="/w/decision/same"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{$.Data.ID}}"><input type="hidden" name="from" value="{{.ID}}"><button type="submit">Answer the same way</button></form>{{end}}</li>{{end}}</ul></div></section>{{end}}
+<p class="crumb"><a href="/decisions">Decisions</a><span class="dim">/</span><span>{{.ID}}</span><span class="st g" data-s="{{.Status}}">{{.Status}}</span></p>
+<div class="panel dsheet">
+<section class="lead"><p class="q pre">{{.Question}}</p>
+<p class="dim">Asked by <a href="/code/{{.Session}}" title="{{.Session}}">{{.SessionName}}</a> in {{.Repo}} · mode {{.Mode}} · scope {{.Scope}} · {{.Reversibility}} to undo</p>
+<p class="dim">Created {{.Created}}{{if .Answered}} · answered {{.Answered}}{{end}}{{if .Confirmed}} · confirmed {{.Confirmed}}{{end}}{{if .Superseded}} · superseded {{.Superseded}}{{if .SupersededBy}} by {{.SupersededBy}}{{end}}{{end}}</p></section>
+{{if .Context}}<section><h2>Context</h2><p class="pre">{{.Context}}</p></section>{{end}}
+{{if .Assumption}}<section><h2>Assumption</h2><p class="pre">{{.Assumption}}</p></section>{{end}}
+<section><h2>Options <span class="count">{{len .Options}}</span></h2><ul class="opts">
+{{range .Options}}<li><b class="key">{{.Key}}</b><div><strong>{{.Label}}</strong>{{if .Recommended}} <span class="tag">Recommended</span>{{end}}{{if .Tradeoffs}}<p class="dim">{{.Tradeoffs}}</p>{{end}}</div></li>{{end}}</ul>
+{{if .Rationale}}<p class="pre">{{.Rationale}}</p>{{end}}</section>
+<section><h2>Answer</h2>{{if .Answer}}<p class="ans">{{.Answer}}{{if .AnsweredVia}} <span class="dim">via {{.AnsweredVia}}</span>{{end}}</p>{{if .AnswerReasoning}}<p class="pre">{{.AnswerReasoning}}</p>{{end}}{{else}}<p class="dim">Not answered yet.</p>{{end}}</section>
+<section><h2>Precedent</h2><p class="dim">{{.Reuse}}.</p>
+{{if and .Precedent (ne .Precedent "-")}}<p>Reused precedent: <a href="/decisions/{{.Precedent}}">{{.Precedent}}</a>.</p>{{end}}{{if and .DiffersFrom (ne .DiffersFrom "-")}}<p>Differs from <a href="/decisions/{{.DiffersFrom}}">{{.DiffersFrom}}</a>{{if .DiffersWhy}}: <span class="pre">{{.DiffersWhy}}</span>{{end}}</p>{{end}}</section>
+{{if .Related}}<section><h2>Related past decisions <span class="count">{{len .Related}}</span></h2><ul class="rel">
+{{range .Related}}<li><a class="key" href="/decisions/{{.ID}}">{{.ID}}</a><div><p class="pre">{{.Question}}</p><p class="dim">Answer: {{.Answer}}</p></div>
+{{if and $.Write $.Data.Open}}<form method="post" action="/w/decision/same"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{$.Data.ID}}"><input type="hidden" name="from" value="{{.ID}}"><button type="submit">Answer the same way</button></form>{{end}}</li>{{end}}</ul></section>{{end}}
+</div>
 {{end}}{{end}}{{end}}

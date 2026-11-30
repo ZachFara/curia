@@ -2,11 +2,12 @@
 <section class="panel"><header><h2>Say something</h2></header><div class="body">{{if .Write}}<form method="post" action="/say/route">
 <input type="hidden" name="csrf" value="{{.CSRF}}">{{end}}
 <fieldset{{if not .Write}} disabled{{end}}>
-<p><label>Message (up to 800 characters). Curia picks the agent, task or repository, then asks you to confirm.<br><textarea name="text" rows="4" cols="40" maxlength="800"></textarea></label></p>
-<button type="submit" class="primary">Route it</button>
+<label for="say-text" class="say-hint">Curia picks the agent, task or repository for your message, then asks you to confirm before anything is sent.</label>
+<textarea id="say-text" name="text" rows="4" maxlength="800" placeholder="What should happen? Up to 800 characters."></textarea>
+<div class="actions say-actions"><button type="submit" class="primary">Route it</button></div>
 </fieldset>{{if .Write}}</form>{{end}}</div></section>
 <section class="panel"><header><h2>Waiting for your confirmation</h2><span class="count">{{len .Data.Held}}</span></header><div class="body">
 {{range .Data.Held}}<form method="post" action="/say/confirm"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><p>{{.ID}}: {{.Text}}</p>
 <p>To <select name="target">{{$ref := .Ref}}{{range $.Data.Targets}}<option value="{{.Ref}}"{{if eq .Ref $ref}} selected{{end}}>{{.Label}}</option>{{end}}</select> <span class="dim">{{.Why}}</span></p>
 <p><button type="submit" class="primary">Send</button> <button type="submit" formaction="/say/cancel">Cancel</button></p></form>
-{{else}}<p class="dim">none</p>{{end}}</div></section>{{end}}
+{{else}}<p class="dim">Nothing is waiting. Messages you route show here until you send or cancel them.</p>{{end}}</div></section>{{end}}

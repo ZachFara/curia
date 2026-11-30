@@ -28,7 +28,12 @@ type servewebTodayRow struct{ ID, Title, Repo, Status, Href string }
 type servewebTodaySection struct {
 	Heading string
 	Rows    []servewebTodayRow
+	Count   int // all the section's items; Rows may be capped
+	More    int // items left out of Rows, shown as a link to the board
 }
+
+// servewebTodayNext caps Up next: Today is a glance, the board holds the rest.
+const servewebTodayNext = 8
 
 // servewebAwayGap is how long a device must stay away before Today greets it with the card.
 const servewebAwayGap = 8 * time.Hour
@@ -63,13 +68,18 @@ func webToday(w *serveWeb, c *webCtx) (any, error) {
 	card, cerr := webTodayCard(w, c)
 	cards, err := taskCards(c.Ctx, w.Store, c.Now)
 	l := taskTodayOf(cards, c.Now.Add(-servewebSince))
-	var out []servewebTodaySection
+	agents, aerr := webTodayAgents(w, c)
+	out := []servewebTodaySection{agents[0]} // what is running comes first
 	for _, s := range []struct {
 		head  string
 		cards []task.Card
 	}{{"In progress", l.inProgress}, {"Up next", l.upNext}, {"Done since yesterday", l.doneSince}} {
-		sec := servewebTodaySection{Heading: s.head}
-		for _, k := range s.cards[:min(len(s.cards), servewebColumnCap)] {
+		limit := servewebColumnCap
+		if s.head == "Up next" {
+			limit = servewebTodayNext
+		}
+		sec := servewebTodaySection{Heading: s.head, Count: len(s.cards), More: max(0, len(s.cards)-limit)}
+		for _, k := range s.cards[:min(len(s.cards), limit)] {
 			href := ""
 			if u := k.Review.PRURL; strings.HasPrefix(u, "https://") {
 				href = servewebText(u, 300)
@@ -83,8 +93,7 @@ func webToday(w *serveWeb, c *webCtx) (any, error) {
 		}
 		out = append(out, sec)
 	}
-	agents, aerr := webTodayAgents(w, c)
-	return servewebToday{card, append(out, agents...)}, errors.Join(err, aerr, cerr)
+	return servewebToday{card, append(out, agents[1])}, errors.Join(err, aerr, cerr)
 }
 
 // webTodayAgents lists the agents working now and those that ended since yesterday.
@@ -111,6 +120,7 @@ func webTodayAgents(w *serveWeb, c *webCtx) ([]servewebTodaySection, error) {
 			})
 		}
 	}
+	now.Count, done.Count = len(now.Rows), len(done.Rows)
 	return []servewebTodaySection{now, done}, err
 }
 

@@ -301,7 +301,7 @@ func (w *serveWeb) startSession(rw http.ResponseWriter, r *http.Request, dev, ha
 	}
 	ck.Secure = w.secure || r.TLS != nil // plain HTTP only when the public URL is plain HTTP
 	http.SetCookie(rw, ck)
-	rw.Header().Set("Location", "/")
+	rw.Header().Set("Location", "/sessions") // Overview is the home page (MIT-397)
 	w.reply(rw, r, "/login", http.StatusSeeOther, "", nil)
 }
 

@@ -49,7 +49,7 @@ func TestServewebSessionsScreen(t *testing.T) {
 	if pos("sneed") < 0 || pos("sneed") > pos("snew") || pos("snew") > pos("sbad") || pos("sbad") > pos("sold") {
 		t.Errorf("order wrong: needs %d, new %d, bad %d, old %d", pos("sneed"), pos("snew"), pos("sbad"), pos("sold"))
 	}
-	for _, want := range []string{"needs decision", "◆", "◐", "api@main", "opus", "50%", "1m", "<b>1</b> needs you"} {
+	for _, want := range []string{"needs decision", "◆", "◐", "api@main", "opus", "50%", "1m", "<span>Needs you</span><b>1</b>"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q", want)
 		}
@@ -86,7 +86,7 @@ func TestServewebTodayScreen(t *testing.T) {
 	if strings.Contains(page, "<i>run me") || strings.Contains(page, "<form") {
 		t.Error("unescaped text or a write form on Today")
 	}
-	if b := servewebGet(t, f, cookie, "/board"); !strings.Contains(b, "READY") {
+	if b := servewebGet(t, f, cookie, "/board"); !strings.Contains(b, "Ready") {
 		t.Error("/board is not the board")
 	}
 }
@@ -130,7 +130,7 @@ func TestServewebSessionsSortAndColumns(t *testing.T) {
 	if !strings.Contains(asc, `href="/sessions?sort=cost&amp;dir=desc"`) {
 		t.Error("the active header does not link to the opposite direction")
 	}
-	for _, want := range []string{`href="/code/ca"`, `href="/sessions?sort=repo&amp;dir=asc"`, "Open decisions", "Directory", "work:2", "~"} {
+	for _, want := range []string{`href="/code/ca"`, `href="/sessions?sort=repo&amp;dir=asc"`, "Decisions", "Sub-agents", "work:2", "~"} {
 		if !strings.Contains(desc, want) && !strings.Contains(asc, want) {
 			t.Errorf("sessions page lacks %q", want)
 		}

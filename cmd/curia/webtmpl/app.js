@@ -112,6 +112,7 @@
       if (keys && !keys.hidden) toggleKeys(); else if (cur) select(null); else history.back();
     } else if (e.key === '?') toggleKeys();
     else if (/^[1-9]$/.test(e.key)) { var l = document.querySelectorAll('nav a')[+e.key - 1]; if (l) l.click(); }
+    else if (e.key === 's') { var q = document.querySelector('a.speak'); if (q) q.click(); else return; }
     else return;
     e.preventDefault();
   });

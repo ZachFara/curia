@@ -57,7 +57,7 @@ var servewebSortCols = []servewebCol{
 	{"model", "Model", ""},
 	{"context", "Context", "n"},
 	{"cost", "Cost", "n"},
-	{"decisions", "Open decisions", "n"},
+	{"decisions", "Decisions", "n"},
 	{"subs", "Sub-agents", "n"},
 	{"update", "Last update", ""},
 	{"dir", "Directory", ""},
@@ -201,6 +201,9 @@ func servewebSortKnown(key string) bool {
 func servewebHeads(sortKey string, desc bool) []servewebHead {
 	heads := make([]servewebHead, 0, len(servewebSortCols))
 	for _, col := range servewebSortCols {
+		if col.Key == "model" || col.Key == "dir" { // shown under the repository, not as columns; still sortable by URL
+			continue
+		}
 		next, mark := "asc", ""
 		if col.Key == sortKey {
 			mark = "▲"

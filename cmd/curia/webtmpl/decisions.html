@@ -1,5 +1,5 @@
 {{define "body"}}<div data-panel="decisions/main">{{template "panel-main" .}}</div>{{end}}
 {{define "panel-main"}}<p class="hint">{{.Data.Summary}}</p>
-<section class="panel"><header><h2>Decisions</h2><span class="count">{{len .Data.Rows}}</span></header><div class="scroll"><table><thead><tr><th>ID</th><th>Status</th><th>Scope</th><th>Date</th><th>Reuse</th><th>Asked</th><th>Question</th><th>Answer</th></tr></thead>
-{{range .Data.Rows}}<tr><td><a href="/decisions/{{.ID}}">{{.ID}}</a></td><td><span class="st g" data-s="{{.Status}}">{{.Status}}</span></td><td>{{.Scope}}</td><td>{{.Date}}</td><td>{{.Reuse}}</td><td>{{.Asked}}</td><td>{{.Question}}</td><td>{{.Answer}}</td></tr>
+<section class="panel"><header><h2>Decisions</h2><span class="count">{{len .Data.Rows}}</span></header><div class="scroll"><table><thead><tr><th>ID</th><th>Status</th><th>Scope</th><th>Date</th><th class="n">Reuse</th><th class="n">Asked</th><th>Question</th><th>Answer</th></tr></thead>
+{{range .Data.Rows}}<tr><td><a href="/decisions/{{.ID}}">{{.ID}}</a></td><td><span class="st g" data-s="{{.Status}}">{{.Status}}</span></td><td>{{.Scope}}</td><td class="nw">{{.Date}}</td><td class="n">{{.Reuse}}</td><td class="n">{{.Asked}}</td><td>{{.Question}}</td><td>{{.Answer}}</td></tr>
 {{end}}</table></div></section>{{end}}

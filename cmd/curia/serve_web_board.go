@@ -60,7 +60,7 @@ type servewebRepo struct{ Value, Label string }
 // boardIcons are the status icons of the columns.
 var boardIcons = map[model.TaskStatus]string{
 	model.TaskBacklog: "○", model.TaskReady: "◔", model.TaskRunning: "▶", model.TaskNeedsDecision: "?",
-	model.TaskReview: "◎", model.TaskDone: "✔", model.TaskDropped: "✕",
+	model.TaskReview: "◎", model.TaskDone: "●", model.TaskDropped: "○",
 }
 
 // boardCfg reads [web.board] now, so a toggle shows at once; the defaults when the file cannot be read.
@@ -90,7 +90,8 @@ func webBoard(w *serveWeb, c *webCtx) (any, error) {
 		return page, err
 	}
 	for _, st := range []model.TaskStatus{model.TaskBacklog, model.TaskReady, model.TaskRunning, model.TaskNeedsDecision, model.TaskReview, model.TaskDone, model.TaskDropped} {
-		col := servewebColumn{Heading: strings.ToUpper(strings.ReplaceAll(string(st), "_", " ")), Icon: boardIcons[st], Status: string(st)}
+		h := strings.ReplaceAll(string(st), "_", " ")
+		col := servewebColumn{Heading: strings.ToUpper(h[:1]) + h[1:], Icon: boardIcons[st], Status: string(st)}
 		for _, k := range cards {
 			if k.Status != st || (repo != "" && filepath.Base(k.Task.Repo) != repo) {
 				continue

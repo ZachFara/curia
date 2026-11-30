@@ -39,7 +39,7 @@ func TestServewebBoardKanbanTableAndRepoFilter(t *testing.T) {
 	f.session(api.ID)
 	cookie := f.login(f.device("phone"))
 	kan := servewebGet(t, f, cookie, "/board")
-	for _, want := range []string{`class="kanban"`, "READY", "apiwork", "webwork", `href="/board?view=table"`, "cardicon", `action="/task/move"`, `href="/session/`} {
+	for _, want := range []string{`class="kanban"`, "Ready", "apiwork", "webwork", `href="/board?view=table"`, "cardicon", `action="/task/move"`, `href="/session/`} {
 		if !strings.Contains(kan, want) {
 			t.Errorf("kanban lacks %q", want)
 		}
@@ -84,7 +84,7 @@ func TestServewebBoardProjectDropdownAndTags(t *testing.T) {
 	}
 	cookie := f.login(f.device("phone"))
 	all := servewebGet(t, f, cookie, "/board")
-	for _, want := range []string{`<form method="get" action="/board">`, `<select name="repo">`, `<option value="web">web</option>`, `class="ptag proj-`} {
+	for _, want := range []string{`<form class="board-filter" method="get" action="/board">`, `<select id="board-repo" name="repo" data-submit>`, `<option value="web">web</option>`, `class="ptag proj-`} {
 		if !strings.Contains(all, want) {
 			t.Errorf("board lacks %q", want)
 		}

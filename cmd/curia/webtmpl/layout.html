@@ -12,10 +12,11 @@
 {{range .JS}}<script src="/static/{{.}}" defer></script>
 {{end}}</head>
 <body data-needs="{{.Head.Needs}}" data-needs-title="{{.Head.Title}}">
-<header class="top"><span class="brand">Curia</span><nav>{{range .Nav}}{{$n := index $.Head.Badges .Path}}<a href="{{.Path}}"{{if eq .Path $.Active}} aria-current="page"{{end}}>{{.Title}}<b class="badge" data-badge="{{.Path}}"{{if not $n}} hidden{{end}}>{{if $n}}{{$n}}{{end}}</b></a>{{end}}</nav><button id="keyhint" type="button" title="Keyboard shortcuts">?</button><span data-panel="header/bar">{{template "bar" .Head}}</span></header>
-<div id="keys" class="keys" hidden>j/k move · Enter open · 1–9 tabs · Esc clear or back · ? close</div>
+<header class="top"><a class="brand" href="/sessions"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M9 1.5 16.5 6H1.5Z" fill="currentColor"/><path d="M3.5 7.5v6M7 7.5v6M11 7.5v6M14.5 7.5v6" stroke="currentColor" stroke-width="1.6"/><path d="M1.5 15h15v1.5h-15z" fill="currentColor"/></svg>Curia</a><nav>{{range .Jobs}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Title}}{{range .Badges}}{{$n := index $.Head.Badges .}}<b class="badge" data-badge="{{.}}"{{if not $n}} hidden{{end}}>{{if $n}}{{$n}}{{end}}</b>{{end}}</a>{{end}}</nav>{{if .Speak}}<a class="speak" href="/say">Quick speak<kbd>S</kbd></a>{{end}}<div class="foot"><span data-panel="header/bar">{{template "bar" .Head}}</span><button id="keyhint" type="button" title="Keyboard shortcuts">?</button></div></header>
+<div id="keys" class="keys" hidden>j/k move · Enter open · 1–7 jobs · s quick speak · Esc clear or back · ? close</div>
 <main>
-<h1>{{.Title}}</h1>
+<h1>{{if .Job}}{{.Job}}{{else}}{{.Title}}{{end}}</h1>
+{{if .Tabs}}<div class="subtabs">{{range .Tabs}}<a href="{{.Path}}"{{if eq .Path $.Active}} aria-current="page"{{end}}>{{.Title}}</a>{{end}}</div>{{end}}
 {{if .Flash}}<p class="flash">{{.Flash}}</p>{{if .FlashDetail}}<details><summary>details</summary><pre>{{.FlashDetail}}</pre></details>{{end}}{{end}}
 {{template "body" .}}
 </main>

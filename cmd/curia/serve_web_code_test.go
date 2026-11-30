@@ -43,7 +43,7 @@ func TestCodeRendersConversation(t *testing.T) {
 `)
 	for _, p := range []string{"/code", "/code/s1"} {
 		r := f.do(http.MethodGet, p, cookie, nil)
-		for _, want := range []string{"fix &lt;b&gt;it&lt;/b&gt;", "<pre><code>x := 1</code></pre>", "<b>Bash</b> go test ./...", "api@feat/x", "Thinking", `action="/code/send"`} {
+		for _, want := range []string{"fix &lt;b&gt;it&lt;/b&gt;", "<pre><code>x := 1</code></pre>", `<b>Bash</b> <span class="arg">go test ./...</span>`, "api@feat/x", "Thinking", `action="/code/send"`} {
 			if r.StatusCode != 200 || !strings.Contains(r.body, want) {
 				t.Errorf("%s = %d, lacks %q", p, r.StatusCode, want)
 			}
@@ -316,7 +316,7 @@ func TestCodeSubAgentView(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := f.do(http.MethodGet, "/code/s1?agent=ag1", cookie, nil).body
-	for _, want := range []string{"Sub-agent of", "Explore", "look &lt;around&gt;", "<strong>says</strong>", "<b>Read</b> /r/a.go", `href="/code/s1"`} {
+	for _, want := range []string{"Sub-agent of", "Explore", "look &lt;around&gt;", "<strong>says</strong>", `<b>Read</b> <span class="arg">/r/a.go</span>`, `href="/code/s1"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("sub view lacks %q", want)
 		}

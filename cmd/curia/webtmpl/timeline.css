@@ -1,7 +1,4 @@
-.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:0 0 12px;color:var(--dim);font-size:12px}
-.legend a,.legend strong{padding:1px 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel)}
-.legend strong{color:var(--fg);background:var(--panel2)}
-.key{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0 0 12px;color:var(--dim);font-size:12px}
+.key{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0 0 16px;color:var(--dim);font-size:12px}
 .key span{display:inline-flex;align-items:center;gap:6px}
 .sw{display:inline-block;width:14px;height:9px;border-radius:4px;background:var(--line)}
 :root{--task:#4fd1c5}
@@ -19,9 +16,9 @@
 .sw.failed{background:var(--bad);border:1px solid var(--fg)}
 .sw.now{width:2px;background:var(--fg)}
 .lanewrap{overflow-x:auto}
-svg.lanes{width:100%;max-width:60rem;min-width:640px;height:auto;display:block}
-svg.lanes text{font:11px ui-monospace,Menlo,Consolas,monospace;fill:var(--fg)}
-svg.lanes text.group{font-weight:700;fill:var(--dim)}
+svg.lanes{width:100%;max-width:1040px;min-width:640px;height:auto;display:block;padding:0 0 8px}
+svg.lanes text{font:11.5px var(--font);fill:var(--text)}
+svg.lanes text.group{font-weight:600;fill:var(--muted)}
 svg.lanes .bar{rx:4px;ry:4px}
 svg.lanes .bar.working{fill:var(--ok)}
 svg.lanes .bar.waiting{fill:var(--warn)}
@@ -40,3 +37,5 @@ svg.lanes .mark.failed{fill:var(--bad);stroke:var(--fg);stroke-width:1}
 svg.lanes .grid{stroke:var(--line);stroke-width:1;opacity:.5}
 svg.lanes text.tick{fill:var(--dim)}
 svg.lanes .now{fill:var(--fg);opacity:.8}
+td:nth-child(2){min-width:260px}
+.lanewrap{padding:0 16px}

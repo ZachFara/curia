@@ -69,7 +69,7 @@ func TestServewebTimelineLanes(t *testing.T) {
 	servewebLanesSeed(t, f)
 	cookie := f.login(f.device("phone"))
 	page := servewebGet(t, f, cookie, "/timeline")
-	if n := strings.Count(page, `<svg`); n != 1 {
+	if n := strings.Count(page, `<svg class="lanes"`); n != 1 { // the sidebar mark is an svg too
 		t.Fatalf("%d svg drawings, want 1", n)
 	}
 	for _, c := range []string{"bar working", "bar waiting", "bar idle", "mark ticket", "mark answer", "mark review", "now"} {
