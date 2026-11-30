@@ -30,6 +30,7 @@ type servewebTodaySection struct {
 	Rows    []servewebTodayRow
 	Count   int // all the section's items; Rows may be capped
 	More    int // items left out of Rows, shown as a link to the board
+	Note    string
 }
 
 // servewebTodayNext caps Up next: Today is a glance, the board holds the rest.
@@ -100,6 +101,15 @@ func webToday(w *serveWeb, c *webCtx) (any, error) {
 func webTodayAgents(w *serveWeb, c *webCtx) ([]servewebTodaySection, error) {
 	ss, err := w.Store.ListSessions(c.Ctx, store.ListFilter{IncludeEnded: true})
 	now, done := servewebTodaySection{Heading: "Agents now"}, servewebTodaySection{Heading: "Agents finished since yesterday"}
+	var longest *model.Session // the owner's item waiting longest (MIT-462)
+	for i := range ss {
+		if servewebNeedsYou(ss[i]) && (longest == nil || ss[i].UpdatedAt.Before(longest.UpdatedAt)) {
+			longest = &ss[i]
+		}
+	}
+	if longest != nil {
+		now.Note = servewebText("Longest wait: "+sessionLabel(*longest)+", waiting "+ui.Age(longest.UpdatedAt, c.Now), 160)
+	}
 	for _, s := range fleet.RecentFirst(ss) {
 		sec := &now
 		switch {
