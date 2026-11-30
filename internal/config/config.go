@@ -28,6 +28,8 @@ type Config struct {
 	AssumeExpiry      time.Duration  `toml:"assume_expiry"`
 	NotifyBell        bool           `toml:"notify_bell"`
 	NotifyMacOS       bool           `toml:"notify_macos"`
+	// CatchChatChoices lets a Stop block a turn that ends by offering the user a choice in chat.
+	CatchChatChoices bool `toml:"catch_chat_choices"`
 
 	// Plan 3 additions.
 	Routing Routing `toml:"routing"`
@@ -144,10 +146,11 @@ func Default() Config {
 		KeyMessage:   "m",
 
 		// Plan 4 additions.
-		Review:  Review{Approve: "merge", Remote: "origin", DiffTool: "git"},
-		Ntfy:    Ntfy{Devices: map[string]string{}},
-		Restore: Restore{MaxAge: 24 * time.Hour},
-		Serve:   Serve{WebSession: 12 * time.Hour, WebWrite: true, WebCode: true},
+		Review:           Review{Approve: "merge", Remote: "origin", DiffTool: "git"},
+		Ntfy:             Ntfy{Devices: map[string]string{}},
+		Restore:          Restore{MaxAge: 24 * time.Hour},
+		CatchChatChoices: true,
+		Serve:            Serve{WebSession: 12 * time.Hour, WebWrite: true, WebCode: true},
 
 		// Plan 5 additions.
 		Usage:  Usage{CheaperModel: "sonnet"},

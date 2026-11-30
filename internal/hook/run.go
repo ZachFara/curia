@@ -272,11 +272,15 @@ func runStop(ctx context.Context, ev model.Event, payload []byte, start *startIn
 	var out model.Session
 	var claimed stopClaims
 	var errs error
+	chat := chatChoiceBlock(ev, payload, cfg)
 	err := st.UpdateSessionTx(ctx, ev.SessionID, func(tx *store.Tx, s model.Session, _ bool) (model.Session, error) {
 		var readErr, claimErr error
 		out, readErr = apply(s, ev, start, cfg, func(ev *model.Event) bool {
 			var open bool
 			claimed, open, claimErr = claimStopDeliveries(ctx, tx, ev)
+			if claimed.reason == "" && chat != "" { // queued deliveries come first
+				claimed.reason, ev.StopBlocked = chat, true
+			}
 			return open
 		})
 		errs = errors.Join(readErr, claimErr)
