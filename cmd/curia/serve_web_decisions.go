@@ -52,7 +52,7 @@ type webDecisionOption struct {
 type webDecisionPage struct {
 	Missing                                  string // why there is nothing to show
 	ID, Status, Mode, Reversibility, Scope   string
-	Repo, Session                            string
+	Repo, Session, SessionName               string
 	Question, Context                        string
 	Options                                  []webDecisionOption
 	Recommendation, Rationale                string
@@ -78,7 +78,12 @@ func webDecisionOne(w *serveWeb, c *webCtx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return webDecisionView(d, reuse, last, asked, c.Now), nil
+	p := webDecisionView(d, reuse, last, asked, c.Now)
+	p.SessionName = shortSessionID(d.SessionID)
+	if s, ok, err := w.Store.GetSession(c.Ctx, d.SessionID); err == nil && ok { // a failed read keeps the id
+		p.SessionName = sessionLabel(s)
+	}
+	return p, nil
 }
 
 func webDecisionView(d model.Decision, reuse int, last time.Time, asked int, now time.Time) webDecisionPage {

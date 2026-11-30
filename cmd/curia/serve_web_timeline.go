@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/ZachFara/curia/internal/model"
@@ -274,24 +273,19 @@ func tlWithSubLanes(lanes []*servewebLane, kids map[*servewebLane][]*servewebLan
 	return out
 }
 
-// tlSubLane is one sub-agent's lane under its session's: its label is its
-// type and description when the sub-agent rows name it, and the lane links
-// to its conversation on the Code panel.
+// tlSubLane is one sub-agent's lane under its session's: its label is the
+// description it was given, else its type, else its id; the lane links to its
+// conversation on the Code panel.
 func tlSubLane(s model.Session, id string, spans []usage.Span, rows []model.Subagent) *servewebLane {
 	l := &servewebLane{Sub: true, Title: id, spans: spans, Href: "/code/" + url.PathEscape(s.ID) + "?agent=" + url.QueryEscape(id)}
-	l.Label = "sub-agent " + shortSessionID(id)
+	label := shortSessionID(id)
 	for _, r := range rows {
 		if r.AgentID == id {
-			var parts []string
-			for _, p := range []string{r.AgentType, r.Description} {
-				if p != "" {
-					parts = append(parts, p)
-				}
-			}
-			l.Label = servewebText(strings.Join(parts, " · "), 40)
+			label = cmp.Or(r.Description, r.AgentType, label)
 			break
 		}
 	}
+	l.Label = servewebText(label, 40)
 	return l
 }
 
@@ -313,14 +307,15 @@ func tlGroupOf(st model.TaskStatus, blocked bool) string {
 	return "Other tasks"
 }
 
-// sessionLabel names a session without a task by its repository and branch.
+// sessionLabel names a session by its repository, branch and tmux window; a
+// session with no repository is named by its short id (filepath.Base("") is ".").
 func sessionLabel(s model.Session) string {
-	if s.Repo == "" {
-		return servewebText(shortSessionID(s.ID), 40) // filepath.Base("") is "."
+	name := shortSessionID(s.ID)
+	if s.Repo != "" {
+		name = filepath.Base(s.Repo) + branchAt(s.Branch)
 	}
-	name := filepath.Base(s.Repo)
-	if s.Branch != "" {
-		name += "@" + s.Branch
+	if s.TmuxWindow != "" {
+		name += " · " + s.TmuxWindow
 	}
 	return servewebText(name, 40)
 }

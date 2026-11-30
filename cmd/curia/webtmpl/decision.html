@@ -2,7 +2,7 @@
 <p class="hint"><a href="/decisions">All decisions</a></p>
 <section class="panel"><header><h2>{{.ID}}</h2><span class="count">{{.Status}}</span></header><div class="body">
 <p class="pre">{{.Question}}</p>
-<p>Asked by session <a href="/session/{{.Session}}">{{.Session}}</a> in {{.Repo}}. Mode {{.Mode}}, scope {{.Scope}}, reversibility {{.Reversibility}}.</p>
+<p>Asked by session <a href="/code/{{.Session}}" title="{{.Session}}">{{.SessionName}}</a> in {{.Repo}}. Mode {{.Mode}}, scope {{.Scope}}, reversibility {{.Reversibility}}.</p>
 <p>Created {{.Created}}{{if .Answered}}. Answered {{.Answered}}{{end}}{{if .Confirmed}}. Confirmed {{.Confirmed}}{{end}}{{if .Superseded}}. Superseded {{.Superseded}}{{if .SupersededBy}} by {{.SupersededBy}}{{end}}{{end}}.</p>
 </div></section>
 {{if .Context}}<section class="panel"><header><h2>Context</h2></header><div class="body"><p class="pre">{{.Context}}</p></div></section>{{end}}

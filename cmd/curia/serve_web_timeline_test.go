@@ -197,6 +197,28 @@ func TestServewebTimelineLegendSwatches(t *testing.T) {
 	}
 }
 
+// TestSessionLabelNamesTheTmuxWindow: a session is repo@branch and its tmux window, not its id.
+func TestSessionLabelNamesTheTmuxWindow(t *testing.T) {
+	if got := sessionLabel(model.Session{ID: "abcdef123456", Repo: "/r/api", Branch: "main", TmuxWindow: "web"}); got != "api@main · web" {
+		t.Errorf("sessionLabel = %q, want api@main · web", got)
+	}
+}
+
+// TestSubagentLaneNamesItsDescription: a sub-agent lane is its description, then its type, then its id.
+func TestSubagentLaneNamesItsDescription(t *testing.T) {
+	s := model.Session{ID: "c2"}
+	for _, tc := range []struct{ desc, typ, want string }{
+		{"Web A: board", "general-purpose", "Web A: board"},
+		{"", "general-purpose", "general-purpose"},
+		{"", "", "a1234567"},
+	} {
+		rows := []model.Subagent{{AgentID: "a1234567ff", AgentType: tc.typ, Description: tc.desc}}
+		if got := tlSubLane(s, "a1234567ff", nil, rows).Label; got != tc.want {
+			t.Errorf("label with desc %q type %q = %q, want %q", tc.desc, tc.typ, got, tc.want)
+		}
+	}
+}
+
 // TestSessionLabelWithoutRepo: a session with no repository is named by its short id, not ".".
 func TestSessionLabelWithoutRepo(t *testing.T) {
 	if got := sessionLabel(model.Session{ID: "abcdef123456"}); got != "abcdef12" {
@@ -327,7 +349,7 @@ func TestServewebTimelineSubagentLanes(t *testing.T) {
 	})
 	ev(model.SessionEnd, -10, `{}`)
 	page := servewebGet(t, f, f.login(f.device("phone")), "/timeline")
-	for _, want := range []string{`href="/code/c2?agent=a1"`, "general-purpose · Web A: kanban board", `class="bar task"`, `class="bar working"`, `class="sw task"`} {
+	for _, want := range []string{`href="/code/c2?agent=a1"`, "Web A: kanban board", `class="bar task"`, `class="bar working"`, `class="sw task"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page does not contain %s", want)
 		}

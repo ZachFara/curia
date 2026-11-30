@@ -52,7 +52,7 @@ func TestServewebDecisionDetailRenders(t *testing.T) {
 	if r.StatusCode != http.StatusOK {
 		t.Fatalf("GET decision = %d %q", r.StatusCode, r.body)
 	}
-	for _, want := range []string{"Which index?", "line two", "ctx line two", "B-tree", "fast reads", "no ranges", "reads dominate", "reason here", "/session/S1", "/r/api", "reused 1"} {
+	for _, want := range []string{"Which index?", "line two", "ctx line two", "B-tree", "fast reads", "no ranges", "reads dominate", "reason here", "/code/S1\"", "/r/api", "reused 1"} {
 		if !strings.Contains(r.body, want) {
 			t.Errorf("decision page lacks %q", want)
 		}
