@@ -6,6 +6,8 @@
 	<string>en</string>
 	<key>CFBundleExecutable</key>
 	<string>Curia</string>
+	<key>CFBundleIconFile</key>
+	<string>Curia</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.zachfara.curia</string>
 	<key>CFBundleInfoDictionaryVersion</key>
