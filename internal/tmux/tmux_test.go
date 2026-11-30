@@ -15,16 +15,16 @@ import (
 )
 
 func TestParseListPanes(t *testing.T) {
-	out := "%0\tmain\t@0\t1794437573\t401\tzsh\n%1\tmain\t@1\t1794437573\t402\tmy long window\n%2\twork\t@2\t1794437573\t403\ta\tb\n"
+	out := "%0\tmain\t@0\t1794437573\t401\t0\tzsh\n%1\tmain\t@1\t1794437573\t402\t1\tmy long window\n%2\twork\t@2\t1794437573\t403\t2\ta\tb\n"
 	got, err := parsePanes(out)
 	if err != nil {
 		t.Fatal(err)
 	}
 	start := time.Unix(1794437573, 0)
 	want := []Pane{
-		{ID: "%0", Session: "main", WindowID: "@0", ServerStart: start, PID: 401, WindowName: "zsh"},
-		{ID: "%1", Session: "main", WindowID: "@1", ServerStart: start, PID: 402, WindowName: "my long window"},
-		{ID: "%2", Session: "work", WindowID: "@2", ServerStart: start, PID: 403, WindowName: "a\tb"},
+		{ID: "%0", Session: "main", WindowID: "@0", ServerStart: start, PID: 401, WindowIndex: 0, WindowName: "zsh"},
+		{ID: "%1", Session: "main", WindowID: "@1", ServerStart: start, PID: 402, WindowIndex: 1, WindowName: "my long window"},
+		{ID: "%2", Session: "work", WindowID: "@2", ServerStart: start, PID: 403, WindowIndex: 2, WindowName: "a\tb"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v want %+v", got, want)
@@ -44,7 +44,7 @@ func TestParsePanesSocketRules(t *testing.T) {
 		{"newline-free control", "/tmp/a\x01", ""},
 		{"invalid UTF-8", "/tmp/\xff\xfe", ""},
 	} {
-		got, err := parsePanes("%0\tmain\t@0\t1794437573\t401\tzsh\t" + tc.sock + "\n")
+		got, err := parsePanes("%0\tmain\t@0\t1794437573\t401\t1\tzsh\t" + tc.sock + "\n")
 		if err != nil || len(got) != 1 {
 			t.Errorf("%s: got %+v, %v; want one pane", tc.name, got, err)
 			continue
@@ -64,8 +64,8 @@ func TestParsePanesSocketRules(t *testing.T) {
 // A six-field line (the format without the socket) has no socket. A
 // five-field line has no pane pid and is refused (TestParsePanesMalformed).
 func TestParsePanesWithoutSocket(t *testing.T) {
-	got, err := parsePanes("%0\tmain\t@0\t1794437573\t401\tzsh\n")
-	if err != nil || len(got) != 1 || got[0].Socket != "" || got[0].WindowName != "zsh" || got[0].PID != 401 {
+	got, err := parsePanes("%0\tmain\t@0\t1794437573\t401\t1\tzsh\n")
+	if err != nil || len(got) != 1 || got[0].Socket != "" || got[0].WindowName != "zsh" || got[0].PID != 401 || got[0].WindowIndex != 1 {
 		t.Errorf("six-field line: %+v, %v", got, err)
 	}
 }

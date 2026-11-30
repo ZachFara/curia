@@ -9,6 +9,7 @@ import (
 
 	"github.com/ZachFara/curia/internal/model"
 	"github.com/ZachFara/curia/internal/store"
+	"github.com/ZachFara/curia/internal/tmux"
 )
 
 func servewebSeedSession(t *testing.T, f *servewebFix, s model.Session, subs ...string) {
@@ -213,5 +214,52 @@ func TestServewebSessionsRound4(t *testing.T) {
 	}
 	if strings.Contains(page, "<i>Edit") {
 		t.Error("unescaped last update")
+	}
+}
+
+func TestServewebModelShort(t *testing.T) {
+	for in, want := range map[string]string{
+		"claude-opus-5-5":            "opus 5.5",
+		"claude-sonnet-4-5-20250929": "sonnet 4.5",
+		"claude-haiku-5-5":           "haiku 5.5",
+		"opus":                       "opus",
+		"gpt-4o":                     "gpt-4o",
+		"":                           "",
+	} {
+		if got := servewebModel(in); got != want {
+			t.Errorf("servewebModel(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// The tmux cell shows the window's index and name from tmux, and keeps the
+// stored window id when tmux does not list it (Jump still targets the pane).
+func TestServewebTmuxLabel(t *testing.T) {
+	s := model.Session{TmuxSession: "curia", TmuxWindow: "@16", Pane: "%7"}
+	wins := map[string]tmux.Pane{"@16": {ID: "%7", WindowID: "@16", WindowIndex: 1, WindowName: "cc"}}
+	if got := servewebTmux(s, wins); got != "curia:1 cc" {
+		t.Errorf("named window = %q, want curia:1 cc", got)
+	}
+	if got := servewebTmux(s, nil); got != "curia:@16" {
+		t.Errorf("no tmux read = %q, want curia:@16", got)
+	}
+}
+
+func TestServewebSessionsShowTmuxNameAndShortModel(t *testing.T) {
+	f := servewebNewFix(t, true, "http")
+	cookie := f.login(f.device("phone"))
+	f.tm.Panes = []tmux.Pane{{ID: "%7", Session: "curia", WindowID: "@16", WindowIndex: 1, WindowName: "cc"}}
+	servewebSeedSession(t, f, model.Session{
+		ID: "stm", State: model.StateWorking, Repo: "/r/api", Model: "claude-opus-5-5",
+		TmuxSession: "curia", TmuxWindow: "@16", Pane: "%7", UpdatedAt: serveT0, StartedAt: serveT0,
+	})
+	page := servewebGet(t, f, cookie, "/sessions")
+	for _, want := range []string{"curia:1 cc", "opus 5.5"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("sessions page lacks %q", want)
+		}
+	}
+	if strings.Contains(page, "claude-opus-5-5") || strings.Contains(page, "curia:@16") {
+		t.Error("sessions page still shows the raw model id or window id")
 	}
 }

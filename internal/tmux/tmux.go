@@ -19,8 +19,10 @@ type Pane struct {
 	ServerStart time.Time
 	// PID is the process id of the pane's first process (#{pane_pid}): the
 	// shell or program tmux started in it.
-	PID        int
-	WindowName string
+	PID int
+	// WindowIndex is the window's index in its session (#{window_index}).
+	WindowIndex int
+	WindowName  string
 	// Socket is the socket path of the tmux server that holds the pane
 	// (#{socket_path}), empty when tmux did not report a usable one. It is
 	// text from outside: kept only when absolute, at most 256 bytes, valid

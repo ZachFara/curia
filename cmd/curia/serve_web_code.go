@@ -183,7 +183,7 @@ func (w *serveWeb) codeFill(c *webCtx, v *webCodeView, s model.Session) {
 	if h, err := os.UserHomeDir(); err == nil && h != "" && strings.HasPrefix(s.Cwd, h) {
 		v.Dir = servewebText("~"+strings.TrimPrefix(s.Cwd, h), servewebTextLimit)
 	}
-	v.Tmux = servewebText(s.TmuxSession+":"+s.TmuxWindow, 60)
+	v.Tmux = servewebText(servewebTmux(s, servewebWindows(c.Ctx, w.Tmux)), 60)
 	if s.ContextMax > 0 {
 		v.Context = min(s.ContextUsed*100/s.ContextMax, 100)
 	}

@@ -84,3 +84,20 @@ func TestServewebTodayGapCard(t *testing.T) {
 		t.Error("gap card still there after dismissing")
 	}
 }
+
+// A session with no Curia task names itself by its repo and window, and its
+// title is its last update.
+func TestServewebTodayAgentWithoutTask(t *testing.T) {
+	f := servewebNewFix(t, true, "http")
+	cookie := f.login(f.device("phone"))
+	servewebSeedSession(t, f, model.Session{ID: "e1716eb0-04c5-4248-b4ce", State: model.StateWorking, Repo: "/r/api", Branch: "feat/x", TmuxSession: "curia", TmuxWindow: "@3", LastUpdate: "running the parser tests", UpdatedAt: serveT0, StartedAt: serveT0})
+	page := servewebGet(t, f, cookie, "/")
+	for _, want := range []string{"api@feat/x · @3", "running the parser tests"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("today lacks %q", want)
+		}
+	}
+	if strings.Contains(page, ">e1716eb0-04c5-4248-b4ce<") {
+		t.Error("today shows the raw session id")
+	}
+}
