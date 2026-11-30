@@ -13,4 +13,7 @@
 <section class="panel"><header><h2>Answer</h2></header><div class="body">{{if .Answer}}<p>{{.Answer}}{{if .AnsweredVia}} (via {{.AnsweredVia}}){{end}}.</p>{{if .AnswerReasoning}}<p class="pre">{{.AnswerReasoning}}</p>{{end}}{{else}}<p class="empty">Not answered yet.</p>{{end}}</div></section>
 <section class="panel"><header><h2>Precedent</h2></header><div class="body"><p>{{.Reuse}}.</p>
 {{if .Precedent}}<p>Reused precedent: {{.Precedent}}.</p>{{end}}{{if .DiffersFrom}}<p>Differs from {{.DiffersFrom}}{{if .DiffersWhy}}: <span class="pre">{{.DiffersWhy}}</span>{{end}}</p>{{end}}</div></section>
+{{if .Related}}<section class="panel"><header><h2>Related past decisions</h2><span class="count">{{len .Related}}</span></header><div class="body"><ul>
+{{range .Related}}<li><a href="/decisions/{{.ID}}">{{.ID}}</a>: <span class="pre">{{.Question}}</span> Answer: {{.Answer}}.
+{{if and $.Write $.Data.Open}}<form method="post" action="/w/decision/same"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{$.Data.ID}}"><input type="hidden" name="from" value="{{.ID}}"><button type="submit">Answer the same way</button></form>{{end}}</li>{{end}}</ul></div></section>{{end}}
 {{end}}{{end}}{{end}}

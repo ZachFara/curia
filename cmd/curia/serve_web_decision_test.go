@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -69,5 +70,87 @@ func TestServewebDecisionDetailRenders(t *testing.T) {
 	}
 	if b := f.do(http.MethodGet, "/decisions/nope", cookie, nil).body; !strings.Contains(b, "not a decision id") {
 		t.Errorf("bad decision id page = %q", b)
+	}
+}
+
+// webRelatedSeed makes an answered decision and an open one about the same
+// thing (three shared words, Jaccard well under the strong bar).
+func webRelatedSeed(t *testing.T, f *servewebFix, openKeyLabel string) (past, open model.Decision) {
+	t.Helper()
+	ctx := context.Background()
+	past, _, err := f.st.CreateDecision(ctx, model.Decision{
+		SessionID: "S1", Repo: "/r/api", Question: "Should the pre-commit hook run the full test suite?",
+		Options:        []model.Option{{Key: "A", Label: "Yes"}, {Key: "B", Label: "Static checks only"}},
+		Recommendation: "A", Rationale: "r", Reversibility: model.ReversCheap, Mode: model.ModeBlocking, Scope: model.ScopeRepo,
+		CreatedAt: serveT0.Add(-3 * time.Hour), ArgsHash: "past",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if past, err = f.st.AnswerDecision(ctx, past.ID, model.Answer{Key: "B", Via: model.AnsweredCLI}, serveT0.Add(-2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	open, _, err = f.st.CreateDecision(ctx, model.Decision{
+		SessionID: "S2", Repo: "/r/api", Question: "Commits are slow: drop tests from the pre-commit hook entirely, or run the full suite?",
+		Options:        []model.Option{{Key: "B", Label: openKeyLabel}, {Key: "C", Label: "Other"}},
+		Recommendation: "C", Rationale: "r", Reversibility: model.ReversCheap, Mode: model.ModeBlocking, Scope: model.ScopeRepo,
+		CreatedAt: serveT0.Add(-time.Minute), ArgsHash: "open",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return past, open
+}
+
+func TestServewebDecisionRelatedAnswerSameWay(t *testing.T) {
+	f := servewebWFix(t)
+	past, open := webRelatedSeed(t, f, "Static checks only")
+	cookie := f.login(f.device("phone"))
+	tok := f.csrfOf(cookie)
+	body := f.do(http.MethodGet, "/decisions/"+open.ID, cookie, nil).body
+	for _, want := range []string{"Related past decisions", `href="/decisions/` + past.ID + `"`, "B: Static checks only", `action="/w/decision/same"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("open decision page lacks %q", want)
+		}
+	}
+	// an answered decision never offers to be answered
+	if b := f.do(http.MethodGet, "/decisions/"+past.ID, cookie, nil).body; strings.Contains(b, "/w/decision/same") {
+		t.Errorf("answered decision offers to answer: %s", b)
+	}
+	r := f.post("/w/decision/same", cookie, tok, url.Values{"id": {open.ID}, "from": {past.ID}})
+	m := webReviewHeldID.FindStringSubmatch(r.body)
+	if m == nil {
+		t.Fatalf("not held: %d %q", r.StatusCode, r.body)
+	}
+	if got, _, _ := f.st.GetDecision(context.Background(), open.ID); got.Status != model.StatusOpen {
+		t.Fatal("answered before the confirmation")
+	}
+	f.post("/w/confirm", cookie, tok, url.Values{"id": {m[1]}})
+	got, _, _ := f.st.GetDecision(context.Background(), open.ID)
+	if got.Status != model.StatusAnswered || got.AnswerKey != "B" || got.AnsweredVia != model.AnsweredSSH {
+		t.Errorf("after confirm: %s key %q via %q", got.Status, got.AnswerKey, got.AnsweredVia)
+	}
+	// a second try on the answered ticket is not held
+	if r := f.post("/w/decision/same", cookie, tok, url.Values{"id": {open.ID}, "from": {past.ID}}); webReviewHeldID.MatchString(r.body) {
+		t.Error("an answered decision was held again")
+	}
+}
+
+// A key that means something else on the open ticket is answered as the past
+// answer's words, not as the key.
+func TestServewebDecisionRelatedKeyWithOtherLabelIsText(t *testing.T) {
+	f := servewebWFix(t)
+	past, open := webRelatedSeed(t, f, "Something else")
+	cookie := f.login(f.device("phone"))
+	tok := f.csrfOf(cookie)
+	r := f.post("/w/decision/same", cookie, tok, url.Values{"id": {open.ID}, "from": {past.ID}})
+	m := webReviewHeldID.FindStringSubmatch(r.body)
+	if m == nil {
+		t.Fatalf("not held: %q", r.body)
+	}
+	f.post("/w/confirm", cookie, tok, url.Values{"id": {m[1]}})
+	got, _, _ := f.st.GetDecision(context.Background(), open.ID)
+	if got.AnswerKey != "" || got.Answer != "B: Static checks only" {
+		t.Errorf("answer = key %q text %q", got.AnswerKey, got.Answer)
 	}
 }

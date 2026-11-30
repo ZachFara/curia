@@ -690,3 +690,37 @@ func decideCheckFailedExport(t *testing.T, jsonOut bool, out, errOut string) {
 		t.Errorf("output %q, want the decide line then %q", out, line)
 	}
 }
+
+// The queue the popup reads carries related past decisions, best first.
+func TestDecideSourceTicketsCarryRelated(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "curia.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	ctx := context.Background()
+	mk := func(q, hash string) model.Decision {
+		d, _, cerr := st.CreateDecision(ctx, model.Decision{
+			SessionID: "S1", Repo: "/r", Question: q, Options: []model.Option{{Key: "A", Label: "x"}}, Recommendation: "A",
+			Rationale: "r", Reversibility: model.ReversCheap, Mode: model.ModeBlocking, Scope: model.ScopeRepo,
+			CreatedAt: clock().Add(-time.Hour), ArgsHash: hash,
+		})
+		if cerr != nil {
+			t.Fatal(cerr)
+		}
+		return d
+	}
+	past := mk("Should the pre-commit hook run the full test suite?", "past")
+	if _, err = st.AnswerDecision(ctx, past.ID, model.Answer{Key: "A", Via: model.AnsweredCLI}, clock()); err != nil {
+		t.Fatal(err)
+	}
+	open := mk("Drop tests from the pre-commit hook, or run the full suite?", "open")
+	log, _ := testkit.TestLogger()
+	ts, err := newDecideSource(st, nil, log).Tickets(ctx)
+	if err != nil || len(ts) != 1 || ts[0].ID != open.ID {
+		t.Fatalf("Tickets = %v, %v", ts, err)
+	}
+	if len(ts[0].Related) != 1 || ts[0].Related[0].ID != past.ID {
+		t.Errorf("related = %+v, want [%s]", ts[0].Related, past.ID)
+	}
+}
