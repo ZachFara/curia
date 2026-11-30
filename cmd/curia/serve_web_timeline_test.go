@@ -280,3 +280,15 @@ func TestServewebTimelineAxis(t *testing.T) {
 		t.Errorf("%d tick labels on the 6h page, want 6", n)
 	}
 }
+
+// TestTimelineAxisAcrossDST: the 7d axis ends and has one tick per day across a 25-hour day.
+func TestTimelineAxisAcrossDST(t *testing.T) {
+	loc, err := time.LoadLocation("America/Chicago")
+	if err != nil {
+		t.Skip(err)
+	}
+	now := time.Date(2026, 11, 8, 12, 0, 0, 0, loc) // the window starts on 1 November, the 25-hour day
+	if got := tlTicks(now, 7*24*time.Hour); len(got) != 7 {
+		t.Errorf("ticks = %d, want 7: %+v", len(got), got)
+	}
+}

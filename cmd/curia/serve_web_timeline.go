@@ -50,16 +50,22 @@ type servewebTick struct {
 // (a day step is local midnight).
 func tlTicks(now time.Time, span time.Duration) []servewebTick {
 	st := tlStep[span]
+	if st.Every <= 0 {
+		return nil
+	}
+	next := func(t time.Time) time.Time {
+		if st.Every == 24*time.Hour { // a calendar day: 23 or 25 hours when the clocks change
+			return time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, t.Location())
+		}
+		return t.Add(st.Every)
+	}
 	since := now.Add(-span)
 	t := time.Date(since.Year(), since.Month(), since.Day(), 0, 0, 0, 0, since.Location())
 	for t.Before(since) {
-		t = t.Add(st.Every)
-		if st.Every == 24*time.Hour { // a day is not always 24 hours
-			t = time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
-		}
+		t = next(t)
 	}
 	var out []servewebTick
-	for ; t.Before(now); t = t.Add(st.Every) {
+	for ; t.Before(now); t = next(t) {
 		out = append(out, servewebTick{tlX(t, since, span), t.Format(st.Layout)})
 	}
 	return out
