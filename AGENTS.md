@@ -4,7 +4,7 @@ A map of the repository for every human and agent. CLAUDE.md points here. Histor
 
 ## What Curia is
 
-`curia` is one Go binary that turns tmux into a control plane for parallel coding agents. Claude Code hooks call `curia hook <Event>`; the hook applies a pure state machine and upserts one row per session in a local SQLite store (WAL mode), and every other view (status badge, `curia ui` popup, `curia ls`, `curia next`) reads that store; nothing scrapes panes. Agents raise decision tickets, ask for review and read messages through an MCP server (`curia mcp`): seven tools that can never decide, send, spawn, pause, approve or merge, and eight action tools that do so only where the user switched the action on. Otherwise only the user can, through user-only commands and dashboard keys.
+`curia` is one Go binary that turns tmux into a control plane for parallel coding agents. Claude Code hooks call `curia hook <Event>`; the hook applies a pure state machine and upserts one row per session in a local SQLite store (WAL mode), and every other view (status badge, `curia ui` popup, `curia ls`, `curia next`) reads that store; nothing scrapes panes. Agents raise decision tickets, ask for review and read messages through an MCP server (`curia mcp`): eight tools that can never decide, send, spawn, pause, approve or merge, and eight action tools that do so only where the user switched the action on. Otherwise only the user can, through user-only commands and dashboard keys.
 
 ## Directory layout
 

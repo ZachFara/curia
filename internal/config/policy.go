@@ -67,6 +67,7 @@ var keyPolicy = map[string]Policy{
 	"monitor.autostart":                    PolicyNone,
 	"agent.create_task":                    PolicyFalse,
 	"agent.edit_task":                      PolicyFalse,
+	"agent.submit_review":                  PolicyFalse,
 	"agent.mark_ready":                     PolicyFalse,
 	"agent.spawn":                          PolicyFalse,
 	"agent.pause":                          PolicyFalse,

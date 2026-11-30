@@ -27,7 +27,7 @@ const Instructions = `Curia decision tickets. Decide when to ask by whose call a
 // Caller is the agent session a tool call comes from. SessionID is empty
 // when it is unknown. TeamRole is the session's role in an agent team
 // (model.RoleLead, model.RoleTeammate), empty for a session in no team.
-type Caller struct{ SessionID, TaskID, Repo, Pane, TeamRole string }
+type Caller struct{ SessionID, TaskID, Repo, Pane, TeamRole, Branch, Cwd string }
 
 // Deps is what the decision tools run on.
 type Deps struct {
@@ -152,6 +152,7 @@ func Tools(d Deps) []Tool {
 		},
 		t.completeTool(),
 		t.fileTool(),
+		t.submitTool(),
 	}, t.actionTools()...)
 }
 

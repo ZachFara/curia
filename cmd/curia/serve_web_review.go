@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ZachFara/curia/internal/gitops"
 	"github.com/ZachFara/curia/internal/model"
@@ -131,6 +132,8 @@ type webReviewPage struct {
 	CI                                 webReviewCI
 	Assumptions, Blocking, Decided     []webReviewDecision
 	Pending                            bool
+	TitleChars, SummaryChars           int
+	TitleLong                          bool // the title runs over webTitleLimit
 	Cost                               string
 }
 
@@ -169,8 +172,10 @@ func webReviewOne(w *serveWeb, c *webCtx) (any, error) {
 		Cost: webCostText(costs, t.ID), ID: r.ID, Task: servewebText(t.ID, 20), Title: servewebText(t.Title, servewebTextLimit), Status: reviewsStatusText(r),
 		Tests: servewebText(reviewsTestsText(r), 30), TestsDetail: servewebText(r.TestsDetail, servewebTextLimit),
 		Summary: servewebText(r.Summary, webReviewSummaryLimit), PR: servewebText(r.PRURL, 200), Branch: servewebText(t.Branch, 100),
-		Pending: r.Status == model.ReviewPending,
+		Pending:    r.Status == model.ReviewPending,
+		TitleChars: utf8.RuneCountInString(t.Title), SummaryChars: utf8.RuneCountInString(r.Summary),
 	}
+	p.TitleLong = p.TitleChars > webTitleLimit
 	a, b, d := review.Split(ds, c.Now)
 	p.Assumptions, p.Blocking, p.Decided = webReviewDecisions(a), webReviewDecisions(b), webReviewDecisions(d)
 	stat, note, head := review.DiffStat(c.Ctx, t, gitops.StatWidth)

@@ -154,7 +154,7 @@ func installAllow(t *testing.T, path string) []string {
 var installToolRules = []string{
 	"mcp__curia__search_decisions", "mcp__curia__request_decision",
 	"mcp__curia__check_decision", "mcp__curia__withdraw_decision",
-	"mcp__curia__check_messages", "mcp__curia__complete_task", "mcp__curia__file_task",
+	"mcp__curia__check_messages", "mcp__curia__complete_task", "mcp__curia__file_task", "mcp__curia__submit_review",
 	"mcp__curia__mark_ready", "mcp__curia__spawn_task", "mcp__curia__pause_task", "mcp__curia__resume_task",
 	"mcp__curia__clean_task", "mcp__curia__approve_review", "mcp__curia__push_branch", "mcp__curia__answer_decision",
 }
@@ -363,7 +363,7 @@ func TestUninstallReversesPlan2Items(t *testing.T) {
 	if out, err := installRun(t, "install"); err != nil {
 		t.Fatalf("install: %v\n%s", err, out)
 	}
-	if got := installAllow(t, h.settings); len(got) != 16 {
+	if got := installAllow(t, h.settings); len(got) != 17 {
 		t.Fatalf("allow after install = %q", got)
 	}
 	// What claude mcp add writes, which the recorder does not.
@@ -474,7 +474,7 @@ func TestInstallKeepsUsersOwnRules(t *testing.T) {
 		return m.Permissions.Allow
 	}
 	got := read()
-	if len(got) != 19 || got[0] != "mcp__curia" || got[1] != float64(42) || got[4] != "Bash(ls:*)" {
+	if len(got) != 20 || got[0] != "mcp__curia" || got[1] != float64(42) || got[4] != "Bash(ls:*)" {
 		t.Errorf("allow after install = %v", got)
 	}
 	if out, err := installRun(t, "uninstall"); err != nil {

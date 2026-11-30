@@ -110,6 +110,21 @@
         "name": "file_task"
       },
       {
+        "description": "Submit your current branch to the user's review queue before any pull request goes out. Works in any session, including one the user started by hand. Give a pull request title (aim for 72 characters or fewer), a description, and the tests you ran. Commit everything first; do not push or open a pull request. The user approves it or sends it back with a note.",
+        "inputSchema": {
+          "type": "object",
+          "required": ["title", "description", "tests_status"],
+          "properties": {
+            "title": {"type": "string", "maxLength": 120},
+            "description": {"type": "string", "maxLength": 2000},
+            "tests_status": {"type": "string", "enum": ["passed", "failed", "not_run"]},
+            "tests_detail": {"type": "string", "maxLength": 200},
+            "base": {"type": "string", "maxLength": 200}
+          }
+        },
+        "name": "submit_review"
+      },
+      {
         "description": "Mark a backlog task ready to start. Works only when the user switched agent.mark_ready on for this repository.",
         "inputSchema": {
           "type": "object",

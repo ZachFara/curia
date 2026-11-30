@@ -159,6 +159,7 @@ table.sess td.dir{max-width:220px;overflow:hidden;text-overflow:ellipsis;color:v
 table.sess details ul{white-space:normal;max-width:520px;padding-left:0;list-style:none}
 table.sess details li{margin:6px 0}
 table.sess form.jump{display:inline-flex;margin:0 0 0 8px}
+.over{color:var(--warning)}
 td.ctx.warn{color:var(--warning)}td.ctx.crit{color:var(--negative);font-weight:600}
 details.ended{margin:0;border-top:1px solid var(--rule)}
 details.ended>summary{padding:10px 16px;color:var(--muted)}
