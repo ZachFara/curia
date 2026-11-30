@@ -64,7 +64,12 @@ func DiffStat(ctx context.Context, t model.Task, width int) (stat, note, head st
 	if t.Branch == "" {
 		return "", "the task has no branch (never spawned, or cleaned)", ""
 	}
-	path, onDisk, err := lifecycle.Worktree(ctx, t)
+	var path string
+	var onDisk bool
+	var err error
+	if !foreignWorktree(t) {
+		path, onDisk, err = lifecycle.Worktree(ctx, t)
+	}
 	if err == nil {
 		head, err = gitops.BranchHead(ctx, t)
 	}

@@ -263,7 +263,7 @@ func webReviewRunApprove(w *serveWeb, c *webCtx, f url.Values) (string, error) {
 		return "", err
 	}
 	line, err := review.Approve(c.Ctx, review.Approval{
-		Store: w.Store, Config: cfg, ReviewID: f.Get("id"), How: model.ApprovePR, Seen: f.Get("head"), Via: model.AnsweredSSH, Now: c.Now,
+		Store: w.Store, Config: cfg, ReviewID: f.Get("id"), How: model.ApprovePR, Seen: f.Get("head"), Via: model.AnsweredSSH, Now: c.Now, Tmux: w.Tmux, Logger: w.Log,
 	})
 	return webReviewAfter(w, c, f.Get("id"), line, err)
 }
