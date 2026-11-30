@@ -414,3 +414,13 @@ func TestActivityBackgroundClippedToWindow(t *testing.T) {
 	}, ActivityOpts{Since: actAt(50), Live: true, Now: actAt(80)})
 	checkTimes(t, a.Background, map[string]time.Duration{ClassTesting: 25 * time.Second})
 }
+
+func TestActivityInterruptedToolIsFailed(t *testing.T) {
+	post := ev(model.PostToolUse, 20, "", "")
+	post.Interrupted = true
+	evs := []ActivityEvent{ev(model.UserPromptSubmit, 0, "", ""), ev(model.PreToolUse, 10, "Bash", "go test"), post, ev(model.PostToolUse, 30, "", "")}
+	got := ClassifyActivity(evs, mustRules(t), ActivityOpts{IdleCap: time.Hour, Now: actAt(100)}).Failed
+	if len(got) != 1 || !got[0].Equal(actAt(20)) {
+		t.Errorf("Failed = %v, want [%v]", got, actAt(20))
+	}
+}

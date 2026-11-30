@@ -167,6 +167,9 @@ type ActivityEvent struct {
 	Listed     []string
 	HasList    bool
 	Prompt     string
+	// Interrupted is a PostToolUse whose tool_response says the call was
+	// interrupted (the only failure signal the stored hooks carry).
+	Interrupted bool
 }
 
 // ActivityOpts bounds one session's classification. Since and Now clip the
@@ -193,6 +196,8 @@ type ActivityTime struct {
 	// count in full); Unfinished is how many had no completion seen.
 	Background map[string]time.Duration
 	Unfinished int
+	// Failed are the times of interrupted tool calls in the window.
+	Failed []time.Time
 }
 
 // ClassifyActivity turns one session's events (in order) into time per
@@ -455,6 +460,7 @@ func (r *activityRun) step(e ActivityEvent, rules *ActivityRules) {
 		r.capped = false
 		r.depth++
 	case model.PostToolUse:
+		r.noteFailed(e)
 		switch {
 		case r.depth == 0: // a Post with no open Pre
 		case r.depth > 1:
@@ -475,6 +481,13 @@ func (r *activityRun) step(e ActivityEvent, rules *ActivityRules) {
 		r.cur, r.capped, r.depth = ClassWaitingMe, true, 0
 	case model.SessionEnd:
 		r.cur, r.depth = "", 0
+	}
+}
+
+// noteFailed records an interrupted PostToolUse inside the window.
+func (r *activityRun) noteFailed(e ActivityEvent) {
+	if e.Interrupted && !e.At.Before(r.o.Since) {
+		r.out.Failed = append(r.out.Failed, e.At)
 	}
 }
 

@@ -6,11 +6,14 @@
 .sw{display:inline-block;width:14px;height:9px;border-radius:4px;background:var(--line)}
 .sw.working{background:var(--ok)}
 .sw.waiting{background:var(--warn)}
+.sw.cmd{background:var(--accent)}
+.sw.ci{background:var(--info)}
 .sw.idle{background:var(--line)}
-.sw.ticket,.sw.answer,.sw.review,.sw.now{width:3px;height:14px;border-radius:1px}
+.sw.ticket,.sw.answer,.sw.review,.sw.failed,.sw.now{width:3px;height:14px;border-radius:1px}
 .sw.ticket{background:var(--bad)}
 .sw.answer{background:var(--accent)}
 .sw.review{background:var(--info)}
+.sw.failed{background:var(--bad);border:1px solid var(--fg)}
 .sw.now{width:2px;background:var(--fg)}
 .lanewrap{overflow-x:auto}
 svg.lanes{width:100%;max-width:60rem;min-width:640px;height:auto;display:block}
@@ -19,9 +22,14 @@ svg.lanes text.group{font-weight:700;fill:var(--dim)}
 svg.lanes .bar{rx:4px;ry:4px}
 svg.lanes .bar.working{fill:var(--ok)}
 svg.lanes .bar.waiting{fill:var(--warn)}
+svg.lanes .bar.cmd{fill:var(--accent)}
+svg.lanes .bar.ci{fill:var(--info)}
 svg.lanes .bar.idle{fill:var(--line)}
 svg.lanes .mark{rx:1px}
 svg.lanes .mark.ticket{fill:var(--bad)}
 svg.lanes .mark.answer{fill:var(--accent)}
 svg.lanes .mark.review{fill:var(--info)}
+svg.lanes .mark.failed{fill:var(--bad);stroke:var(--fg);stroke-width:1}
+svg.lanes .grid{stroke:var(--line);stroke-width:1;opacity:.5}
+svg.lanes text.tick{fill:var(--dim)}
 svg.lanes .now{fill:var(--fg);opacity:.8}
