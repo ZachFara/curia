@@ -4,11 +4,13 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ZachFara/curia/internal/model"
+	"github.com/ZachFara/curia/internal/store"
 	"github.com/ZachFara/curia/internal/usage"
 )
 
@@ -144,5 +146,43 @@ func checkProbeFields(t *testing.T, e []usage.ActivityEvent) {
 	}
 	if !strings.Contains(e[4].Prompt, "<task-id>bn1xn9x92</task-id>") {
 		t.Errorf("notice prompt = %q", e[4].Prompt)
+	}
+}
+
+func TestActivitySubagentSpans(t *testing.T) {
+	s := open(t, dbPath(t))
+	ctx := context.Background()
+	t0 := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
+	at := func(sec int) time.Time { return t0.Add(time.Duration(sec) * time.Second) }
+	if err := s.UpsertSession(ctx, model.Session{ID: "a", Repo: "/r/api", Branch: "main", State: model.StateEnded}); err != nil {
+		t.Fatal(err)
+	}
+	tx := func(f func(*store.Tx) error) {
+		t.Helper()
+		if err := s.UpdateSessionTx(ctx, "a", func(tx *store.Tx, cur model.Session, _ bool) (model.Session, error) {
+			return cur, f(tx)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tx(func(tx *store.Tx) error { return tx.OpenSubagent(ctx, "a", "k1", "Explore", "d1", at(10)) })
+	tx(func(tx *store.Tx) error {
+		return tx.CloseSubagent(ctx, "a", "k1", "", model.SubagentStats{}, at(20))
+	})
+	tx(func(tx *store.Tx) error { return tx.OpenSubagent(ctx, "a", "k2", "Explore", "d2", at(30)) })
+	got, err := s.ActivitySubagents(ctx, at(15))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// k1 ended after the window start; k2 is still running (zero end).
+	if want := []usage.Span{{Start: at(10), End: at(20)}, {Start: at(30)}}; !slices.Equal(got["a"], want) {
+		t.Errorf("spans = %v, want %v", got["a"], want)
+	}
+	got, err = s.ActivitySubagents(ctx, at(25))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []usage.Span{{Start: at(30)}}; !slices.Equal(got["a"], want) {
+		t.Errorf("spans after 25s = %v, want %v", got["a"], want)
 	}
 }
