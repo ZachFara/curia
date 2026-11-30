@@ -64,7 +64,7 @@ func mcpAct(st *store.Store, cfg config.Config, tm tmux.Client, logger *slog.Log
 		case "push":
 			return lifecycle.PushTask(ctx, st, cfg, a.ID)
 		case "approve_merge":
-			return review.Approve(ctx, review.Approval{Store: st, Config: cfg, ReviewID: a.ID, How: model.ApproveHow(a.How), Seen: a.Head, Via: model.AnsweredCLI, Now: clock()})
+			return review.Approve(ctx, review.Approval{Store: st, Config: cfg, ReviewID: a.ID, How: model.ApproveHow(a.How), Seen: a.Head, Via: model.AnsweredCLI, Now: clock(), Tmux: tm, Logger: logger})
 		case "answer_ticket":
 			return mcpAnswer(ctx, st, tm, logger, c, a)
 		default:

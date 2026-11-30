@@ -389,7 +389,7 @@ func reviewRunAction(cmd *cobra.Command, act reviewAction, arg string, how model
 		if err = reconcile(ctx, st, tm, cfg.LogPath, clock()); err != nil {
 			return err
 		}
-		line, err = reviewApprove(ctx, review.Approval{Store: st, Config: cfg, ReviewID: r.ID, How: how, Seen: seen, Via: model.AnsweredCLI, Now: clock()})
+		line, err = reviewApprove(ctx, review.Approval{Store: st, Config: cfg, ReviewID: r.ID, How: how, Seen: seen, Via: model.AnsweredCLI, Now: clock(), Tmux: tm, Logger: logger})
 	case reviewDoChanges:
 		line, err = reviewRequestChanges(ctx, st, tm, logger, r.ID, note, model.AnsweredCLI, clock())
 	default:
@@ -648,7 +648,7 @@ func (s reviewSource) Approve(ctx context.Context, id, head string) (string, err
 	if head == "" {
 		return "", errors.New("the review shows no branch head to approve")
 	}
-	return s.after(ctx, id)(reviewApprove(ctx, review.Approval{Store: s.st, Config: s.cfg, ReviewID: id, Seen: head, Via: s.via, Now: clock()}))
+	return s.after(ctx, id)(reviewApprove(ctx, review.Approval{Store: s.st, Config: s.cfg, ReviewID: id, Seen: head, Via: s.via, Now: clock(), Tmux: s.tm, Logger: s.log}))
 }
 
 // RequestChanges sends review id back with note.

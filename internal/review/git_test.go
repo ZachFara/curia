@@ -1769,3 +1769,31 @@ func TestRecordErrorNeverAdvisesDrop(t *testing.T) {
 		t.Errorf("closed by another: %q", msg)
 	}
 }
+
+// TestApproveSubmittedHandStarted: approving a review of a session Curia did not start (its worktree is not
+// Curia's spawn path) closes it approved, sends the agent the message to open the pull request, and runs no
+// git merge or push and no gh.
+func TestApproveSubmittedHandStarted(t *testing.T) {
+	f := reviewNew(t)
+	gh := reviewUseGH(t, "")
+	f.Update("T-1", func(tk *model.Task) { tk.Worktree = f.Repo })
+	head := f.Head(f.Wt, "HEAD")
+	line, err := Approve(context.Background(), Approval{
+		Store: f.St, Config: f.Cfg, ReviewID: "R-1", How: model.ApprovePR, Via: model.AnsweredCLI, Now: f.Now,
+		Tmux: f.Fake, Logger: testLoggerOnly(),
+	})
+	if err != nil || !strings.Contains(line, "nothing was merged or pushed") {
+		t.Fatalf("Approve = %q, %v", line, err)
+	}
+	if r := f.Review(); r.Status != model.ReviewApproved || r.ApprovedHow != model.ApprovePR || r.Head != head {
+		t.Errorf("review = %+v, want approved by pr at %s", r, head)
+	}
+	ms, err := f.St.ListMessages(context.Background(), store.MessageFilter{})
+	if err != nil || len(ms) != 1 || !strings.Contains(ms[0].Text, "open the pull request yourself") ||
+		!strings.Contains(ms[0].Text, "Fixed the auth refresh.") {
+		t.Fatalf("messages = %+v, %v", ms, err)
+	}
+	if refs := testkit.WorktreeGit(t, f.Origin, "for-each-ref"); len(gh.calls) != 0 || f.HasMergeHead() || refs != "" {
+		t.Errorf("a push, merge or gh ran: gh %+v, merge under way %v, origin refs %q", gh.calls, f.HasMergeHead(), refs)
+	}
+}
