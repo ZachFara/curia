@@ -1,8 +1,9 @@
-{{define "body"}}<p class="legend">{{range .Data.Links}}{{if .Current}}<strong>{{.Label}}</strong>{{else}}<a href="{{.Href}}">{{.Label}}</a>{{end}}{{end}}<span>Lanes of work: green is working, amber is waiting on you, grey is idle. Markers: ticket raised, answered, review opened. The line at the right is now.</span></p>
+{{define "body"}}<p class="legend">{{range .Data.Links}}{{if .Current}}<strong>{{.Label}}</strong>{{else}}<a href="{{.Href}}">{{.Label}}</a>{{end}}{{end}}</p>
+<p class="key"><span><i class="sw working"></i>working on it</span><span><i class="sw waiting"></i>waiting on you</span><span><i class="sw idle"></i>idle</span><span><i class="sw ticket"></i>ticket raised</span><span><i class="sw answer"></i>answered</span><span><i class="sw review"></i>review opened</span><span><i class="sw now"></i>now</span></p>
 <div data-panel="timeline/main{{.Data.Query}}">{{template "panel-main" .}}</div>{{end}}
 {{define "panel-main"}}{{with .Data}}{{if .Groups}}<section class="panel"><header><h2>Lanes</h2><span class="count">{{len .Lanes}}</span></header><div class="lanewrap"><svg class="lanes" viewBox="0 0 {{.Width}} {{.Height}}" role="img" aria-label="Timeline lanes, one per task">
 {{range .Groups}}<text class="group" x="2" y="{{.Y}}">{{.Name}}</text>
-{{range .Rows}}<text class="lane" x="2" y="{{.Y}}" dy="15">{{.Label}}</text>
+{{range .Rows}}<text class="lane" x="2" y="{{.Y}}" dy="15">{{.Label}}{{with .Title}}<title>{{.}}</title>{{end}}</text>
 {{range .Bars}}<rect class="bar {{.Class}}" x="{{.X}}" y="{{.Y}}" width="{{.W}}" height="14"/>
 {{end}}{{range .Marks}}<rect class="mark {{.Class}}" x="{{.X}}" y="{{.Y}}" width="3" height="22"/>
 {{end}}{{end}}{{end}}<rect class="now" x="{{.NowX}}" y="0" width="2" height="{{.Height}}"/>
