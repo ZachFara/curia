@@ -2,12 +2,15 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"sync/atomic"
 	"testing"
 
+	"github.com/ZachFara/curia/internal/model"
 	"github.com/ZachFara/curia/internal/review"
+	"github.com/ZachFara/curia/internal/store"
 )
 
 const webPRsJSON = `[
@@ -35,7 +38,80 @@ func TestServewebPRsListsPullRequestsAndPrePR(t *testing.T) {
 		t.Errorf("unsafe link or wrong order: %s", body)
 	}
 	f.do(http.MethodGet, "/prs", cookie, nil)
-	if calls.Load() != 1 {
-		t.Errorf("gh called %d times for two page loads, want 1 (cached)", calls.Load())
+	if calls.Load() != 2 {
+		t.Errorf("gh called %d times for two page loads, want 2 (list, then checks; cached)", calls.Load())
+	}
+}
+
+// webPRsFakeGH answers the cheap list from webPRsJSON; the checks call (the one that asks for
+// statusCheckRollup) gets checks. A nil list error and a nil checks error mean success.
+func webPRsFakeGH(t *testing.T, list, checks *error) {
+	t.Helper()
+	prev := review.GH
+	review.GH = func(_ context.Context, _ string, a ...string) ([]byte, error) {
+		if strings.Contains(strings.Join(a, " "), "statusCheckRollup") {
+			return []byte(webPRsJSON), *checks
+		}
+		return []byte(webPRsJSON), *list
+	}
+	t.Cleanup(func() { review.GH = prev; webPRsCache.Clear() })
+	webPRsCache.Clear()
+}
+
+func TestServewebPRsListSurvivesSlowChecksAndRetries(t *testing.T) {
+	f := servewebWFix(t)
+	f.addTask(model.TaskReady, "a task")
+	var list, checks error = nil, errors.New("signal: terminated")
+	webPRsFakeGH(t, &list, &checks)
+	cookie := f.login(f.device("phone"))
+	body := f.do(http.MethodGet, "/prs", cookie, nil).body
+	for _, want := range []string{"Add &lt;b&gt;login", "Old fix", "checks not read"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %q: %s", want, body)
+		}
+	}
+	checks = nil // not cached: the next load asks again and gets the checks
+	if body = f.do(http.MethodGet, "/prs", cookie, nil).body; !strings.Contains(body, "checks: 1 failure") || strings.Contains(body, "checks not read") {
+		t.Errorf("failure was cached: %s", body)
+	}
+}
+
+func TestServewebPRsListFailureIsPlainAndNotCached(t *testing.T) {
+	f := servewebWFix(t)
+	f.addTask(model.TaskReady, "a task")
+	var list, checks error = errors.New("signal: terminated"), nil
+	webPRsFakeGH(t, &list, &checks)
+	cookie := f.login(f.device("phone"))
+	if body := f.do(http.MethodGet, "/prs", cookie, nil).body; !strings.Contains(body, "no pull requests read") {
+		t.Errorf("no plain message: %s", body)
+	}
+	list = nil
+	if body := f.do(http.MethodGet, "/prs", cookie, nil).body; !strings.Contains(body, "Old fix") {
+		t.Errorf("failure was cached: %s", body)
+	}
+}
+
+func TestServewebPRAndReviewRowsShowCost(t *testing.T) {
+	f := servewebWFix(t)
+	task, sid := chartsSeed(t, f.st)
+	ctx := context.Background()
+	r, _, err := f.st.CompleteTask(ctx, model.Review{TaskID: task, SessionID: sid, Summary: "x", Tests: model.TestsPassed, CreatedAt: serveT0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := webReviewSeed(t, f, "no cost here") // a task with no session
+	var list, checks error
+	webPRsFakeGH(t, &list, &checks)
+	cookie := f.login(f.device("phone"))
+	const want = "$12.00 · 10m agent time"
+	if body := f.do(http.MethodGet, "/review", cookie, nil).body; !strings.Contains(body, want) || !strings.Contains(body, "$0.00 · 0m agent time") {
+		t.Errorf("review list lacks cost: %s", body)
+	}
+	if _, _, err = f.st.CloseReview(ctx, r.ID, store.ReviewClose{Status: model.ReviewApproved, How: model.ApprovePR, Head: "abc", PRURL: "https://github.com/o/api/pull/7", Via: model.AnsweredSSH}, serveT0); err != nil {
+		t.Fatal(err)
+	}
+	body := f.do(http.MethodGet, "/prs", cookie, nil).body
+	if strings.Count(body, want) != 1 || !strings.Contains(body, "no task linked") || !strings.Contains(body, other.TaskID) {
+		t.Errorf("prs page cost cells wrong: %s", body)
 	}
 }
