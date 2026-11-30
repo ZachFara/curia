@@ -8,12 +8,14 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/ZachFara/curia/internal/fleet"
 	"github.com/ZachFara/curia/internal/model"
 	"github.com/ZachFara/curia/internal/store"
+	"github.com/ZachFara/curia/internal/tmux"
 	"github.com/ZachFara/curia/internal/ui"
 	"github.com/ZachFara/curia/internal/usage"
 )
@@ -118,10 +120,11 @@ func webSessions(w *serveWeb, c *webCtx) (any, error) {
 	}
 	subs, err := w.Store.ListSubagents(c.Ctx)
 	open := openDecisionCounts(c.Ctx, w.Store)
+	wins := servewebWindows(c.Ctx, w.Tmux)
 	sortKey, desc := c.Query.Get("sort"), c.Query.Get("dir") == "desc"
 	ordered := servewebOrder(sessions)
 	if sortKey != "" && servewebSortKnown(sortKey) {
-		less := servewebLess(sortKey, open, subs)
+		less := servewebLess(sortKey, open, subs, wins)
 		slices.SortStableFunc(ordered, func(a, b model.Session) int {
 			if desc {
 				return less(b, a)
@@ -142,9 +145,9 @@ func webSessions(w *serveWeb, c *webCtx) (any, error) {
 		}
 		row := servewebSessionRow{
 			ID: servewebText(s.ID, 80), Glyph: glyph, State: label, Repo: servewebText(ui.RepoName(s.Repo)+branchAt(s.Branch), 80),
-			Task: servewebText(s.TaskID, 20), Model: servewebText(s.Model, 30), Context: contextCell(s),
+			Task: servewebText(s.TaskID, 20), Model: servewebText(servewebModel(s.Model), 30), Context: contextCell(s),
 			Cost: usage.CostCell(s.CostUSD, s.CostKnown), Age: ui.Age(s.UpdatedAt, c.Now),
-			Dir: servewebText(servewebDir(s), 120), Tmux: servewebText(servewebTmux(s), 60),
+			Dir: servewebText(servewebDir(s), 120), Tmux: servewebText(servewebTmux(s, wins), 60),
 			Href: "/code/" + url.PathEscape(s.ID), Decisions: open[s.ID], LastUpdate: servewebText(s.LastUpdate, 80),
 		}
 		row.CtxClass, row.CtxWord = servewebCtxLevel(s)
@@ -213,7 +216,7 @@ func servewebHeads(sortKey string, desc bool) []servewebHead {
 // servewebLess compares two sessions by a sort key, ascending; ties keep the
 // recency order the caller gave (the sort is stable). Unknown costs and
 // contexts sort first.
-func servewebLess(key string, open map[string]int, subs map[string][]model.Subagent) func(a, b model.Session) int {
+func servewebLess(key string, open map[string]int, subs map[string][]model.Subagent, wins map[string]tmux.Pane) func(a, b model.Session) int {
 	switch key {
 	case "state":
 		return func(a, b model.Session) int { return strings.Compare(servewebStateLabel(a), servewebStateLabel(b)) }
@@ -238,7 +241,7 @@ func servewebLess(key string, open map[string]int, subs map[string][]model.Subag
 	case "dir":
 		return func(a, b model.Session) int { return strings.Compare(servewebDir(a), servewebDir(b)) }
 	case "tmux":
-		return func(a, b model.Session) int { return strings.Compare(servewebTmux(a), servewebTmux(b)) }
+		return func(a, b model.Session) int { return strings.Compare(servewebTmux(a, wins), servewebTmux(b, wins)) }
 	default: // age: the smallest age (most recently updated) first
 		return func(a, b model.Session) int { return b.UpdatedAt.Compare(a.UpdatedAt) }
 	}
@@ -280,12 +283,63 @@ func servewebDir(s model.Session) string {
 	return s.Cwd
 }
 
-// servewebTmux is "session:window", empty outside tmux.
-func servewebTmux(s model.Session) string {
+// servewebTmuxTimeout bounds the one tmux read a page makes for its window names.
+const servewebTmuxTimeout = 2 * time.Second
+
+// servewebWindows maps each window id to a pane in it, from one tmux read per
+// page; nil when tmux cannot list its panes, so the cells keep the stored ids.
+func servewebWindows(ctx context.Context, tm tmux.Client) map[string]tmux.Pane {
+	ctx, cancel := context.WithTimeout(ctx, servewebTmuxTimeout)
+	defer cancel()
+	panes, err := tm.ListPanes(ctx)
+	if err != nil {
+		return nil
+	}
+	out := make(map[string]tmux.Pane, len(panes))
+	for _, p := range panes {
+		out[p.WindowID] = p
+	}
+	return out
+}
+
+// servewebTmux is "session:index name" for the window's current index and
+// name (as `tmux ls` shows them), else "session:@id"; empty outside tmux.
+func servewebTmux(s model.Session, wins map[string]tmux.Pane) string {
 	if s.TmuxSession == "" && s.TmuxWindow == "" {
 		return ""
 	}
-	return s.TmuxSession + ":" + s.TmuxWindow
+	p, ok := wins[s.TmuxWindow]
+	if !ok {
+		return s.TmuxSession + ":" + s.TmuxWindow
+	}
+	label := strconv.Itoa(p.WindowIndex)
+	if p.WindowName != "" {
+		label += " " + p.WindowName
+	}
+	return s.TmuxSession + ":" + label
+}
+
+// servewebModel shortens a model id to its family and version, so
+// "claude-opus-5-5" reads "opus 5.5"; an id with no known family is kept.
+func servewebModel(id string) string {
+	parts := strings.Split(strings.TrimPrefix(id, "claude-"), "-")
+	for i, fam := range parts {
+		if !slices.Contains(codeModels, fam) {
+			continue
+		}
+		var ver []string
+		for _, v := range parts[i+1:] {
+			if _, err := strconv.Atoi(v); err != nil || len(v) > 2 { // a date stamp or other suffix ends the version
+				break
+			}
+			ver = append(ver, v)
+		}
+		if len(ver) == 0 {
+			return fam
+		}
+		return fam + " " + strings.Join(ver, ".")
+	}
+	return id
 }
 
 func branchAt(b string) string {

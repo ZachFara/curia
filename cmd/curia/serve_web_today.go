@@ -101,8 +101,12 @@ func webTodayAgents(w *serveWeb, c *webCtx) ([]servewebTodaySection, error) {
 		}
 		if len(sec.Rows) < servewebColumnCap {
 			_, label := ui.SessionGlyph(s)
+			title := s.TaskID
+			if title == "" { // no Curia task: the session's own last update says what it does
+				title = s.LastUpdate
+			}
 			sec.Rows = append(sec.Rows, servewebTodayRow{
-				servewebText(s.ID, 20), servewebText(s.TaskID, 20), servewebText(ui.RepoName(s.Repo)+branchAt(s.Branch), 80), label,
+				sessionLabel(s), servewebText(title, servewebTextLimit), servewebText(ui.RepoName(s.Repo)+branchAt(s.Branch), 80), label,
 				"/session/" + url.PathEscape(s.ID),
 			})
 		}
