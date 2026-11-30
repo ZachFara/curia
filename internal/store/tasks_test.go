@@ -465,7 +465,7 @@ func TestCreateRejectsDerivedStatus(t *testing.T) {
 	path := dbPath(t)
 	s := open(t, path)
 	for _, st := range []model.TaskStatus{
-		model.TaskRunning, model.TaskNeedsDecision, model.TaskReview, model.TaskDone, "",
+		model.TaskRunning, model.TaskNeedsDecision, model.TaskReview, "",
 	} {
 		task := newTask("Derived")
 		task.Status = st
@@ -1081,5 +1081,15 @@ func TestTaskPointsRoundTripAndImportUpdate(t *testing.T) {
 	imp.Points = nil
 	if again, _ := importTask(t, s, imp); again.Points != nil {
 		t.Errorf("points removed in Cairn stay %v", *again.Points)
+	}
+}
+
+func TestStoredDoneStatus(t *testing.T) {
+	s := open(t, dbPath(t))
+	in := newTask("Finished in Cairn")
+	in.Status = model.TaskDone
+	got := createTask(t, s, in)
+	if got.Status != model.TaskDone {
+		t.Errorf("status %s, want done", got.Status)
 	}
 }

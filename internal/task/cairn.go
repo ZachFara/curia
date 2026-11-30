@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/ZachFara/curia/internal/model"
@@ -43,9 +44,25 @@ type CairnIssue struct {
 	Archived                bool
 }
 
-// Closed reports whether Cairn has closed the issue: Done, Canceled, Someday or archived. Cairn closing wins over Curia.
+// Closed reports whether Cairn has closed the issue: Done, Canceled, Duplicate or archived. Cairn closing wins over Curia.
 func (c CairnIssue) Closed() bool {
-	return c.Archived || c.Status == "Done" || c.Status == "Canceled" || c.Status == "Someday"
+	return c.Archived || c.Status == "Done" || c.Status == "Canceled" || c.Status == "Duplicate"
+}
+
+// Stored is the Curia status Cairn's status maps to (MIT-459), "" for one Curia does not know: leave the task alone.
+// Started and Next work is ready, never running: running needs a live agent, and Derive shows it when there is one.
+func (c CairnIssue) Stored() model.TaskStatus {
+	switch {
+	case c.Archived || c.Status == "Canceled" || c.Status == "Duplicate":
+		return model.TaskDropped
+	case c.Status == "Done":
+		return model.TaskDone
+	case slices.Contains([]string{"Next", "Reminder", "In Progress", "Delegated", "In Review"}, c.Status):
+		return model.TaskReady
+	case slices.Contains([]string{"Backlog", "Inbox", "Someday", "Consideration", "Todo"}, c.Status):
+		return model.TaskBacklog
+	}
+	return ""
 }
 
 // ParseCairnList returns the keys of the For AI issues in `issue list` output: valid keys, once each.

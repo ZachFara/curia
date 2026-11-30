@@ -21,6 +21,8 @@ func TestDeriveTable(t *testing.T) {
 		want model.TaskStatus
 	}{
 		{"dropped with live", tk(model.TaskDropped), []model.Session{sess("a", model.StateWorking)}, 1, model.TaskDropped},
+		{"stored done", tk(model.TaskDone), nil, 0, model.TaskDone},
+		{"stored done beats live", tk(model.TaskDone), []model.Session{sess("a", model.StateWorking)}, 0, model.TaskDone},
 		{"ready idle", tk(model.TaskReady), []model.Session{sess("a", model.StateIdle)}, 0, model.TaskRunning},
 		{"backlog needs_decision session", tk(model.TaskBacklog), []model.Session{sess("a", model.StateNeedsDecision)}, 0, model.TaskNeedsDecision},
 		{"ready working + blocking", tk(model.TaskReady), []model.Session{sess("a", model.StateWorking)}, 1, model.TaskNeedsDecision},

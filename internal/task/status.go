@@ -13,12 +13,15 @@ func live(s model.Session) bool {
 // Derive is the status shown for t. sessions are the ones linked to t;
 // openBlocking counts t's open blocking tickets; latest is the status of t's
 // newest review, "" when it has none. Order: stored dropped, a pending newest
-// review (review), an approved or merged one (done), then the sessions, then
+// review (review), a stored done, an approved or merged one (done), then the sessions, then
 // the stored status. A newest review that is changes_requested or dropped
 // changes nothing.
 func Derive(t model.Task, sessions []model.Session, openBlocking int, latest model.ReviewStatus) model.TaskStatus {
 	if t.Status == model.TaskDropped {
 		return model.TaskDropped
+	}
+	if t.Status == model.TaskDone {
+		return model.TaskDone
 	}
 	switch latest {
 	case model.ReviewPending:

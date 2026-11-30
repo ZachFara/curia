@@ -43,7 +43,7 @@ func cairnSync(ctx context.Context, st *store.Store, cli, project, repo, base st
 }
 
 // cairnClose reads each open imported task of repo that the import did not list, and applies Cairn's
-// closing: a Done, Canceled, Someday or archived issue drops its task (Curia has no stored done status).
+// closing: a Done issue makes its task done, a Canceled, Duplicate or archived one drops it.
 // A task with a live agent is left alone and marked so the write-back cannot reopen the issue; the next
 // pass after the agent ends drops it.
 // shortcut: one `issue get` per open task not listed, every interval; fine for tens of tasks, batch if it hurts.
@@ -66,10 +66,11 @@ func cairnClose(ctx context.Context, st *store.Store, cli, repo string, listed [
 		if err != nil {
 			return rows, err
 		}
-		if is, perr := task.ParseCairnIssue(out); perr != nil || is.Key != k || !is.Closed() {
+		is, perr := task.ParseCairnIssue(out)
+		if perr != nil || is.Key != k || !is.Closed() {
 			continue
 		}
-		row, err := cairnCloseOne(ctx, st, prior[k], derived[prior[k].ID])
+		row, err := cairnCloseOne(ctx, st, prior[k], derived[prior[k].ID], is.Stored())
 		if err != nil {
 			return rows, err
 		}
@@ -89,7 +90,7 @@ func cairnUnlisted(prior map[string]model.Task, listed []task.CairnIssue) []stri
 	}
 	var keys []string
 	for k, t := range prior {
-		if !inList[k] && t.Status != model.TaskDropped && task.CairnKeyRe.MatchString(k) {
+		if !inList[k] && t.Status != model.TaskDropped && t.Status != model.TaskDone && task.CairnKeyRe.MatchString(k) {
 			keys = append(keys, k)
 		}
 	}
@@ -97,8 +98,8 @@ func cairnUnlisted(prior map[string]model.Task, listed []task.CairnIssue) []stri
 	return keys
 }
 
-// cairnCloseOne closes t (derived status s) in Curia; a row with an empty ref means nothing to report.
-func cairnCloseOne(ctx context.Context, st *store.Store, t model.Task, s model.TaskStatus) (linearRow, error) {
+// cairnCloseOne closes t (derived status s) in Curia as to (done or dropped); a row with an empty ref means nothing to report.
+func cairnCloseOne(ctx context.Context, st *store.Store, t model.Task, s, to model.TaskStatus) (linearRow, error) {
 	row := linearRow{ref: t.SourceRef, outcome: linearUpdated}
 	switch s {
 	case model.TaskRunning, model.TaskNeedsDecision:
@@ -108,8 +109,8 @@ func cairnCloseOne(ctx context.Context, st *store.Store, t model.Task, s model.T
 	case model.TaskDone:
 		return linearRow{}, nil // already finished in Curia
 	}
-	_, err := st.UpdateTask(ctx, t.ID, func(x model.Task) (model.Task, error) { x.Status = model.TaskDropped; return x, nil })
-	row.note = "closed in Cairn: dropped"
+	_, err := st.UpdateTask(ctx, t.ID, func(x model.Task) (model.Task, error) { x.Status = to; return x, nil })
+	row.note = "closed in Cairn: " + string(to)
 	return row, err
 }
 
