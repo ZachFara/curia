@@ -207,6 +207,9 @@ func tlGroupOf(st model.TaskStatus, blocked bool) string {
 
 // sessionLabel names a session without a task by its repository and branch.
 func sessionLabel(s model.Session) string {
+	if s.Repo == "" {
+		return servewebText(shortSessionID(s.ID), 40) // filepath.Base("") is "."
+	}
 	name := filepath.Base(s.Repo)
 	if s.Branch != "" {
 		name += "@" + s.Branch

@@ -195,3 +195,10 @@ func TestServewebTimelineLegendSwatches(t *testing.T) {
 		}
 	}
 }
+
+// TestSessionLabelWithoutRepo: a session with no repository is named by its short id, not ".".
+func TestSessionLabelWithoutRepo(t *testing.T) {
+	if got := sessionLabel(model.Session{ID: "abcdef123456"}); got != "abcdef12" {
+		t.Errorf("label = %q, want abcdef12", got)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -135,7 +136,7 @@ func webPRsRepo(ctx context.Context, repo string, now time.Time) webPRRepo {
 }
 
 func webPRsFetch(ctx context.Context, repo string) webPRRepo {
-	out := webPRRepo{Repo: servewebText(repo, 120)}
+	out := webPRRepo{Repo: servewebText(filepath.Base(repo), 120)}
 	gctx, cancel := context.WithTimeout(ctx, webPRsGHLimit)
 	defer cancel()
 	raw, err := review.GH(gctx, repo, "pr", "list", "--state", "all", "--limit", "30",
