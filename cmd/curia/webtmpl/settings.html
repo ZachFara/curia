@@ -1,5 +1,5 @@
-{{define "body"}}<p class="hint">Read-only. Change settings with curia config on the machine.</p>
+{{define "body"}}<p class="hint">Change settings with curia config on the machine{{if .Write}}; the web.board toggles can be changed here{{end}}.</p>
 <div data-panel="settings/main">{{template "panel-main" .}}</div>{{end}}
 {{define "panel-main"}}<section class="panel"><header><h2>Settings</h2><span class="count">{{len .Data}}</span></header><div class="scroll"><table><thead><tr><th>Key</th><th>Value</th><th>From</th></tr></thead>
-{{range .Data}}<tr><td>{{.Key}}</td><td>{{.Value}}</td><td>{{.Source}}{{if .Refused}} (repository value refused: {{.Refused}}){{end}}</td></tr>
+{{range .Data}}<tr><td>{{.Key}}</td><td>{{.Value}}{{if and $.Write (eq (printf "%.10s" .Key) "web.board.")}} <form method="post" action="/w/settings/set"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="key" value="{{.Key}}"><button type="submit" name="value" value="{{if eq .Value "true"}}false{{else}}true{{end}}">turn {{if eq .Value "true"}}off{{else}}on{{end}}</button></form>{{end}}</td><td>{{.Source}}{{if .Refused}} (repository value refused: {{.Refused}}){{end}}</td></tr>
 {{end}}</table></div></section>{{end}}

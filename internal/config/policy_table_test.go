@@ -33,7 +33,9 @@ var wantPolicy = map[string]Policy{
 	"pr_watch.enabled": PolicyFalse, "pr_watch.interval": PolicyRaise,
 	"agent.create_task": PolicyFalse, "agent.edit_task": PolicyFalse, "agent.mark_ready": PolicyFalse, "agent.spawn": PolicyFalse, "agent.pause": PolicyFalse,
 	"agent.resume": PolicyFalse, "agent.clean": PolicyFalse, "agent.approve_merge": PolicyFalse, "agent.push": PolicyFalse, "agent.answer_ticket": PolicyFalse,
-	"agent.repos": PolicyNone,
+	"agent.repos":    PolicyNone,
+	"web.board.repo": PolicyNone, "web.board.session": PolicyNone, "web.board.blocked_by": PolicyNone, "web.board.priority": PolicyNone,
+	"web.board.cost": PolicyNone, "web.board.time": PolicyNone, "web.board.review": PolicyNone,
 }
 
 // looseValue is a value for key that the policy says a repository must not set: a change for a
