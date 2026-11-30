@@ -15,6 +15,9 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .top nav a:hover{color:var(--fg);background:var(--hover);text-decoration:none}
 .top nav .badge{margin-left:6px;padding:0 6px;border-radius:999px;background:var(--warn);color:var(--bg);font-size:12px}
 .top .spend{margin-left:auto;color:var(--dim)}
+#keyhint{padding:0 8px;border:1px solid var(--line);border-radius:999px;background:none;color:var(--dim);font:inherit}
+.keys{position:fixed;right:16px;bottom:16px;z-index:9;padding:8px 12px;background:var(--panel2);border:1px solid var(--line);border-radius:var(--r)}
+tr.kbd td{background:var(--hover);box-shadow:inset 3px 0 0 var(--accent)}
 .top nav a[aria-current]{color:var(--fg);background:var(--panel2);border-color:var(--line);font-weight:700}
 main{padding:16px 16px 40px}
 h1{font-size:18px;margin:4px 0 14px;font-weight:700}
