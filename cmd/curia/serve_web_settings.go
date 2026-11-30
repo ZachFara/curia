@@ -41,12 +41,14 @@ type webSettingOption struct {
 }
 
 // webSettingRow is one settings row; Kind is "bool", "choice", "number" or
-// "duration" when the page can change it, "" when it is read-only.
+// "duration" when the page can change it, "" when it is read-only. Checked is
+// a bool's toggle position.
 type webSettingRow struct {
-	Key, Value, Source, Refused string
-	Kind                        string
-	Options                     []webSettingOption
-	Input                       string
+	Key, Label, Help, Value, Source, Refused string
+	Kind                                     string
+	Options                                  []webSettingOption
+	Input                                    string
+	Checked                                  bool
 }
 
 type webSettingGroup struct {
@@ -54,10 +56,43 @@ type webSettingGroup struct {
 	Rows []webSettingRow
 }
 
-// webSettingsView is the panel's data: the groups and the row count.
+// webSettingsView is the panel's data: the groups, the row count and the search text.
 type webSettingsView struct {
 	Groups []webSettingGroup
 	Count  int
+	Query  string
+}
+
+// webSettingGroupNames are the plain headings for a key's section (the text
+// before its first dot).
+var webSettingGroupNames = map[string]string{
+	"activity": "Activity", "agent": "Agent permissions", "agent_retry": "Retries", "away": "Away mode",
+	"cairn": "Cairn", "cost": "Cost", "costlens": "Cost analyzer", "linear": "Linear", "mode": "Modes",
+	"monitor": "Monitor", "ntfy": "Phone pushes", "obsidian": "Obsidian", "pr_watch": "Pull request watch",
+	"rc": "Remote control", "resources": "Resources", "restore": "Restore", "review": "Review",
+	"routing": "Routing", "schedule": "Schedule", "serve": "Web server", "tasks": "Tasks", "usage": "Usage",
+	"web": "Web board",
+}
+
+// webSettingGroupName is the heading a key is listed under. A key with no
+// dot falls into Context, Tmux keys, Notifications or General by its name.
+func webSettingGroupName(key string) string {
+	section, _, dotted := strings.Cut(key, ".")
+	if dotted {
+		if n, ok := webSettingGroupNames[section]; ok {
+			return n
+		}
+		return section
+	}
+	switch {
+	case strings.HasPrefix(key, "context"), key == "default_context_max":
+		return "Context"
+	case strings.HasPrefix(key, "key_"):
+		return "Tmux keys"
+	case strings.HasPrefix(key, "notify_"):
+		return "Notifications"
+	}
+	return "General"
 }
 
 // servewebKind says what control a key gets on the page, from its default
@@ -86,22 +121,30 @@ func servewebKind(key string) (string, []string) {
 	return "", nil
 }
 
+// webSettings lists the rows grouped under their headings, keeping only the
+// rows whose key or label contains the ?q= text (case-insensitive).
 func webSettings(_ *serveWeb, c *webCtx) (any, error) {
 	rows, err := settingsSource{}.Rows(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
-	view := webSettingsView{Count: len(rows)}
+	q := strings.ToLower(strings.TrimSpace(c.Query.Get("q")))
+	view := webSettingsView{Query: q}
+	index := map[string]int{}
 	for _, r := range rows {
-		section := "general"
-		if s, _, ok := strings.Cut(r.Key, "."); ok {
-			section = s
+		row := webSettingRowOf(r, c.Write)
+		if q != "" && !strings.Contains(strings.ToLower(row.Key+" "+row.Label), q) {
+			continue
 		}
-		if n := len(view.Groups); n == 0 || view.Groups[n-1].Name != section {
-			view.Groups = append(view.Groups, webSettingGroup{Name: section})
+		name := webSettingGroupName(r.Key)
+		i, ok := index[name]
+		if !ok {
+			i = len(view.Groups)
+			index[name] = i
+			view.Groups = append(view.Groups, webSettingGroup{Name: name})
 		}
-		g := &view.Groups[len(view.Groups)-1]
-		g.Rows = append(g.Rows, webSettingRowOf(r, c.Write))
+		view.Groups[i].Rows = append(view.Groups[i].Rows, row)
+		view.Count++
 	}
 	return view, nil
 }
@@ -109,7 +152,11 @@ func webSettings(_ *serveWeb, c *webCtx) (any, error) {
 // webSettingRowOf is one row as the page shows it: a path or command as
 // "(set)", and a control only for a key the page may change.
 func webSettingRowOf(r ui.SettingRow, write bool) webSettingRow {
-	row := webSettingRow{Key: r.Key, Value: r.Value, Source: r.Source, Refused: r.Refused}
+	lb, ok := webSettingLabels[r.Key]
+	if !ok {
+		lb = webSettingLabel{Label: r.Key}
+	}
+	row := webSettingRow{Key: r.Key, Label: lb.Label, Help: lb.Help, Value: r.Value, Source: r.Source, Refused: r.Refused}
 	if servewebHiddenValue[r.Key] { // a path or command under the home directory never leaves the machine
 		row.Value = "(set)"
 		if r.Source == string(config.SourceDefault) {
@@ -122,7 +169,9 @@ func webSettingRowOf(r ui.SettingRow, write bool) webSettingRow {
 	}
 	row.Kind = kind
 	switch kind {
-	case "bool", "choice":
+	case "bool":
+		row.Checked = r.Value == "true"
+	case "choice":
 		row.Options = servewebOptions(opts, r.Value)
 	default:
 		row.Input = r.Value

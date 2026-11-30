@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/ZachFara/curia/internal/config"
 )
 
 // Tests of the settings page's controls (owner, 2026-11-29): a select for a
@@ -16,20 +18,54 @@ import (
 
 var webSettingsSelect = regexp.MustCompile(`<select name="value">`)
 
-func TestServewebSettingsBoolRowHasSelect(t *testing.T) {
+func TestServewebSettingsBoolRowHasToggle(t *testing.T) {
 	f := servewebWFix(t)
 	cookie := f.login(f.device("phone"))
 	b := servewebGet(t, f, cookie, "/settings")
-	row := regexp.MustCompile(`(?s)<td>web\.board\.cost</td>.*?</tr>`).FindString(b)
-	if row == "" || !webSettingsSelect.MatchString(row) || !strings.Contains(row, `<option value="true"`) || !strings.Contains(row, `<option value="false"`) {
-		t.Errorf("web.board.cost row lacks an on/off select: %q", row)
+	row := regexp.MustCompile(`(?s)<b>Show cost on board cards</b>.*?</tr>`).FindString(b)
+	if row == "" || webSettingsSelect.MatchString(row) || !strings.Contains(row, `<input type="checkbox" name="value"`) {
+		t.Errorf("web.board.cost row lacks a checkbox toggle: %q", row)
 	}
-	num := regexp.MustCompile(`(?s)<td>agent_retry\.backoff</td>.*?</tr>`).FindString(b)
+	num := regexp.MustCompile(`(?s)<small>agent_retry\.backoff</small>.*?</tr>`).FindString(b)
 	if !strings.Contains(num, `<input type="text" name="value"`) {
 		t.Errorf("a duration row has no input: %q", num)
 	}
-	if !strings.Contains(b, "<h3>web</h3>") {
-		t.Error("settings are not grouped by section")
+	if !strings.Contains(b, "<h3>Web board</h3>") {
+		t.Error("settings are not grouped by plain section name")
+	}
+}
+
+func TestServewebSettingsEveryKeyHasLabel(t *testing.T) {
+	for _, k := range config.Keys() {
+		if _, ok := webSettingLabels[k]; !ok {
+			t.Errorf("%s has no label in serve_web_settings_labels.go", k)
+		}
+	}
+	for k := range webSettingLabels {
+		if _, ok := config.Get(config.Default(), k); !ok {
+			t.Errorf("label entry %s names no config key", k)
+		}
+	}
+}
+
+func TestServewebSettingsLabelAndHelpShown(t *testing.T) {
+	f := servewebWFix(t)
+	cookie := f.login(f.device("phone"))
+	b := servewebGet(t, f, cookie, "/settings")
+	if !strings.Contains(b, "<b>Agents may answer decision tickets</b>") || !strings.Contains(b, "Off by default.") {
+		t.Error("agent.answer_ticket shows no plain label and help")
+	}
+	if !strings.Contains(b, "<h3>Retries</h3>") || !strings.Contains(b, "<h3>Agent permissions</h3>") {
+		t.Error("groups have no plain headings")
+	}
+}
+
+func TestServewebSettingsSearchFilters(t *testing.T) {
+	f := servewebWFix(t)
+	cookie := f.login(f.device("phone"))
+	b := servewebGet(t, f, cookie, "/settings?q=backoff")
+	if !strings.Contains(b, "<small>agent_retry.backoff</small>") || strings.Contains(b, "<small>web.board.cost</small>") {
+		t.Error("?q=backoff does not keep only the matching rows")
 	}
 }
 
