@@ -66,6 +66,9 @@ func (e *monitorEnv) prWatchTask(ctx context.Context, t model.Task, s model.Sess
 	if err != nil || pr == nil {
 		return err
 	}
+	if err = e.st.RecordPRPhase(ctx, t.Repo, pr.Number, pr.Phase(), e.now()); err != nil {
+		return err
+	}
 	seen, err := e.st.PRWatchSeen(ctx, t.ID)
 	if err != nil {
 		return err

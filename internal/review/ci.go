@@ -146,6 +146,35 @@ func (p CIPR) Short() string {
 	return fmt.Sprintf("#%d %s", p.Number, state)
 }
 
+// Phase is the one phase the pull request is in, recorded when it changes (MIT-399): merged, closed,
+// conflicted, checks failed, checks running, ready to merge, or open (nothing known yet).
+func (p CIPR) Phase() string {
+	switch {
+	case p.State == "MERGED":
+		return "merged"
+	case p.State == "CLOSED":
+		return "closed"
+	case p.Mergeable == "CONFLICTING":
+		return "conflicted"
+	}
+	running := false
+	for _, c := range p.Checks {
+		switch ciRank("0 " + c.Result) {
+		case 0:
+			return "checks failed"
+		case 1:
+			running = true
+		}
+	}
+	switch {
+	case running:
+		return "checks running"
+	case p.Mergeable == "MERGEABLE":
+		return "ready to merge"
+	}
+	return "open"
+}
+
 // ciRank puts failures first, then what is still going, then success.
 func ciRank(part string) int {
 	_, word, _ := strings.Cut(part, " ")

@@ -1,1 +1,5 @@
 tr.done td{color:var(--dim)}
+.phases .bar svg{height:18px;border-radius:var(--rc)}
+.phases rect.past{opacity:.45}
+.phases text{fill:var(--on-primary);font-size:11px}
+.phases h3{margin:14px 16px 4px}

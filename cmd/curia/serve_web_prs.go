@@ -33,7 +33,7 @@ func init() {
 	// No panels: the page runs gh and git, so it is not refetched every beat.
 	registerWebScreen(webScreen{
 		Name: "prs", Path: "/prs", Title: "PRs", Order: 45, Tmpl: webTmpl("prs"),
-		Assets: []string{"prs.css"}, Page: webPRs,
+		Assets: []string{"charts.css", "prs.css"}, Page: webPRs,
 	})
 }
 
@@ -43,11 +43,13 @@ type webPR struct {
 	State, Summary string
 	URL            string // https only, else ""
 	Cost           string // what the task behind it cost; filled per page load, never cached
+	Phase          string // the phase to record (review.CIPR.Phase)
 	updated        string
 }
 
 type webPRRepo struct {
 	Repo, Note   string // Note: the list failed, nothing to show
+	Path         string // the repository path, the key of the recorded phases
 	NoteDetail   string // the raw error behind Note
 	ChecksNote   string // the list is shown but the checks could not be read
 	ChecksDetail string // the raw error behind ChecksNote
@@ -70,8 +72,10 @@ type webPRPre struct {
 }
 
 type webPRsPage struct {
-	Repos []webPRRepo
-	Pre   []webPRPre
+	Repos  []webPRRepo
+	Pre    []webPRPre
+	Groups []webPRGroup
+	Axis   string
 }
 
 func webPRs(w *serveWeb, c *webCtx) (any, error) {
@@ -110,6 +114,12 @@ func webPRs(w *serveWeb, c *webCtx) (any, error) {
 		}
 	}
 	wg.Wait()
+	if err = webPRsRecord(c.Ctx, w.Store, &page, c.Now); err != nil {
+		return nil, err
+	}
+	if err = webPRsGroups(c.Ctx, w.Store, &page, c.Now); err != nil {
+		return nil, err
+	}
 	return page, webPRsCosts(c, w, costs, &page)
 }
 
@@ -176,7 +186,7 @@ func webPRsCosts(c *webCtx, w *serveWeb, costs map[string]string, page *webPRsPa
 // webPRsFetch reads the cheap list first, then the checks of the open ones under a longer
 // limit. Note or ChecksNote is set when one failed, and then nothing is cached (webPRsRepo).
 func webPRsFetch(ctx context.Context, repo string) webPRRepo {
-	out := webPRRepo{Repo: servewebText(filepath.Base(repo), 120)}
+	out := webPRRepo{Repo: servewebText(filepath.Base(repo), 120), Path: repo}
 	lctx, cancel := context.WithTimeout(ctx, webPRsListLimit)
 	defer cancel()
 	raw, err := review.GH(lctx, repo, "pr", "list", "--state", "all", "--limit", "30",
@@ -198,6 +208,7 @@ func webPRsFetch(ctx context.Context, repo string) webPRRepo {
 		p := webPR{
 			Number: pr.Number, Title: servewebText(m.Title, servewebTextLimit), State: strings.ToLower(pr.State),
 			Review: strings.ToLower(strings.ReplaceAll(servewebText(m.ReviewDecision, 40), "_", " ")), updated: m.UpdatedAt,
+			Phase: pr.Phase(),
 		}
 		if strings.HasPrefix(pr.URL, "https://") {
 			p.URL = pr.URL
@@ -230,13 +241,16 @@ func webPRsChecks(ctx context.Context, repo string, out *webPRRepo) {
 		out.ChecksNote, out.ChecksDetail = webPlainError("Could not read CI checks from GitHub; they are read again on the next load", err)
 		return
 	}
-	line := map[int]string{}
+	line, phase := map[int]string{}, map[int]string{}
 	for _, it := range items {
 		if pr, perr := review.ParseCI(it, time.Now()); perr == nil {
-			line[pr.Number] = servewebText(pr.Line(), 200)
+			line[pr.Number], phase[pr.Number] = servewebText(pr.Line(), 200), pr.Phase()
 		}
 	}
 	for i := range out.Open {
 		out.Open[i].Summary = line[out.Open[i].Number]
+		if ph := phase[out.Open[i].Number]; ph != "" {
+			out.Open[i].Phase = ph
+		}
 	}
 }
