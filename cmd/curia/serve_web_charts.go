@@ -1,8 +1,10 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/ZachFara/curia/internal/model"
@@ -25,6 +27,7 @@ func init() {
 type webChart struct {
 	Title string
 	Bars  []webBar
+	Split []webSplitRow // set on the cost-split section, which is a table
 }
 
 // webBar is a row's label and value as text, and its width (0 to 100) in the SVG.
@@ -73,7 +76,20 @@ func webTaskName(key string) string {
 	return key
 }
 
+// webCharts is the bar charts and, after them, the cost split by agent.
 func webCharts(w *serveWeb, c *webCtx) (any, error) {
+	d, err := webBarCharts(w, c)
+	if err != nil {
+		return nil, err
+	}
+	split, err := webCostSplit(w, c)
+	if err != nil {
+		return nil, err
+	}
+	return append(d, split), nil
+}
+
+func webBarCharts(w *serveWeb, c *webCtx) ([]webChart, error) {
 	cfg, err := loadConfig()
 	if err != nil {
 		return nil, err
@@ -129,4 +145,74 @@ func webCharts(w *serveWeb, c *webCtx) (any, error) {
 		}, webTaskName),
 		{Title: "Cost per day, last 7 days", Bars: webBarsOf(dayLabels, dayVals, usd)},
 	}, nil
+}
+
+// webSplitRow is one session of the cost split: its cost and its agent time
+// divided between the outer agent and its sub-agents.
+type webSplitRow struct {
+	Label, Title, Cost, Outer, Subs, Tokens string
+	N                                       int // sub-agents that ran
+}
+
+// webCostSplit is "Cost per session" split by agent over the last day. A
+// sub-agent's own dollars are not recorded (the statusline cost is the whole
+// session's), so the cost is shown once and the split is time and tokens.
+func webCostSplit(w *serveWeb, c *webCtx) (webChart, error) {
+	const day = 24 * time.Hour
+	cfg, err := loadConfig()
+	if err != nil {
+		return webChart{}, err
+	}
+	cost, err := usageHistogram(c.Ctx, w.Store, c.Now, usageHistOpts{By: "session", Since: day})
+	if err != nil {
+		return webChart{}, err
+	}
+	paid := map[string]float64{}
+	for _, r := range cost.Rows {
+		paid[r.Key] = r.Value
+	}
+	items, err := activityItems(c.Ctx, w.Store, c.Now, c.Now.Add(-day), activityRulesFor(cfg.Activity.Rules), max(cfg.Activity.IdleCap, time.Minute), cfg.Activity.TaskTypes, activityOpts{})
+	if err != nil {
+		return webChart{}, err
+	}
+	rows, err := w.Store.ListSubagents(c.Ctx)
+	if err != nil {
+		return webChart{}, err
+	}
+	return webSplitChart(items, rows, paid), nil
+}
+
+// webSplitChart makes one row per session with cost or agent time, dearest first.
+func webSplitChart(items []activityItem, subs map[string][]model.Subagent, paid map[string]float64) webChart {
+	type row struct {
+		webSplitRow
+		usd float64
+	}
+	var out []row
+	for _, it := range items {
+		var sub time.Duration
+		for _, sp := range it.agents {
+			for _, s := range sp {
+				sub += s.End.Sub(s.Start)
+			}
+		}
+		var tok int64
+		for _, r := range subs[it.s.ID] {
+			tok += r.TokensIn + r.TokensOut
+		}
+		if paid[it.s.ID] == 0 && it.agent == 0 && sub == 0 {
+			continue
+		}
+		out = append(out, row{webSplitRow{
+			Label: sessionLabel(it.s), Title: it.s.ID, Cost: usage.CostCell(paid[it.s.ID], true),
+			Outer: usage.ActivityDuration(it.agent), Subs: usage.ActivityDuration(sub),
+			Tokens: usage.TokensCell(int(min(tok, 1<<31-1)), true), N: len(it.agents),
+		}, paid[it.s.ID]})
+	}
+	slices.SortStableFunc(out, func(a, b row) int { return cmp.Compare(b.usd, a.usd) })
+	ch := webChart{Title: "Cost per session by agent, last 24 hours"}
+	for _, r := range out {
+		ch.Split = append(ch.Split, r.webSplitRow)
+	}
+	return ch
 }

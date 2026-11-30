@@ -100,6 +100,7 @@ type servewebLane struct {
 	Href                      string // a sub-agent's lane links to its conversation
 	Tickets, Answers, Reviews int
 	Failed                    int
+	Tokens                    int64 // a sub-agent's input plus output tokens
 	spans                     []usage.Span
 	fails                     []time.Time // interrupted tool calls
 }
@@ -282,6 +283,7 @@ func tlSubLane(s model.Session, id string, spans []usage.Span, rows []model.Suba
 	for _, r := range rows {
 		if r.AgentID == id {
 			label = cmp.Or(r.Description, r.AgentType, label)
+			l.Tokens = r.TokensIn + r.TokensOut
 			break
 		}
 	}
@@ -426,3 +428,11 @@ func (l *servewebLane) CIT() string      { return usage.ActivityDuration(l.CI) }
 func (l *servewebLane) WaitingT() string { return usage.ActivityDuration(l.Waiting) }
 func (l *servewebLane) TaskT() string    { return usage.ActivityDuration(l.Task) }
 func (l *servewebLane) IdleT() string    { return usage.ActivityDuration(l.Idle) }
+
+// TokensT is a sub-agent lane's tokens; a session's lane has none of its own.
+func (l *servewebLane) TokensT() string {
+	if !l.Sub {
+		return ""
+	}
+	return usage.TokensCell(int(min(l.Tokens, 1<<31-1)), true)
+}

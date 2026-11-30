@@ -10,7 +10,30 @@ import (
 
 	"github.com/ZachFara/curia/internal/model"
 	"github.com/ZachFara/curia/internal/store"
+	"github.com/ZachFara/curia/internal/usage"
 )
+
+func TestWebSplitChart(t *testing.T) {
+	t0 := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+	it := activityItem{
+		s: model.Session{ID: "sess-aaaa-1"}, agent: 10 * time.Minute,
+		agents: map[string][]usage.Span{"a1": {{Start: t0, End: t0.Add(3 * time.Minute)}}},
+	}
+	ch := webSplitChart([]activityItem{it, {s: model.Session{ID: "idle"}}},
+		map[string][]model.Subagent{"sess-aaaa-1": {{SubagentStats: model.SubagentStats{TokensIn: 1500, TokensOut: 500}}}},
+		map[string]float64{"sess-aaaa-1": 2.5})
+	if len(ch.Split) != 1 {
+		t.Fatalf("rows = %d, want 1 (the idle free session is skipped)", len(ch.Split))
+	}
+	r := ch.Split[0]
+	if r.N != 1 || r.Subs != usage.ActivityDuration(3*time.Minute) || r.Outer != usage.ActivityDuration(10*time.Minute) || r.Tokens != usage.TokensCell(2000, true) {
+		t.Errorf("row = %+v", r)
+	}
+	var buf bytes.Buffer
+	if err := webScreens.byName("charts").tmpl.ExecuteTemplate(&buf, "panel-main", webView{Data: []webChart{ch}}); err != nil || !strings.Contains(buf.String(), "Sub-agent tokens") {
+		t.Errorf("render: %v %s", err, buf.String())
+	}
+}
 
 // chartsSeed is one ended session on a task: a $12 cost (a $10 sample, then
 // $12 a minute ago) and ten minutes of agent time.
