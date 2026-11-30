@@ -140,3 +140,58 @@ func TestServewebTimelineWindowLinks(t *testing.T) {
 		t.Errorf("ticket marks 6h=%d 24h=%d 7d=%d bad=%d, want 1 2 2 1", marks(def), marks(day), marks(week), marks(bad))
 	}
 }
+
+// Sessions without a task are labeled repo@branch and sorted by repo, then
+// branch; the session id is only a tooltip.
+func TestServewebTimelineSessionLanesByRepoBranch(t *testing.T) {
+	f := servewebNewFix(t, true, "http")
+	ctx := context.Background()
+	at := func(m int) time.Time { return serveT0.Add(time.Duration(m) * time.Minute) }
+	for _, s := range []model.Session{
+		{ID: "a1", Repo: "/r/web", Branch: "main", State: model.StateEnded},
+		{ID: "a2", Repo: "/r/api", Branch: "main", State: model.StateEnded},
+		{ID: "a3", Repo: "/r/api", Branch: "dev", State: model.StateEnded},
+	} {
+		if err := f.st.UpsertSession(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.st.AppendEvent(ctx, model.Event{Kind: model.UserPromptSubmit, SessionID: s.ID, At: at(-30)}, []byte(`{}`)); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.st.AppendEvent(ctx, model.Event{Kind: model.SessionEnd, SessionID: s.ID, At: at(-20)}, []byte(`{}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cookie := f.login(f.device("phone"))
+	page := servewebGet(t, f, cookie, "/timeline")
+	labels := []string{">api@dev<", ">api@main<", ">web@main<"}
+	last := -1
+	for _, l := range labels {
+		i := strings.Index(page, l)
+		if i <= last {
+			t.Errorf("lane %s at %d, after %d", l, i, last)
+		}
+		last = i
+	}
+	if !strings.Contains(page, "<title>a1</title>") {
+		t.Error("the session id is not the lane tooltip")
+	}
+}
+
+// The legend has a swatch for every color and shape the drawing uses.
+func TestServewebTimelineLegendSwatches(t *testing.T) {
+	f := servewebNewFix(t, true, "http")
+	servewebLanesSeed(t, f)
+	cookie := f.login(f.device("phone"))
+	page := servewebGet(t, f, cookie, "/timeline")
+	for _, c := range []string{"working", "waiting", "idle", "ticket", "answer", "review", "now"} {
+		if !strings.Contains(page, `class="sw `+c+`"`) {
+			t.Errorf("no legend swatch for %q", c)
+		}
+	}
+	for _, name := range []string{"working on it", "waiting on you", "idle", "ticket raised", "answered", "review opened"} {
+		if !strings.Contains(page, name) {
+			t.Errorf("legend does not name %q", name)
+		}
+	}
+}

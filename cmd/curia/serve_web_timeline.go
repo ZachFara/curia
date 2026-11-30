@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -47,6 +48,8 @@ type servewebMark struct {
 
 type servewebLane struct {
 	Label                     string
+	Title                     string // the tooltip: a session's short id
+	key                       string // sorts a session lane: repo, then branch
 	Y                         int
 	Group                     string
 	Bars                      []servewebBar
@@ -149,7 +152,7 @@ func tlBuild(w *serveWeb, c *webCtx, span time.Duration) ([]*servewebLane, error
 		return nil, err
 	}
 	byKey := map[string]*servewebLane{}
-	var lanes []*servewebLane
+	var lanes, loose []*servewebLane
 	for _, k := range cards {
 		g := tlGroupOf(k.Status, len(k.WaitingOn) > 0)
 		l := &servewebLane{Group: g, Label: servewebText(k.Task.ID+" "+k.Task.Title, 40)}
@@ -161,12 +164,14 @@ func tlBuild(w *serveWeb, c *webCtx, span time.Duration) ([]*servewebLane, error
 		if byKey[key] == nil || key == "" {
 			key = it.s.ID
 			if byKey[key] == nil {
-				byKey[key] = &servewebLane{Group: tlGroups[6], Label: servewebText(it.s.ID, 20)}
-				lanes = append(lanes, byKey[key])
+				byKey[key] = &servewebLane{Group: tlGroups[6], Label: sessionLabel(it.s), Title: shortSessionID(it.s.ID), key: it.s.Repo + "\x00" + it.s.Branch}
+				loose = append(loose, byKey[key])
 			}
 		}
 		byKey[key].spans = append(byKey[key].spans, it.t.Spans...)
 	}
+	slices.SortStableFunc(loose, func(a, b *servewebLane) int { return cmp.Compare(a.key, b.key) })
+	lanes = append(lanes, loose...)
 	for _, e := range evs {
 		l := byKey[e.TaskID]
 		if l == nil {
@@ -199,6 +204,17 @@ func tlGroupOf(st model.TaskStatus, blocked bool) string {
 	}
 	return "Other tasks"
 }
+
+// sessionLabel names a session without a task by its repository and branch.
+func sessionLabel(s model.Session) string {
+	name := filepath.Base(s.Repo)
+	if s.Branch != "" {
+		name += "@" + s.Branch
+	}
+	return servewebText(name, 40)
+}
+
+func shortSessionID(id string) string { return id[:min(8, len(id))] }
 
 func tlX(at, since time.Time, span time.Duration) int {
 	f := float64(at.Sub(since)) / float64(span)
