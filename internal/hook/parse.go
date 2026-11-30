@@ -15,10 +15,14 @@ import (
 	"time"
 
 	"github.com/ZachFara/curia/internal/model"
+	"github.com/ZachFara/curia/internal/sanitize"
 )
 
 // maxToolTargetRunes caps Event.ToolTarget.
 const maxToolTargetRunes = 60
+
+// maxFailureReasonRunes caps the sanitized error text of a failure event.
+const maxFailureReasonRunes = 100
 
 // maxEndReasonBytes caps Event.EndReason, as the store caps a stored end
 // reason (Ruling 117).
@@ -33,6 +37,7 @@ var knownKinds = map[model.EventKind]bool{
 	model.SessionStart: true, model.UserPromptSubmit: true, model.PreToolUse: true,
 	model.PostToolUse: true, model.Notification: true, model.Stop: true,
 	model.SubagentStop: true, model.SessionEnd: true,
+	model.PostToolUseFailure: true, model.StopFailure: true,
 }
 
 // Parse reads a hook payload into an Event of the given kind, in pane, at
@@ -40,7 +45,8 @@ var knownKinds = map[model.EventKind]bool{
 // notification_type, on SessionStart model and source, on UserPromptSubmit
 // prompt, on Stop last_assistant_message and the running subagents of
 // background_tasks, on SubagentStop whether agent_type is present and
-// empty, and on SessionEnd reason (see endReason);
+// empty, on SessionEnd reason (see endReason), and on a failure event its
+// error text as Message, sanitized (MIT-437);
 // ToolTarget is the first present of tool_input.file_path,
 // tool_input.pattern or tool_input.command, cut to 60 runes. A field that is
 // missing or not a string reads as empty. Parse fails on an unknown kind, a
@@ -92,11 +98,24 @@ func Parse(kind model.EventKind, payload []byte, pane string, now time.Time) (mo
 		ev.AgentTranscript = str(fields["agent_transcript_path"])
 	case model.SessionEnd:
 		ev.EndReason = endReason(fields["reason"])
+	case model.PostToolUseFailure, model.StopFailure:
+		ev.Message = sanitize.Line(str(fields["error"]), maxFailureReasonRunes)
 	}
 	if ev.SessionID == "" {
 		return model.Event{}, fmt.Errorf("%s payload has no session_id", kind)
 	}
 	return ev, nil
+}
+
+// storedPayload is what the store keeps of a payload: a failure event keeps
+// only its tool and sanitized reason (its error text is untrusted), every
+// other event keeps the payload as it came.
+func storedPayload(ev model.Event, payload []byte) []byte {
+	if ev.Kind != model.PostToolUseFailure && ev.Kind != model.StopFailure {
+		return payload
+	}
+	b, _ := json.Marshal(map[string]string{"tool": sanitize.Line(ev.ToolName, 60), "reason": ev.Message})
+	return b
 }
 
 // runningSubagents counts the entries of a Stop's background_tasks whose

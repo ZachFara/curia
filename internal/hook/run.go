@@ -112,7 +112,7 @@ func Run(ctx context.Context, kind model.EventKind, payload []byte, env Env, st 
 	defer decideAfter(ctx, &res, ev, payload, env.TaskID, st, cfg) // a PreToolUse's decision, after the update whatever it returned
 	ev.TaskID, ev.Agent = env.TaskID, env.Agent
 	var start *startInfo
-	if err = st.AppendEvent(ctx, ev, payload); err != nil {
+	if err = st.AppendEvent(ctx, ev, storedPayload(ev, payload)); err != nil {
 		return Result{}, err
 	}
 	// A compaction's SessionStart (Rulings 74 and 74a) starts only a session

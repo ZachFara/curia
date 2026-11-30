@@ -427,6 +427,23 @@ func TestActivityInterruptedToolIsFailed(t *testing.T) {
 	}
 }
 
+// A failed tool call ends its interval like a PostToolUse, and a failed turn
+// is a waiting stop; both count as failures (MIT-437).
+func TestActivityFailureEventsEndAndCount(t *testing.T) {
+	fail := ev(model.PostToolUseFailure, 20, "", "")
+	fail.Interrupted = true
+	stop := ev(model.StopFailure, 40, "", "")
+	stop.Interrupted = true
+	evs := []ActivityEvent{ev(model.UserPromptSubmit, 0, "", ""), ev(model.PreToolUse, 10, "Bash", "go test"), fail, stop}
+	a := ClassifyActivity(evs, mustRules(t), ActivityOpts{IdleCap: time.Hour, Now: actAt(100)})
+	if got := a.ByClass[ClassTesting]; got != 10*time.Second {
+		t.Errorf("testing time = %v, want 10s: the failed call must end its interval", got)
+	}
+	if len(a.Failed) != 2 || !a.Failed[0].Equal(actAt(20)) || !a.Failed[1].Equal(actAt(40)) {
+		t.Errorf("Failed = %v, want [%v %v]", a.Failed, actAt(20), actAt(40))
+	}
+}
+
 // subagent is a sub-agent that started at 12 seconds and ended at end (zero: still running).
 func subagent(end int) Span {
 	s := Span{Start: actAt(12)}
