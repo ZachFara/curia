@@ -1,4 +1,4 @@
 {{define "body"}}<div data-panel="charts/main">{{template "panel-main" .}}</div>{{end}}
 {{define "panel-main"}}{{range .Data}}<section class="chart"><h2>{{.Title}}</h2>
-{{range .Bars}}<div class="bar"><span class="lbl">{{.Label}}</span><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y="0" width="{{.Width}}" height="10"/></svg><span class="val">{{.Value}}</span></div>
+{{range .Bars}}<div class="bar"><span class="lbl" title="{{.Title}}">{{.Label}}</span><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y="0" width="{{.Width}}" height="10"/></svg><span class="val">{{.Value}}</span></div>
 {{else}}<p class="empty">No data in this window.</p>{{end}}</section>{{end}}{{end}}
