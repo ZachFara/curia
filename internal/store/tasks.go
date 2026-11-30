@@ -121,10 +121,10 @@ func commitTask(ctx context.Context, tx *sql.Tx, id string) (model.Task, error) 
 }
 
 // checkStored refuses a status that is derived rather than stored (plan
-// section 4.4): only backlog, ready and dropped are written.
+// section 4.4): only backlog, ready, done (Cairn Done) and dropped are written.
 func checkStored(st model.TaskStatus) error {
 	switch st {
-	case model.TaskBacklog, model.TaskReady, model.TaskDropped:
+	case model.TaskBacklog, model.TaskReady, model.TaskDone, model.TaskDropped:
 		return nil
 	}
 	return fmt.Errorf("status %q is not a stored task status", st)

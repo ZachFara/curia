@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -29,8 +30,9 @@ const (
 	// cairnLimit bounds the whole import, and cairnCallLimit one CLI call.
 	cairnLimit     = 2 * time.Minute
 	cairnCallLimit = 20 * time.Second
-	// cairnImportStatuses are the Cairn statuses that are imported: work not started, and work Cairn already shows In Progress.
-	cairnImportStatuses = "Backlog,Todo,In Progress"
+	// cairnImportStatuses are the Cairn statuses that are imported: work not started, and work Cairn shows underway.
+	// Done, Canceled and Duplicate are not listed; cairnClose reads them one by one.
+	cairnImportStatuses = "Backlog,Inbox,Someday,Todo,Next,In Progress,Delegated,In Review"
 )
 
 // --cairn and --project; tests reset them.
@@ -191,7 +193,7 @@ func cairnStoreOne(ctx context.Context, st *store.Store, is task.CairnIssue, bef
 	f, reason := task.CairnMap(is)
 	t, ps := taskCheck(model.Task{
 		Title: f.Title, Body: f.Body, Tags: f.Tags, Priority: f.Priority, Points: f.Points, Repo: repo, BaseBranch: base,
-		Status: model.TaskBacklog, Source: model.SourceCairn, SourceRef: is.Key, CreatedAt: now,
+		Status: cmp.Or(is.Stored(), model.TaskBacklog), Source: model.SourceCairn, SourceRef: is.Key, CreatedAt: now,
 	}, nil)
 	if reason == "" && len(ps) > 0 {
 		reason = sanitize.Line(ps[0].Field+" "+ps[0].Problem, 200)
@@ -204,6 +206,11 @@ func cairnStoreOne(ctx context.Context, st *store.Store, is task.CairnIssue, bef
 	if err != nil {
 		return row, s, false, err
 	}
+	if !created {
+		if s, err = cairnFollowStatus(ctx, st, s, is.Stored()); err != nil {
+			return row, s, false, err
+		}
+	}
 	switch {
 	case created:
 		row.outcome = linearImported
@@ -214,6 +221,16 @@ func cairnStoreOne(ctx context.Context, st *store.Store, is task.CairnIssue, bef
 	}
 	row.note = s.ID + " " + s.Title
 	return row, s, true, nil
+}
+
+// cairnFollowStatus moves a stored task to the status Cairn maps to (want, "" for none). A dropped task
+// stays dropped (Curia's own call, or Cairn closed it), and Cairn Backlog never takes a task back from ready:
+// the owner readied it here.
+func cairnFollowStatus(ctx context.Context, st *store.Store, s model.Task, want model.TaskStatus) (model.Task, error) {
+	if want == "" || want == s.Status || s.Status == model.TaskDropped || (want == model.TaskBacklog && s.Status == model.TaskReady) {
+		return s, nil
+	}
+	return st.UpdateTask(ctx, s.ID, func(t model.Task) (model.Task, error) { t.Status = want; return t, nil })
 }
 
 // cairnSetNeeds sets each stored task's needs to the tasks of the blocking keys, plus the old needs that

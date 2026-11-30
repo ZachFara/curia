@@ -36,7 +36,7 @@ func TestCairnSyncImportsNewInProgressTicketOnInterval(t *testing.T) {
 		t.Fatal(err)
 	}
 	taskImportedByRef(t, db, 2)
-	if !strings.Contains(cairnRead(t, calls), "--status Backlog,Todo,In Progress") {
+	if !strings.Contains(cairnRead(t, calls), "--status Backlog,Inbox,Someday,Todo,Next,In Progress,Delegated,In Review") {
 		t.Errorf("list did not ask for In Progress:\n%s", cairnRead(t, calls))
 	}
 	before := cairnRead(t, calls)
@@ -54,7 +54,7 @@ func TestCairnSyncCairnClosingWins(t *testing.T) {
 	for _, c := range []struct{ name, status string }{
 		{"done", `"status":"Done"`},
 		{"canceled", `"status":"Canceled"`},
-		{"someday", `"status":"Someday"`},
+		{"duplicate", `"status":"Duplicate"`},
 		{"archived", `"status":"Todo","archived_at":"2026-11-29T10:00:00Z"`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -71,8 +71,12 @@ func TestCairnSyncCairnClosingWins(t *testing.T) {
 				t.Fatal(err)
 			}
 			by := taskImportedByRef(t, db, 2)
-			if by["MIT-1"].Status != model.TaskDropped || by["MIT-2"].Status == model.TaskDropped {
-				t.Errorf("MIT-1 %s, MIT-2 %s; want MIT-1 dropped only", by["MIT-1"].Status, by["MIT-2"].Status)
+			want := model.TaskDropped
+			if c.name == "done" {
+				want = model.TaskDone
+			}
+			if by["MIT-1"].Status != want || by["MIT-2"].Status == model.TaskDropped {
+				t.Errorf("MIT-1 %s, MIT-2 %s; want MIT-1 %s only", by["MIT-1"].Status, by["MIT-2"].Status, want)
 			}
 		})
 	}
@@ -127,5 +131,78 @@ func TestCairnSyncFailureIsLoggedNotReturned(t *testing.T) {
 	}
 	if env.lastCairnSync.IsZero() {
 		t.Error("a failed sync did not wait for the next interval")
+	}
+}
+
+// Each Cairn status of a listed issue lands on its Curia status (MIT-459). A task starts at the mapped status;
+// a later sync follows Cairn, except that Cairn Backlog never takes a task back from ready, and a dropped task stays dropped.
+func TestCairnSyncMapsEachStatus(t *testing.T) {
+	for _, c := range []struct {
+		cairn string
+		want  model.TaskStatus
+	}{
+		{"Backlog", model.TaskBacklog},
+		{"Inbox", model.TaskBacklog},
+		{"Someday", model.TaskBacklog},
+		{"Todo", model.TaskBacklog},
+		{"Next", model.TaskReady},
+		{"In Progress", model.TaskReady},
+		{"In Review", model.TaskReady},
+		{"Done", model.TaskDone},
+		{"Canceled", model.TaskDropped},
+		{"Duplicate", model.TaskDropped},
+	} {
+		t.Run(c.cairn, func(t *testing.T) {
+			db := cairnHome(t)
+			repo := taskRepo(t, "main")
+			files := maps.Clone(cairnFiles)
+			files["get-MIT-1.json"] = `{"id":11,"key":"MIT-1","title":"first","description":"b","priority":2,"labels":["For AI"],"status":"` + c.cairn + `"}`
+			cli, _ := cairnFake(t, files, false)
+			env := syncEnv(t, db, cli, repo, false)
+			if err := env.cairnSync(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if got := taskImportedByRef(t, db, 2)["MIT-1"].Status; got != c.want {
+				t.Errorf("Cairn %s stored as %s, want %s", c.cairn, got, c.want)
+			}
+		})
+	}
+}
+
+func TestCairnSyncFollowsCairnStatusLater(t *testing.T) {
+	db := cairnHome(t)
+	repo := taskRepo(t, "main")
+	cli, _ := cairnFake(t, cairnFiles, false)
+	env := syncEnv(t, db, cli, repo, false)
+	ctx := context.Background()
+	if err := env.cairnSync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	by := taskImportedByRef(t, db, 2)
+	run := func(status string) {
+		t.Helper()
+		files := maps.Clone(cairnFiles)
+		files["get-MIT-2.json"] = `{"id":12,"key":"MIT-2","title":"second","description":"brief two","priority":3,"labels":["For AI"],"status":"` + status + `"}`
+		cli2, _ := cairnFake(t, files, false)
+		env.cfg.Cairn.CLI, env.lastCairnSync = cli2, time.Time{}
+		if err := env.cairnSync(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	two := by["MIT-2"].ID
+	run("In Progress")
+	if got := taskImportedByRef(t, db, 2)["MIT-2"].Status; got != model.TaskReady {
+		t.Fatalf("after In Progress: %s, want ready", got)
+	}
+	run("Backlog")
+	if got := taskImportedByRef(t, db, 2)["MIT-2"].Status; got != model.TaskReady {
+		t.Errorf("Cairn Backlog took ready back to %s", got)
+	}
+	if _, err := env.st.UpdateTask(ctx, two, func(x model.Task) (model.Task, error) { x.Status = model.TaskDropped; return x, nil }); err != nil {
+		t.Fatal(err)
+	}
+	run("In Progress")
+	if got := taskImportedByRef(t, db, 2)["MIT-2"].Status; got != model.TaskDropped {
+		t.Errorf("a dropped task came back as %s", got)
 	}
 }
