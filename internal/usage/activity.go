@@ -172,8 +172,8 @@ type ActivityEvent struct {
 	Listed     []string
 	HasList    bool
 	Prompt     string
-	// Interrupted is a PostToolUse whose tool_response says the call was
-	// interrupted (the only failure signal the stored hooks carry).
+	// Interrupted marks a failure: a PostToolUse whose tool_response says the
+	// call was interrupted, a PostToolUseFailure, or a StopFailure (MIT-437).
 	Interrupted bool
 }
 
@@ -524,7 +524,7 @@ func (r *activityRun) step(e ActivityEvent, rules *ActivityRules) {
 		r.bash = r.bash || e.Tool == "Bash"
 		r.capped = false
 		r.depth++
-	case model.PostToolUse:
+	case model.PostToolUse, model.PostToolUseFailure: // a failed call still ends its interval
 		r.noteFailed(e)
 		switch {
 		case r.depth == 0: // a Post with no open Pre
@@ -539,7 +539,8 @@ func (r *activityRun) step(e ActivityEvent, rules *ActivityRules) {
 		if r.cur != ClassWaitingMe || !r.capped {
 			r.cur, r.capped = ClassWaitingMe, false
 		}
-	case model.Stop, model.SessionStart:
+	case model.Stop, model.StopFailure, model.SessionStart:
+		r.noteFailed(e)
 		if !r.wake || e.Kind == model.SessionStart {
 			r.capLeft, r.wake = r.o.IdleCap, false
 		}

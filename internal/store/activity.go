@@ -37,13 +37,14 @@ func (s *Store) ActivityEvents(ctx context.Context, since time.Time, sessionID s
          SELECT json_extract(j.value, '$.id') AS id FROM json_each(p, '$.background_tasks') j
          WHERE j.type = 'object' AND json_type(j.value, '$.id') = 'text' AND length(json_extract(j.value, '$.id')) <= 64 LIMIT 64)), '') END,
   CASE WHEN kind = ?4 AND json_type(p, '$.prompt') = 'text' THEN substr(json_extract(p, '$.prompt'), 1, 400) END,
-  CASE WHEN kind = ?2 AND json_type(p, '$.tool_response.interrupted') = 'true' THEN 1 ELSE 0 END,
+  CASE WHEN kind IN (?10, ?11) OR (kind = ?2 AND json_type(p, '$.tool_response.interrupted') = 'true') THEN 1 ELSE 0 END,
   CASE WHEN json_type(p, '$.agent_id') = 'text' AND length(json_extract(p, '$.agent_id')) <= 64 THEN json_extract(p, '$.agent_id') END
 FROM (SELECT session_id, kind, at, id, CASE WHEN json_valid(payload) THEN payload END AS p FROM events
-      WHERE at >= ?5 AND kind IN (?6, ?4, ?1, ?2, ?7, ?3, ?8) AND (?9 = '' OR session_id = ?9))
+      WHERE at >= ?5 AND kind IN (?6, ?4, ?1, ?2, ?7, ?3, ?8, ?10, ?11) AND (?9 = '' OR session_id = ?9))
 ORDER BY session_id, id`,
 		model.PreToolUse, model.PostToolUse, model.Stop, model.UserPromptSubmit, formatTime(since),
-		model.SessionStart, model.Notification, model.SessionEnd, sessionID)
+		model.SessionStart, model.Notification, model.SessionEnd, sessionID,
+		model.PostToolUseFailure, model.StopFailure)
 	if err != nil {
 		return nil, fmt.Errorf("store: read activity events: %w", err)
 	}

@@ -29,6 +29,9 @@ const (
 	Stop             EventKind = "Stop"
 	SubagentStop     EventKind = "SubagentStop"
 	SessionEnd       EventKind = "SessionEnd"
+	// A tool call that failed (non-zero exit, interrupt) and a turn that ended on an API error (MIT-437).
+	PostToolUseFailure EventKind = "PostToolUseFailure"
+	StopFailure        EventKind = "StopFailure"
 )
 
 // Session is one row of the store: an agent session and its latest state.

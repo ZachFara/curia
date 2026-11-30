@@ -27,7 +27,7 @@ import (
 // hookEvents are the Claude Code hook names Curia registers for.
 var hookEvents = []string{
 	"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse",
-	"Notification", "Stop", "SubagentStop", "SessionEnd",
+	"Notification", "Stop", "SubagentStop", "SessionEnd", "PostToolUseFailure", "StopFailure",
 }
 
 // Hooks adds Curia's hook entry for each event to the settings file at
