@@ -57,6 +57,16 @@ func TestCodeRendersConversation(t *testing.T) {
 	}
 }
 
+func TestCodeSideListMarksCurrent(t *testing.T) {
+	f, cookie, _ := codeFix(t, true, `{"type":"user","message":{"content":"hi"}}`+"\n")
+	body := f.do(http.MethodGet, "/code/s1", cookie, nil).body
+	for _, want := range []string{`<details class="sessions" open>`, `<a href="/code/s1" aria-current="page"><span class="st g" data-s="working">`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("side list lacks %q", want)
+		}
+	}
+}
+
 func TestCodeWindowAndBefore(t *testing.T) {
 	var b strings.Builder
 	for i := range 250 {

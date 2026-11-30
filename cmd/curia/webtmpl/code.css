@@ -74,6 +74,15 @@ progress.gauge::-moz-progress-bar{background:var(--text)}
 .pick::after{content:"";position:absolute;right:9px;top:50%;width:5px;height:5px;margin-top:-4px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg);pointer-events:none}
 .send-btn{margin-left:4px;padding:0 14px}
 .meta>span:not(.pill):not(.gap){padding:0 4px}
+/* rail session list: rows 30px; it replaces the dropdown at desktop width */
+.side .sess{padding:8px 8px 10px}
+.sessions summary{height:26px;display:flex;align-items:center;padding:0 8px;cursor:pointer;font-size:12px;font-weight:500;color:var(--muted)}
+.sessions nav a{display:flex;align-items:center;gap:8px;min-height:30px;padding:0 8px;border-radius:var(--rc);color:var(--text)}
+.sessions nav a:hover{background:var(--hover);text-decoration:none}
+.sessions nav a[aria-current]{background:var(--active)}
+.sessions .lb{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sessions .st{flex:none;font-size:12px;min-width:84px}
+@media(min-width:1101px){.code .top2{display:none}}
 @media(max-width:1100px){.code{display:block}.side{position:static;margin:20px 0 0}.chat,.code .bar{max-width:none}}
 
 /* Status pill: a 7x7 dot grid and a word. The colours are registered properties, so a state change eases over 800ms. */

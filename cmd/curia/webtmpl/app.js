@@ -18,6 +18,16 @@
     });
     needs(h.dataset.needs, h.dataset.title);
   }
+  // The sessions list in the Code rail remembers open/closed per viewer; the panel swap rebuilds it, so reapply.
+  function rail() {
+    var d = document.querySelector('details.sessions');
+    try { if (d && localStorage.getItem('curia.sessions') === 'closed') d.open = false; } catch (e) {}
+  }
+  document.addEventListener('toggle', function (e) {
+    if (!e.target.matches || !e.target.matches('details.sessions')) return;
+    try { localStorage.setItem('curia.sessions', e.target.open ? 'open' : 'closed'); } catch (x) {}
+  }, true);
+  rail();
   function refetch(name) {
     document.querySelectorAll('[data-panel]').forEach(function (el) {
       var p = el.getAttribute('data-panel');
@@ -31,6 +41,7 @@
           el.innerHTML = t;
           header(el);
           keep();
+          rail();
           // The big status pill lives outside the panel so its colours can ease; copy the new state onto it.
           var pill = document.getElementById('pill'), n = el.querySelector('[data-pill]');
           if (pill && n) {
