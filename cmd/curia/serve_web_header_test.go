@@ -34,6 +34,9 @@ func TestServewebHeaderShowsCountsNeedsAndSpend(t *testing.T) {
 			t.Errorf("page lacks %q", want)
 		}
 	}
+	if want := `data-needs-path="/decisions/` + d.ID + `"`; !strings.Contains(b, want) { // a notification click opens the item
+		t.Errorf("page lacks %s", want)
+	}
 	p := servewebBody(t, f.do(http.MethodGet, "/p/header/bar", cookie, nil))
 	if !strings.Contains(p, `data-badge-for="/decisions"`) || !strings.Contains(p, `$12.00 today`) {
 		t.Errorf("panel = %s (decision %s)", p, d.ID)

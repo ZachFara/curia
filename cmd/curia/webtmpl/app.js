@@ -3,11 +3,12 @@
 (function () {
   var timer = null;
   // Header: badges on the nav tabs, the body's needs attributes, and (in the Mac app) a message with the count.
-  function needs(n, title) {
+  function needs(n, title, path) {
     document.body.dataset.needs = n;
     document.body.dataset.needsTitle = title;
+    document.body.dataset.needsPath = path || '';
     var m = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.curia;
-    if (m) m.postMessage({ needs: +n || 0, title: title });
+    if (m) m.postMessage(path ? { needs: +n || 0, title: title, path: path } : { needs: +n || 0, title: title });
   }
   function header(el) {
     var h = el.querySelector('[data-needs]');
@@ -16,7 +17,7 @@
       var i = el.querySelector('[data-badge-for="' + b.dataset.badge + '"]'), n = i ? i.textContent : '';
       b.textContent = n; b.hidden = !n;
     });
-    needs(h.dataset.needs, h.dataset.title);
+    needs(h.dataset.needs, h.dataset.title, h.dataset.path);
   }
   // The sessions list in the Code rail remembers open/closed per viewer; the panel swap rebuilds it, so reapply.
   function rail() {
@@ -135,7 +136,7 @@
     else return;
     e.preventDefault();
   });
-  needs(document.body.dataset.needs, document.body.dataset.needsTitle);
+  needs(document.body.dataset.needs, document.body.dataset.needsTitle, document.body.dataset.needsPath);
   if (!document.querySelector('[data-panel]')) return;
   if (!window.EventSource) { poll(); return; }
   var es = new EventSource('/events');

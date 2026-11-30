@@ -265,7 +265,8 @@ func (w *serveWeb) pageFailed(rw http.ResponseWriter, r *http.Request, route str
 		return
 	}
 	w.Log.Error("serve: web page failed", "path", route, "err", sanitize.Line(err.Error(), 200))
-	w.text(rw, r, route, http.StatusInternalServerError, "internal")
+	// The raw error is in the log only (MIT-458); the page says what failed and what to do.
+	w.text(rw, r, route, http.StatusInternalServerError, "Curia could not load this page. Reload to try again; the error is in the log.")
 }
 
 // takeFlash is the last write's result, shown once.

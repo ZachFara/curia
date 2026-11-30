@@ -29,6 +29,18 @@ func TestServewebTodayShowsAgentWork(t *testing.T) {
 	}
 }
 
+// MIT-462: Today names the needs-you session that has waited longest.
+func TestServewebTodayLongestWait(t *testing.T) {
+	f := servewebNewFix(t, true, "http")
+	cookie := f.login(f.device("phone"))
+	servewebSeedSession(t, f, model.Session{ID: "sn1", State: model.StateWaiting, Repo: "/r/api", Branch: "main", UpdatedAt: serveT0.Add(-5 * time.Minute), StartedAt: serveT0.Add(-time.Hour)})
+	servewebSeedSession(t, f, model.Session{ID: "sn2", State: model.StateWaiting, Repo: "/r/web", Branch: "main", UpdatedAt: serveT0.Add(-12 * time.Minute), StartedAt: serveT0.Add(-time.Hour)})
+	page := servewebGet(t, f, cookie, "/")
+	if !strings.Contains(page, "Longest wait: ") || !strings.Contains(page, "waiting 12m") {
+		t.Errorf("today lacks the longest wait (12m): %s", page)
+	}
+}
+
 func TestServewebTodayAwayCard(t *testing.T) {
 	f := servewebWFix(t)
 	cookie := f.login(f.device("phone"))
