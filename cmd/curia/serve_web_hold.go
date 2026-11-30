@@ -108,8 +108,7 @@ func (w *serveWeb) heldRoute(rw http.ResponseWriter, r *http.Request, route stri
 	}
 	text, err := wr.Prepare(w, c, r.PostForm)
 	if err != nil { // the reason goes back on the page, not into a text reply
-		plain, detail := webPlainError("That action was not held", err)
-		w.setFlash(key, plain, detail, now)
+		w.setFlash(key, servewebText("not held: "+err.Error(), 300), "", now) // Prepare's reasons are Curia's own words
 		rw.Header().Set("Location", back)
 		w.reply(rw, r, route, http.StatusSeeOther, "", nil)
 		return
