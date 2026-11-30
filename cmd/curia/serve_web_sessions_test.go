@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -86,5 +87,57 @@ func TestServewebTodayScreen(t *testing.T) {
 	}
 	if b := servewebGet(t, f, cookie, "/board"); !strings.Contains(b, "READY") {
 		t.Error("/board is not the board")
+	}
+}
+
+func TestServewebSessionsSortAndColumns(t *testing.T) {
+	f := servewebNewFix(t, true, "http")
+	cookie := f.login(f.device("phone"))
+	mk := func(id string, cost float64, cwd string) model.Session {
+		return model.Session{
+			ID: id, State: model.StateIdle, Repo: "/r/api", Branch: "main", Cwd: cwd, Model: "opus",
+			CostUSD: cost, CostKnown: true, TmuxSession: "work", TmuxWindow: "2",
+			SeenAt: serveT0, StartedAt: serveT0.Add(-time.Hour), UpdatedAt: serveT0.Add(-time.Minute),
+		}
+	}
+	home, _ := os.UserHomeDir()
+	servewebSeedSession(t, f, mk("ca", 5, "/r/api/internal/x"))
+	servewebSeedSession(t, f, mk("cb", 1, home+"/scratch"))
+	ctx := context.Background()
+	for id, usd := range map[string]float64{"ca": 5, "cb": 1} {
+		if _, err := f.st.Ingest(ctx, store.Reading{SessionID: id, CostUSD: &usd}, serveT0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := f.st.CreateDecision(ctx, model.Decision{
+		SessionID: "ca", Repo: "/r/api", Question: "q?", Options: []model.Option{{Key: "A", Label: "a"}},
+		Recommendation: "A", Reversibility: model.ReversCostly, Mode: model.ModeBlocking, Scope: model.ScopeRepo,
+		Status: model.StatusOpen, ArgsHash: "h1", Delivery: model.DeliveryNone, CreatedAt: serveT0,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	pos := func(page, id string) int { return strings.Index(page, `id="s-`+id+`"`) }
+	desc := servewebGet(t, f, cookie, "/sessions?sort=cost&dir=desc")
+	if pos(desc, "ca") < 0 || pos(desc, "ca") > pos(desc, "cb") {
+		t.Errorf("cost desc: ca should come before cb")
+	}
+	asc := servewebGet(t, f, cookie, "/sessions?sort=cost&dir=asc")
+	if pos(asc, "cb") > pos(asc, "ca") {
+		t.Errorf("cost asc: cb should come before ca")
+	}
+	if !strings.Contains(asc, `href="/sessions?sort=cost&amp;dir=desc"`) {
+		t.Error("the active header does not link to the opposite direction")
+	}
+	for _, want := range []string{`href="/session/ca"`, `href="/sessions?sort=repo&amp;dir=asc"`, "Open decisions", "Directory", "work:2", "~"} {
+		if !strings.Contains(desc, want) && !strings.Contains(asc, want) {
+			t.Errorf("sessions page lacks %q", want)
+		}
+	}
+	if !strings.Contains(desc, "internal/x") {
+		t.Error("the directory is not shown relative to the repository")
+	}
+	if got := servewebGet(t, f, cookie, "/sessions?sort=bogus"); pos(got, "ca") > pos(got, "cb") {
+		t.Error("an unknown sort key should keep the default order")
 	}
 }
