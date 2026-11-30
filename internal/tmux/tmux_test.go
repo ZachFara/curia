@@ -1165,7 +1165,7 @@ func TestNewWindowAcceptsLimits(t *testing.T) {
 		w.Command = append(w.Command, strings.Repeat("é", 2048))
 	}
 	c, r := recordingClient()
-	r.out = "%3\t" + w.Session + "\t@3\t1794437573\t77\t" + w.Name + "\n"
+	r.out = "%3\t" + w.Session + "\t@3\t1794437573\t77\t3\t" + w.Name + "\n"
 	if _, err := c.NewWindow(context.Background(), w); err != nil {
 		t.Fatalf("NewWindow at the limits: %v", err)
 	}
@@ -1178,7 +1178,7 @@ func TestNewWindowAcceptsLimits(t *testing.T) {
 	for _, one := range []string{"true", "/usr/bin/true", "a-b_c.d@e:f+g"} {
 		w.Command = []string{one}
 		c, r = recordingClient()
-		r.out = "%3\t" + w.Session + "\t@3\t1794437573\t77\t" + w.Name + "\n"
+		r.out = "%3\t" + w.Session + "\t@3\t1794437573\t77\t3\t" + w.Name + "\n"
 		if _, err := c.NewWindow(context.Background(), w); err != nil || len(r.runs) != 2 {
 			t.Errorf("NewWindow with command [%q] = %v after %d runs, want it accepted", one, err, len(r.runs))
 		}
@@ -1238,12 +1238,12 @@ func TestNewWindowInvocations(t *testing.T) {
 		{name: "new-session fails otherwise", errs: []error{absent, other}, want: [][]string{has, newSession}},
 		{name: "new-window fails", errs: []error{nil, other}, want: [][]string{has, newWindow}},
 	} {
-		r := &windowRunner{errs: tc.errs, out: "%7\tapi\t@4\t1794437573\t77\tT-1\n"}
+		r := &windowRunner{errs: tc.errs, out: "%7\tapi\t@4\t1794437573\t77\t4\tT-1\n"}
 		p, err := (&execClient{runner: r.run}).NewWindow(context.Background(), w)
 		if !reflect.DeepEqual(r.runs, tc.want) {
 			t.Errorf("%s: runs = %q\nwant %q", tc.name, r.runs, tc.want)
 		}
-		if tc.ok && (err != nil || p != (Pane{ID: "%7", Session: "api", WindowID: "@4", ServerStart: time.Unix(1794437573, 0), PID: 77, WindowName: "T-1"})) {
+		if tc.ok && (err != nil || p != (Pane{ID: "%7", Session: "api", WindowID: "@4", ServerStart: time.Unix(1794437573, 0), PID: 77, WindowIndex: 4, WindowName: "T-1"})) {
 			t.Errorf("%s: NewWindow = %+v, %v", tc.name, p, err)
 		}
 		if !tc.ok && err == nil {
@@ -1256,7 +1256,7 @@ func TestNewWindowInvocations(t *testing.T) {
 		}
 	}
 	// The printed line must be one pane.
-	for _, out := range []string{"", "\t\t\t\t\n", "%7\tapi\t@4\t1794437573\t77\tT-1\n%8\tapi\t@5\t1794437573\t78\tT-1\n"} {
+	for _, out := range []string{"", "\t\t\t\t\n", "%7\tapi\t@4\t1794437573\t77\t4\tT-1\n%8\tapi\t@5\t1794437573\t78\t5\tT-1\n"} {
 		r := &windowRunner{out: out}
 		if p, err := (&execClient{runner: r.run}).NewWindow(context.Background(), w); err == nil {
 			t.Errorf("printed %q: NewWindow = %+v, want an error", out, p)
