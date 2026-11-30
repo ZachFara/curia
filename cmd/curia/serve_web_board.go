@@ -2,18 +2,23 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"hash/fnv"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ZachFara/curia/internal/config"
 	"github.com/ZachFara/curia/internal/model"
+	"github.com/ZachFara/curia/internal/store"
 	"github.com/ZachFara/curia/internal/task"
+	"github.com/ZachFara/curia/internal/transcript"
 	"github.com/ZachFara/curia/internal/usage"
 )
 
@@ -39,6 +44,10 @@ type servewebCard struct {
 	Agent                     []servewebAgent
 	Cost, Time, Review        string // "" when unknown or the toggle is off
 	Points                    string // "" when none or the toggle is off
+	Tokens                    string // "" when no session has any
+	tokens                    int64  // the sort keys of the table; points is -1 when none
+	secs                      time.Duration
+	cost, points              float64
 }
 
 // servewebAgent is a live session working on the card.
@@ -47,7 +56,9 @@ type servewebAgent struct{ ID, State string }
 type servewebBoardPage struct {
 	Cols  []servewebColumn
 	Table bool
-	Query string // "" or "?view=...&repo=...": a refetch of the panel keeps them
+	Sort  string            // the table's sort key: tokens, time, cost, points or ""
+	Heads map[string]string // the sortable headers' addresses, by key
+	Query string            // "" or "?view=...&repo=...": a refetch of the panel keeps them
 	Links []servewebWindowLink
 	Repo  string // the project chosen in the dropdown, "" for all
 	Repos []servewebRepo
@@ -79,16 +90,22 @@ func boardCfg() config.WebBoard {
 func webBoard(w *serveWeb, c *webCtx) (any, error) {
 	cfg := boardCfg()
 	repo, table := c.Query.Get("repo"), c.Query.Get("view") == "table"
-	page := servewebBoardPage{Table: table, Cfg: cfg, Query: boardQuery(table, repo)}
+	sort := c.Query.Get("sort")
+	page := servewebBoardPage{Table: table, Cfg: cfg, Sort: sort, Query: boardQuery(table, repo, sort)}
 	cards, err := taskCards(c.Ctx, w.Store, c.Now)
 	if err != nil {
 		return page, err
+	}
+	page.Heads = map[string]string{}
+	for _, k := range []string{"cost", "tokens", "time", "points"} {
+		page.Heads[k] = boardHref("table", repo, k)
 	}
 	page.Links, page.Repo, page.Repos = boardLinks(table, repo), repo, boardRepos(cards)
 	agentSecs, err := boardAgentSecs(w, c, cfg)
 	if err != nil {
 		return page, err
 	}
+	tokens := boardTokens(c.Ctx, w.Store, cfg)
 	for _, st := range []model.TaskStatus{model.TaskBacklog, model.TaskReady, model.TaskRunning, model.TaskNeedsDecision, model.TaskReview, model.TaskDone, model.TaskDropped} {
 		h := strings.ReplaceAll(string(st), "_", " ")
 		col := servewebColumn{Heading: strings.ToUpper(h[:1]) + h[1:], Icon: boardIcons[st], Status: string(st)}
@@ -96,20 +113,80 @@ func webBoard(w *serveWeb, c *webCtx) (any, error) {
 			if k.Status != st || (repo != "" && filepath.Base(k.Task.Repo) != repo) {
 				continue
 			}
-			if col.Count++; col.Count > servewebColumnCap {
-				col.More++
-				continue
-			}
 			card := boardCard(w, c, k, cfg)
-			card.Time = ""
-			if d := agentSecs[k.Task.ID]; d > 0 {
-				card.Time = usage.ActivityDuration(d)
+			if card.secs = agentSecs[k.Task.ID]; card.secs > 0 {
+				card.Time = usage.ActivityDuration(card.secs)
 			}
+			if card.tokens = tokens[k.Task.ID]; card.tokens > 0 {
+				card.Tokens = usage.TokensCell(int(min(card.tokens, 1<<31-1)), true)
+			}
+			col.Count++
 			col.Cards = append(col.Cards, card)
+		}
+		boardSort(col.Cards, sort)
+		if len(col.Cards) > servewebColumnCap {
+			col.More, col.Cards = len(col.Cards)-servewebColumnCap, col.Cards[:servewebColumnCap]
 		}
 		page.Cols = append(page.Cols, col)
 	}
 	return page, nil
+}
+
+// boardSort orders a column by a table header's key, biggest first, cards without a value last.
+// An unknown key keeps the order of the task list.
+func boardSort(cards []servewebCard, key string) {
+	val := map[string]func(servewebCard) float64{
+		"tokens": func(k servewebCard) float64 { return float64(k.tokens) },
+		"time":   func(k servewebCard) float64 { return k.secs.Seconds() },
+		"cost":   func(k servewebCard) float64 { return k.cost },
+		"points": func(k servewebCard) float64 { return k.points },
+	}[key]
+	if val != nil {
+		slices.SortStableFunc(cards, func(a, b servewebCard) int { return cmp.Compare(val(b), val(a)) })
+	}
+}
+
+type tokenStamp struct {
+	size int64
+	mod  time.Time
+	n    int64
+}
+
+var (
+	boardTokenMu    sync.Mutex
+	boardTokenCache = map[string]tokenStamp{} // shortcut: grows with transcripts seen, restart clears it
+)
+
+// boardTokens is the tokens (input plus output) of every transcript of each task's sessions, any state,
+// read once per file change. Nothing is read when the toggle is off.
+func boardTokens(ctx context.Context, st *store.Store, cfg config.WebBoard) map[string]int64 {
+	out := map[string]int64{}
+	if !cfg.Cost {
+		return out
+	}
+	sessions, err := st.ListSessions(ctx, store.ListFilter{})
+	if err != nil {
+		return out
+	}
+	boardTokenMu.Lock()
+	defer boardTokenMu.Unlock()
+	for _, s := range sessions {
+		if s.TaskID == "" || s.TranscriptPath == "" {
+			continue
+		}
+		fi, err := os.Stat(s.TranscriptPath)
+		if err != nil {
+			continue
+		}
+		e := boardTokenCache[s.TranscriptPath]
+		if e.size != fi.Size() || !e.mod.Equal(fi.ModTime()) {
+			sum, _ := transcript.Summarize(s.TranscriptPath)
+			e = tokenStamp{fi.Size(), fi.ModTime(), sum.TokensIn + sum.TokensOut}
+			boardTokenCache[s.TranscriptPath] = e
+		}
+		out[s.TaskID] += e.n
+	}
+	return out
 }
 
 // boardAgentSecs is the agent time per task over the last 30 days; nothing is read when the toggle is off.
@@ -138,12 +215,14 @@ func boardCard(w *serveWeb, c *webCtx, k task.Card, cfg config.WebBoard) servewe
 	for _, s := range k.Sessions {
 		card.Agent = append(card.Agent, servewebAgent{servewebText(s.ID, 40), servewebText(string(s.State), 20)})
 	}
+	card.points = -1
 	if p := k.Task.Points; cfg.Points && p != nil {
+		card.points = *p
 		card.Points = strconv.FormatFloat(*p, 'f', -1, 64)
 	}
 	if cfg.Cost {
 		if b, err := w.Store.TaskBudget(c.Ctx, k.Task.ID, 0); err == nil && b.Known {
-			card.Cost = fmt.Sprintf("$%.2f", b.Spent)
+			card.Cost, card.cost = fmt.Sprintf("$%.2f", b.Spent), b.Spent
 		}
 	}
 	if r := k.Review; cfg.Review && r.ID != "" {
@@ -170,8 +249,11 @@ func boardCairnKey(t model.Task) string {
 }
 
 // boardHref is the board's address for a view ("" or "table") and a repo ("" for all).
-func boardHref(view, repo string) string {
+func boardHref(view, repo, sort string) string {
 	v := url.Values{}
+	if sort != "" {
+		v.Set("sort", sort)
+	}
 	if view != "" {
 		v.Set("view", view)
 	}
@@ -184,17 +266,17 @@ func boardHref(view, repo string) string {
 	return "/board?" + v.Encode()
 }
 
-func boardQuery(table bool, repo string) string {
+func boardQuery(table bool, repo, sort string) string {
 	view := ""
 	if table {
 		view = "table"
 	}
-	return strings.TrimPrefix(boardHref(view, repo), "/board")
+	return strings.TrimPrefix(boardHref(view, repo, sort), "/board")
 }
 
 // boardLinks are the view switch; the project dropdown is boardRepos.
 func boardLinks(table bool, repo string) []servewebWindowLink {
-	return []servewebWindowLink{{"Kanban", boardHref("", repo), !table}, {"Table", boardHref("table", repo), table}}
+	return []servewebWindowLink{{"Kanban", boardHref("", repo, ""), !table}, {"Table", boardHref("table", repo, ""), table}}
 }
 
 // boardRepos lists the repositories of the open cards, sorted, for the project dropdown.

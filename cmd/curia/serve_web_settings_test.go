@@ -22,7 +22,7 @@ func TestServewebSettingsBoolRowHasToggle(t *testing.T) {
 	f := servewebWFix(t)
 	cookie := f.login(f.device("phone"))
 	b := servewebGet(t, f, cookie, "/settings")
-	row := regexp.MustCompile(`(?s)<b>Show cost on board cards</b>.*?</tr>`).FindString(b)
+	row := regexp.MustCompile(`(?s)<b>Show cost and tokens on board cards</b>.*?</tr>`).FindString(b)
 	if row == "" || webSettingsSelect.MatchString(row) || !strings.Contains(row, `<input type="checkbox" name="value"`) {
 		t.Errorf("web.board.cost row lacks a checkbox toggle: %q", row)
 	}

@@ -20,7 +20,7 @@ func TestServewebBoardPointsBadge(t *testing.T) {
 	if b := servewebGet(t, f, cookie, "/board"); !strings.Contains(b, `class="points">3 pt`) {
 		t.Error("kanban card lacks the points badge")
 	}
-	if b := servewebGet(t, f, cookie, "/board?view=table"); !strings.Contains(b, "<th>Pts</th>") || !strings.Contains(b, "<td>3</td>") {
+	if b := servewebGet(t, f, cookie, "/board?view=table"); !strings.Contains(b, "sort=points") || !strings.Contains(b, `<td class="n">3</td>`) {
 		t.Error("table lacks the points column")
 	}
 	f.addTask(model.TaskReady, "unsized")

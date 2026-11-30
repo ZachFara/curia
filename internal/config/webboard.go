@@ -6,7 +6,7 @@ type WebBoard struct {
 	Session   bool `toml:"session"`    // the agent session working on the task, with its state
 	BlockedBy bool `toml:"blocked_by"` // the tasks it waits for
 	Priority  bool `toml:"priority"`
-	Cost      bool `toml:"cost"`   // dollars spent on the task
+	Cost      bool `toml:"cost"`   // dollars and tokens spent on the task
 	Time      bool `toml:"time"`   // agent time over the last 30 days
 	Review    bool `toml:"review"` // the newest review: status, tests and PR
 	Points    bool `toml:"points"` // the story-point estimate
@@ -18,5 +18,5 @@ type Web struct {
 }
 
 func defaultWeb() Web {
-	return Web{Board: WebBoard{Repo: true, Session: true, BlockedBy: true, Points: true}}
+	return Web{Board: WebBoard{Repo: true, Session: true, BlockedBy: true, Cost: true, Time: true, Points: true}}
 }
