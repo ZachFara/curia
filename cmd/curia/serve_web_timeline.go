@@ -344,14 +344,21 @@ func tlMark(l *servewebLane, e model.TimelineEvent, since time.Time, span time.D
 	l.Marks = append(l.Marks, servewebMark{X: tlX(e.At, since, span), Class: class})
 }
 
-// tlLongCmd is how long a command runs before its bar says so.
-const tlLongCmd = 2 * time.Minute
+// tlLongCmd and tlLongBash are how long a tool call runs before its bar says
+// it is a command; a Bash call is one sooner.
+const (
+	tlLongCmd  = 2 * time.Minute
+	tlLongBash = 30 * time.Second
+)
 
-// tlClass is a span's bar class: a CI wait is ci; a test, build, git or other
-// tool call in flight for tlLongCmd or more is cmd; waiting on me is waiting.
-// shortcut: spans carry no tool name, so a long MCP or sub-agent call also
-// reads as a command; revisit if that misleads.
+// tlClass is a span's bar class: a CI wait is ci; a Bash call in flight for
+// tlLongBash or more (whatever its class), or a test, build, git or other
+// tool call for tlLongCmd or more, is cmd; waiting on me is waiting.
+// shortcut: a long MCP call also reads as a command; revisit if that misleads.
 func tlClass(s usage.Span) string {
+	if s.Bash && s.Class != usage.ClassCI && s.Class != usage.ClassWaitingTask && s.End.Sub(s.Start) >= tlLongBash {
+		return "cmd"
+	}
 	switch s.Class {
 	case usage.ClassWaitingMe:
 		return "waiting"

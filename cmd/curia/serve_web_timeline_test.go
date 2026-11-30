@@ -8,6 +8,7 @@ import (
 
 	"github.com/ZachFara/curia/internal/model"
 	"github.com/ZachFara/curia/internal/store"
+	"github.com/ZachFara/curia/internal/usage"
 )
 
 // servewebLanesSeed makes T-1 running (a live session: working, then waiting on me
@@ -358,5 +359,29 @@ func TestServewebTimelineSubagentLanes(t *testing.T) {
 	row, _, _ = strings.Cut(row, "</tr>")
 	if !strings.Contains(row, "10m") || !strings.Contains(row, "15m") {
 		t.Errorf("parent row = %s, want 10m working and 15m waiting on a task", row)
+	}
+}
+
+// A Bash call of 30 seconds or more is a command whatever its class; a short
+// one and any other tool stay working until two minutes.
+func TestTlClassLongBashIsACommand(t *testing.T) {
+	span := func(class string, bash bool, d time.Duration) usage.Span {
+		return usage.Span{Start: serveT0, End: serveT0.Add(d), Class: class, Bash: bash}
+	}
+	for _, c := range []struct {
+		s    usage.Span
+		want string
+	}{
+		{span(usage.ClassReading, true, time.Minute), "cmd"},
+		{span(usage.ClassThinking, true, 5*time.Minute), "cmd"},
+		{span(usage.ClassBuilding, true, 10*time.Second), "working"},
+		{span(usage.ClassReading, false, time.Minute), "working"},
+		{span(usage.ClassCI, true, time.Hour), "ci"},
+		{span(usage.ClassWaitingTask, true, time.Hour), "task"},
+		{span(usage.ClassOther, false, 3*time.Minute), "cmd"},
+	} {
+		if got := tlClass(c.s); got != c.want {
+			t.Errorf("%+v = %q, want %q", c.s, got, c.want)
+		}
 	}
 }
