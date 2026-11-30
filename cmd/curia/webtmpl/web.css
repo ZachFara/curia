@@ -13,6 +13,8 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .top nav{display:flex;flex-wrap:wrap;gap:4px}
 .top nav a{padding:2px 10px;border-radius:999px;color:var(--dim);border:1px solid transparent}
 .top nav a:hover{color:var(--fg);background:var(--hover);text-decoration:none}
+.top nav .badge{margin-left:6px;padding:0 6px;border-radius:999px;background:var(--warn);color:var(--bg);font-size:12px}
+.top .spend{margin-left:auto;color:var(--dim)}
 .top nav a[aria-current]{color:var(--fg);background:var(--panel2);border-color:var(--line);font-weight:700}
 main{padding:16px 16px 40px}
 h1{font-size:18px;margin:4px 0 14px;font-weight:700}

@@ -119,7 +119,7 @@ func (w *serveWeb) heldRoute(rw http.ResponseWriter, r *http.Request, route stri
 		return
 	}
 	v := w.view(s, c, struct{ ID, Text, Back string }{id, servewebText(text, 400), back})
-	v.Title = "Confirm"
+	v.Title, v.Head = "Confirm", w.head(c)
 	var buf bytes.Buffer
 	if err = webHeldTmpl.ExecuteTemplate(&buf, "layout", v); err != nil {
 		w.Log.Error("serve: web page failed", "path", route, "err", sanitize.Line(err.Error(), 200))

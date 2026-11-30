@@ -11,8 +11,8 @@
 {{end}}<script src="/static/app.js" defer></script>
 {{range .JS}}<script src="/static/{{.}}" defer></script>
 {{end}}</head>
-<body>
-<header class="top"><span class="brand">Curia</span><nav>{{range .Nav}}<a href="{{.Path}}"{{if eq .Path $.Active}} aria-current="page"{{end}}>{{.Title}}</a>{{end}}</nav></header>
+<body data-needs="{{.Head.Needs}}" data-needs-title="{{.Head.Title}}">
+<header class="top"><span class="brand">Curia</span><nav>{{range .Nav}}{{$n := index $.Head.Badges .Path}}<a href="{{.Path}}"{{if eq .Path $.Active}} aria-current="page"{{end}}>{{.Title}}<b class="badge" data-badge="{{.Path}}"{{if not $n}} hidden{{end}}>{{if $n}}{{$n}}{{end}}</b></a>{{end}}</nav><span data-panel="header/bar">{{template "bar" .Head}}</span></header>
 <main>
 <h1>{{.Title}}</h1>
 {{if .Flash}}<p class="flash">{{.Flash}}</p>{{end}}
@@ -21,3 +21,5 @@
 </body>
 </html>
 {{end}}
+{{define "panel-bar"}}{{template "bar" .Data}}{{end}}
+{{define "bar"}}{{if .Spend}}<a class="spend" href="/charts">{{.Spend}}</a>{{end}}<span hidden data-needs="{{.Needs}}" data-title="{{.Title}}">{{range $p, $n := .Badges}}<i data-badge-for="{{$p}}">{{$n}}</i>{{end}}</span>{{end}}
