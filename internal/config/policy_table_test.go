@@ -20,7 +20,7 @@ var wantPolicy = map[string]Policy{
 	"ntfy.url": PolicyNone, "ntfy.quiet": PolicyNone, "ntfy.devices": PolicyNone,
 	"serve.listen": PolicyNone, "serve.public_url": PolicyNone, "serve.web": PolicyNone, "serve.web_write": PolicyNone, "serve.web_session": PolicyNone,
 	"restore.max_age": PolicyNone, "usage.cheaper_model": PolicyNone, "obsidian.dir": PolicyNone, "linear.url": PolicyNone, "linear.team": PolicyNone,
-	"costlens.analyzer": PolicyNone, "cairn.cli": PolicyNone, "cairn.write_status": PolicyNone, "cost.task_budget_default": PolicyLower, "cost.budget_hard_stop": PolicyTrue,
+	"costlens.analyzer": PolicyNone, "cairn.cli": PolicyNone, "cairn.write_status": PolicyNone, "cairn.projects": PolicyNone, "cairn.sync_every": PolicyNone, "cost.task_budget_default": PolicyLower, "cost.budget_hard_stop": PolicyTrue,
 	"activity.idle_cap": PolicyNone, "activity.task_types": PolicyNone, "activity.rules": PolicyRepoRules,
 	"resources.enabled": PolicyNone, "resources.interval": PolicyNone, "monitor.autostart": PolicyNone,
 	"resources.max_containers_per_session": PolicyLower, "resources.max_containers_total": PolicyLower, "resources.docker_memory_refuse_pct": PolicyLower,

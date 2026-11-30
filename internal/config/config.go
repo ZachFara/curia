@@ -152,6 +152,7 @@ func Default() Config {
 		// Plan 5 additions.
 		Usage:  Usage{CheaperModel: "sonnet"},
 		Linear: Linear{URL: DefaultLinearURL},
+		Cairn:  Cairn{Projects: map[string]string{}, SyncEvery: 5 * time.Minute},
 
 		// Plan 6 additions.
 		Activity:   defaultActivity(),
@@ -494,6 +495,37 @@ type CostLens struct {
 type Cairn struct {
 	CLI         string `toml:"cli"`          // "~" expanded; the absolute path of the taskapp binary, "" means not set
 	WriteStatus bool   `toml:"write_status"` // the monitor writes a task's status back to Cairn
+	// Projects maps a Cairn project slug to the repository its For AI issues become tasks of; the monitor
+	// imports each every SyncEvery (0 turns it off). Edit the file: `config set` does not take map keys.
+	Projects  map[string]string `toml:"projects"` // slug -> absolute repository path ("~" expanded); never nil
+	SyncEvery time.Duration     `toml:"sync_every"`
+}
+
+const maxCairnProjects = 16
+
+var cairnSlug = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 _-]{0,63}$`)
+
+func (c *Cairn) validate() error {
+	if c.SyncEvery != 0 && (c.SyncEvery < time.Minute || c.SyncEvery > 24*time.Hour) {
+		return fmt.Errorf("cairn.sync_every must be 0 (off) or between 1m and 24h, got %v", c.SyncEvery)
+	}
+	if len(c.Projects) > maxCairnProjects {
+		return fmt.Errorf("cairn.projects holds %d projects, at most %d are allowed", len(c.Projects), maxCairnProjects)
+	}
+	for slug, path := range c.Projects {
+		if !cairnSlug.MatchString(slug) {
+			return fmt.Errorf("cairn.projects.%s: the name must match %s", slug, cairnSlug)
+		}
+		p, err := absPathOption("cairn.projects."+slug, path)
+		if err != nil {
+			return err
+		}
+		if p == "" {
+			return fmt.Errorf("cairn.projects.%s must be an absolute repository path", slug)
+		}
+		c.Projects[slug] = p
+	}
+	return nil
 }
 
 // maxPath bounds the Plan 5 path options, in bytes.
@@ -528,7 +560,10 @@ func (c *Config) validatePlan5() error {
 	c.CostLens.Analyzer = an
 	cli, err := absPathOption("cairn.cli", c.Cairn.CLI)
 	c.Cairn.CLI = cli
-	return err
+	if err != nil {
+		return err
+	}
+	return c.Cairn.validate()
 }
 
 // absPathOption expands "~" in v and requires an absolute path of at most

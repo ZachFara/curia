@@ -45,3 +45,21 @@ func TestPRWatchRejectsBadInterval(t *testing.T) {
 		t.Errorf("1m refused: %v", err)
 	}
 }
+
+func TestCairnSyncDefaultsAndValidation(t *testing.T) {
+	if c := Default().Cairn; c.SyncEvery != 5*time.Minute || c.Projects == nil || len(c.Projects) != 0 {
+		t.Fatalf("defaults = %+v, want 5m and no projects", c)
+	}
+	if got, _ := Get(func() Config { c := Default(); c.Cairn.SyncEvery = 0; return c }(), "cairn.sync_every"); got != "off" {
+		t.Errorf("sync_every 0 shows %q, want off", got)
+	}
+	for _, bad := range []string{"[cairn.projects]\n\"a b;x\" = \"/tmp\"\n", "[cairn.projects]\ncuria = \"rel/path\"\n", "[cairn]\nsync_every = \"10s\"\n"} {
+		if _, _, err := Resolve(layerRepo(t, bad, "")); err == nil {
+			t.Errorf("%q was accepted", bad)
+		}
+	}
+	cfg, _, err := Resolve(layerRepo(t, "[cairn]\nsync_every = \"0s\"\n[cairn.projects]\ncuria = \"/tmp/curia\"\n", ""))
+	if err != nil || cfg.Cairn.SyncEvery != 0 || cfg.Cairn.Projects["curia"] != "/tmp/curia" {
+		t.Errorf("valid file: %+v, %v", cfg.Cairn, err)
+	}
+}

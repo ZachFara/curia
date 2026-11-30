@@ -39,6 +39,13 @@ type CairnIssue struct {
 	Priority                int
 	Labels                  []string
 	Points                  *float64 // nil when Cairn has none
+	Status                  string   // Cairn's status name, "" when the CLI gave none
+	Archived                bool
+}
+
+// Closed reports whether Cairn has closed the issue: Done, Canceled, Someday or archived. Cairn closing wins over Curia.
+func (c CairnIssue) Closed() bool {
+	return c.Archived || c.Status == "Done" || c.Status == "Canceled" || c.Status == "Someday"
 }
 
 // ParseCairnList returns the keys of the For AI issues in `issue list` output: valid keys, once each.
@@ -78,11 +85,13 @@ func ParseCairnIssue(data []byte) (CairnIssue, error) {
 		Priority    int      `json:"priority"`
 		Labels      []string `json:"labels"`
 		Points      *float64 `json:"points"`
+		Status      string   `json:"status"`
+		ArchivedAt  *string  `json:"archived_at"`
 	}
 	if len(data) > CairnMaxOutput || json.Unmarshal(data, &w) != nil {
 		return CairnIssue{}, errCairn
 	}
-	return CairnIssue{ID: w.ID, Key: w.Key, Title: w.Title, Description: w.Description, Priority: w.Priority, Labels: w.Labels, Points: w.Points}, nil
+	return CairnIssue{ID: w.ID, Key: w.Key, Title: w.Title, Description: w.Description, Priority: w.Priority, Labels: w.Labels, Points: w.Points, Status: w.Status, Archived: w.ArchivedAt != nil}, nil
 }
 
 // ParseCairnBlocks returns the [from, to] issue ids of the "blocks" relations in `api call relations_for_issue` output.

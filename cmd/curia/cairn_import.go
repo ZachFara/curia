@@ -29,8 +29,8 @@ const (
 	// cairnLimit bounds the whole import, and cairnCallLimit one CLI call.
 	cairnLimit     = 2 * time.Minute
 	cairnCallLimit = 20 * time.Second
-	// cairnImportStatuses are the Cairn statuses that are imported: work not started.
-	cairnImportStatuses = "Backlog,Todo"
+	// cairnImportStatuses are the Cairn statuses that are imported: work not started, and work Cairn already shows In Progress.
+	cairnImportStatuses = "Backlog,Todo,In Progress"
 )
 
 // --cairn and --project; tests reset them.
@@ -97,15 +97,7 @@ func cairnImportCmd(cmd *cobra.Command) error {
 	defer func() { _ = st.Close() }()
 	ctx, cancel := context.WithTimeout(cmd.Context(), cairnLimit)
 	defer cancel()
-	issues, skipped, err := cairnFetch(ctx, cfg.Cairn.CLI, cairnProjectFlag)
-	if err != nil {
-		return err
-	}
-	blocks, err := cairnBlocks(ctx, cfg.Cairn.CLI, issues)
-	if err != nil {
-		return err
-	}
-	res, err := cairnStore(ctx, st, issues, blocks, skipped, repo, branch, clock())
+	res, err := cairnSync(ctx, st, cfg.Cairn.CLI, cairnProjectFlag, repo, branch, clock())
 	if err != nil {
 		return err
 	}
