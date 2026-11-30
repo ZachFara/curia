@@ -1,7 +1,7 @@
 {{define "body"}}<p class="hint">{{if .Write}}Each change is held until you confirm it. The same checks as curia config set apply.{{else}}Change settings with curia config set on the machine, or turn on serve.web_write to change them here.{{end}}</p>
 <div data-panel="settings/main">{{template "panel-main" .}}</div>{{end}}
 {{define "panel-main"}}<section class="panel"><header><h2>Settings</h2><span class="count">{{.Data.Count}}</span></header>
-<form method="get" action="/settings"><input type="search" name="q" value="{{.Data.Query}}" placeholder="Search settings"> <button type="submit">Search</button></form>
+{{if .Write}}<form method="get" action="/settings"><input type="search" name="q" value="{{.Data.Query}}" placeholder="Search settings"> <button type="submit">Search</button></form>{{end}}
 {{range .Data.Groups}}<div class="scroll"><h3>{{.Name}}</h3><table><thead><tr><th>Key</th><th>Value</th><th>From</th></tr></thead>
 {{range .Rows}}<tr><td><b>{{.Label}}</b>{{if .Help}}<div class="hint">{{.Help}}</div>{{end}}<small>{{.Key}}</small></td><td>{{if .Kind}}<form method="post" action="/w/settings/set">
 <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="key" value="{{.Key}}">
