@@ -23,7 +23,7 @@
 {{else}}<p class="dim">none</p>{{end}}{{end}}
 {{if $.Write}}{{if .Ready}}<form method="post" action="/w/session/assign"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="session" value="{{.ID}}">
 <select name="task">{{range .Ready}}<option value="{{.ID}}">{{.ID}} {{.Title}}</option>{{end}}</select> <button type="submit" class="primary">Assign (spawn)</button></form>{{end}}</div></section>
-<section class="panel"><header><h2>Send a message</h2></header><div class="body">
+<section class="panel"><header><h2>Talk to this agent</h2></header><div class="body">
 <form method="post" action="/w/session/say"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="session" value="{{.ID}}">
 <textarea name="text" rows="3" cols="40" maxlength="800"></textarea> <button type="submit" class="primary">Send</button></form></div></section>{{else}}</div></section>{{end}}
 {{if .Messages}}<section class="panel"><header><h2>Messages</h2><span class="count">{{len .Messages}}</span></header><div class="body">
