@@ -66,7 +66,8 @@ type webView struct {
 	Nav           []webNav
 	Write         bool
 	CSRF, Flash   string
-	Refresh       bool // no script: refetch every 5 s
+	FlashDetail   string // the raw error behind Flash, under details
+	Refresh       bool   // no script: refetch every 5 s
 	CSS, JS       []string
 	Data          any
 	Head          webHead // the header's counts and spend
@@ -240,7 +241,8 @@ func (w *serveWeb) read(rw http.ResponseWriter, r *http.Request, route string, k
 	if err == nil && panel != "" {
 		err = s.tmpl.ExecuteTemplate(&buf, "panel-"+panel, v)
 	} else if err == nil {
-		v.Flash, v.Head = w.takeFlash(key, sess), w.head(c)
+		v.Flash, v.FlashDetail = w.takeFlash(key, sess)
+		v.Head = w.head(c)
 		err = s.tmpl.ExecuteTemplate(&buf, "layout", v)
 	}
 	if err != nil {
@@ -261,17 +263,17 @@ func (w *serveWeb) pageFailed(rw http.ResponseWriter, r *http.Request, route str
 }
 
 // takeFlash is the last write's result, shown once.
-func (w *serveWeb) takeFlash(key [32]byte, sess servewebSession) string {
+func (w *serveWeb) takeFlash(key [32]byte, sess servewebSession) (string, string) {
 	if !w.Write || !w.Now().Before(sess.flashUntil) {
-		return ""
+		return "", ""
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if s, ok := w.sessions[key]; ok {
-		s.flash, s.flashUntil = "", time.Time{}
+		s.flash, s.flashDetail, s.flashUntil = "", "", time.Time{}
 		w.sessions[key] = s
 	}
-	return sess.flash
+	return sess.flash, sess.flashDetail
 }
 
 // static serves one embedded .css or .js file of webtmpl/, found by listing

@@ -14,6 +14,7 @@ import (
 
 	"github.com/ZachFara/curia/internal/deliver"
 	"github.com/ZachFara/curia/internal/model"
+	"github.com/ZachFara/curia/internal/sanitize"
 	"github.com/ZachFara/curia/internal/store"
 	"github.com/ZachFara/curia/internal/transcript"
 	"github.com/ZachFara/curia/internal/ui"
@@ -314,7 +315,8 @@ func (w *serveWeb) codeRaw(ctx context.Context, device string, s model.Session, 
 // deliveryResult is the one line a delivery leaves for the page.
 func (w *serveWeb) deliveryResult(id string, out model.MessageOutcome, err error) string {
 	if err != nil {
-		return servewebText(id+" queued for the agent's next stop; typing failed: "+err.Error(), 300)
+		w.Log.Warn("serve: web action failed", "step", "typing", "err", sanitize.Line(err.Error(), 200))
+		return servewebText(id+" queued for the agent's next stop; typing failed.", 300)
 	}
 	if out.Note != "" {
 		return servewebText(id+" "+string(out.Message.Status)+": "+out.Note, 300)

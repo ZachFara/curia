@@ -16,7 +16,7 @@
 <div id="keys" class="keys" hidden>j/k move · Enter open · 1–9 tabs · Esc clear or back · ? close</div>
 <main>
 <h1>{{.Title}}</h1>
-{{if .Flash}}<p class="flash">{{.Flash}}</p>{{end}}
+{{if .Flash}}<p class="flash">{{.Flash}}</p>{{if .FlashDetail}}<details><summary>details</summary><pre>{{.FlashDetail}}</pre></details>{{end}}{{end}}
 {{template "body" .}}
 </main>
 </body>

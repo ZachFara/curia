@@ -87,7 +87,7 @@ func (w *serveWeb) action(rw http.ResponseWriter, r *http.Request, route string)
 		w.text(rw, r, route, http.StatusBadRequest, "bad request")
 		return
 	}
-	w.setFlash(key, result, now)
+	w.setFlash(key, result, "", now)
 	if route == "/task/move" {
 		back = "/board"
 	}
@@ -179,7 +179,8 @@ func (w *serveWeb) move(ctx context.Context, device, id, to string, now time.Tim
 		return say("%s: no such task", id), false
 	}
 	if err != nil {
-		return say("%v", err), false
+		w.Log.Warn("serve: web action failed", "step", "move", "err", sanitize.Line(err.Error(), 200))
+		return say("%s could not be moved; try again", id), false
 	}
 	w.record(ctx, device, id, id+" "+to, now)
 	return say("%s is now %s", id, to), false
@@ -205,7 +206,8 @@ func (w *serveWeb) holdMessage(ctx context.Context, device, target, text string,
 	}
 	cands, _, err := sayCandidates(ctx, w.Store, now)
 	if err != nil {
-		return "", servewebText("not queued: "+err.Error(), 200)
+		w.Log.Warn("serve: web action failed", "step", "candidates", "err", sanitize.Line(err.Error(), 200))
+		return "", "Could not read the sessions and tasks; try again."
 	}
 	for _, c := range cands {
 		if c.Ref != target || (c.Type != route.TargetSession && c.Type != route.TargetTask) {
@@ -213,7 +215,8 @@ func (w *serveWeb) holdMessage(ctx context.Context, device, target, text string,
 		}
 		t, err := route.Settle(model.KindInstruction, c, cands)
 		if err != nil {
-			return "", servewebText("not queued: "+saySettleError(err).Error(), 200)
+			w.Log.Warn("serve: web action failed", "step", "settle", "err", sanitize.Line(saySettleError(err).Error(), 200))
+			return "", "That target cannot take this message."
 		}
 		m := sayPlanRow(sayPlan{}, clean, model.KindInstruction, model.MsgHeld, model.RoutedManual, now)
 		m.TargetSession, m.TargetTask, m.TargetRepo, m.HoldUntil = t.Session, t.Task, c.Repo, now.Add(servewebHold)
@@ -222,7 +225,8 @@ func (w *serveWeb) holdMessage(ctx context.Context, device, target, text string,
 		}
 		stored, err := w.Store.CreateMessage(ctx, m)
 		if err != nil {
-			return "", servewebText("not queued: "+err.Error(), 200)
+			w.Log.Warn("serve: web action failed", "step", "hold", "err", sanitize.Line(err.Error(), 200))
+			return "", "Could not hold the message; try again."
 		}
 		w.record(ctx, device, stored.TargetTask, "message "+stored.ID+" held", now)
 		return stored.ID, ""

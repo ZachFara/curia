@@ -78,11 +78,13 @@ func webSayChoice(c route.Candidate) (model.MessageKind, bool) {
 func (w *serveWeb) routeSay(ctx context.Context, device, text string, now time.Time) string {
 	cfg, err := loadConfig()
 	if err != nil {
-		return servewebText("not routed: "+err.Error(), 200)
+		w.Log.Warn("serve: web action failed", "step", "route", "err", sanitize.Line(err.Error(), 200))
+		return "Could not route the message; try again"
 	}
 	plan, err := sayPlanFor(ctx, w.Store, cfg, text, now)
 	if err != nil {
-		return servewebText("not routed: "+err.Error(), 200)
+		w.Log.Warn("serve: web action failed", "step", "route", "err", sanitize.Line(err.Error(), 200))
+		return "Could not route the message; try again"
 	}
 	for _, c := range append(plan.p.Candidates, plan.all...) {
 		kind, ok := webSayChoice(c)
@@ -97,12 +99,13 @@ func (w *serveWeb) routeSay(ctx context.Context, device, text string, now time.T
 		m.HoldUntil = now.Add(servewebHold)
 		stored, err := w.Store.CreateMessage(ctx, m)
 		if err != nil {
-			return servewebText("not queued: "+err.Error(), 200)
+			w.Log.Warn("serve: web action failed", "step", "hold", "err", sanitize.Line(err.Error(), 200))
+			return "Could not hold the message; try again"
 		}
 		w.record(ctx, device, stored.TargetTask, "message "+stored.ID+" held", now)
 		return servewebText(stored.ID+" is held: check the target below, then send or cancel it. "+plan.p.Note, 300)
 	}
-	return "not routed: there is no session, task or repository to send to"
+	return "Not routed: there is no session, task or repository to send to."
 }
 
 // retarget replaces held message m by one to target (a candidate ref), keeping
@@ -110,7 +113,8 @@ func (w *serveWeb) routeSay(ctx context.Context, device, text string, now time.T
 func (w *serveWeb) retarget(ctx context.Context, m model.Message, target string, now time.Time) (model.Message, string) {
 	cands, _, err := sayCandidates(ctx, w.Store, now)
 	if err != nil {
-		return m, servewebText("not changed: "+err.Error(), 200)
+		w.Log.Warn("serve: web action failed", "step", "retarget", "err", sanitize.Line(err.Error(), 200))
+		return m, "Could not change the target; try again"
 	}
 	for _, c := range cands {
 		kind, ok := webSayChoice(c)
@@ -119,20 +123,22 @@ func (w *serveWeb) retarget(ctx context.Context, m model.Message, target string,
 		}
 		n, err := sayRow(sayPlan{all: cands}, ui.Choice{Proposal: ui.Proposal{Text: m.Text}, Target: c, Kind: kind, Changed: true}, model.MsgHeld, model.RoutedOverridden, now)
 		if err != nil {
-			return m, servewebText("not changed: "+err.Error(), 200)
+			w.Log.Warn("serve: web action failed", "step", "retarget", "err", sanitize.Line(err.Error(), 200))
+			return m, "Could not change the target; try again"
 		}
 		n.SuggestedTarget, n.SuggestedKind, n.RunnerUp, n.Confidence, n.HasConfidence, n.AutoEligible =
 			m.SuggestedTarget, m.SuggestedKind, m.RunnerUp, m.Confidence, m.HasConfidence, m.AutoEligible
 		n.HoldUntil = m.HoldUntil
 		if n, err = w.Store.CreateMessage(ctx, n); err != nil {
-			return m, servewebText("not changed: "+err.Error(), 200)
+			w.Log.Warn("serve: web action failed", "step", "retarget", "err", sanitize.Line(err.Error(), 200))
+			return m, "Could not change the target; try again"
 		}
 		if _, err = w.Store.UndoMessage(ctx, m.ID); err != nil {
 			return m, servewebText(m.ID+" is not waiting for a confirmation", 100)
 		}
 		return n, ""
 	}
-	return m, "not changed: that target is not a live session, a task or a repository"
+	return m, "Not changed: that target is not a live session, a task or a repository."
 }
 
 // spawnHeldSession is the new-session path of `curia say`, without waiting for
@@ -140,10 +146,12 @@ func (w *serveWeb) retarget(ctx context.Context, m model.Message, target string,
 func (w *serveWeb) spawnHeldSession(ctx context.Context, m model.Message, now time.Time) string {
 	pane, _, err := lifecycle.SpawnSession(ctx, w.Store, w.Tmux, m, 0)
 	if err != nil {
-		return servewebText(m.ID+": no window was opened: "+err.Error(), 300)
+		w.Log.Warn("serve: web action failed", "step", "spawn", "err", sanitize.Line(err.Error(), 200))
+		return m.ID + ": no window was opened"
 	}
 	if _, err = w.Store.ApplyMessage(ctx, m.ID, pane.ID, now); err != nil {
-		return servewebText(m.ID+": "+err.Error(), 300)
+		w.Log.Warn("serve: web action failed", "step", "apply", "err", sanitize.Line(err.Error(), 200))
+		return m.ID + ": the agent started but the message was not recorded"
 	}
 	return servewebText(m.ID+" started an agent in a new window ("+pane.ID+")", 200)
 }

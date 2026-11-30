@@ -76,6 +76,7 @@ type servewebSession struct {
 	device, hash string // the device and its token hash when the session began
 	csrf         string // 256 random bits, made with the session (so rotated on every login)
 	flash        string // the last result of a write, shown for a minute
+	flashDetail  string // the raw error behind a failed write, under details
 	flashUntil   time.Time
 	exp          time.Time
 }

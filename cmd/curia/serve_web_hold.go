@@ -30,11 +30,11 @@ type webHeldAction struct {
 
 var webHeldTmpl = template.Must(template.Must(webLayout.Clone()).Parse(webTmpl("held")))
 
-func (w *serveWeb) setFlash(key [32]byte, msg string, now time.Time) {
+func (w *serveWeb) setFlash(key [32]byte, msg, detail string, now time.Time) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if s, ok := w.sessions[key]; ok {
-		s.flash, s.flashUntil = msg, now.Add(time.Minute)
+		s.flash, s.flashDetail, s.flashUntil = msg, detail, now.Add(time.Minute)
 		w.sessions[key] = s
 	}
 }
@@ -108,7 +108,8 @@ func (w *serveWeb) heldRoute(rw http.ResponseWriter, r *http.Request, route stri
 	}
 	text, err := wr.Prepare(w, c, r.PostForm)
 	if err != nil { // the reason goes back on the page, not into a text reply
-		w.setFlash(key, servewebText("not held: "+err.Error(), 300), now)
+		plain, detail := webPlainError("That action was not held", err)
+		w.setFlash(key, plain, detail, now)
 		rw.Header().Set("Location", back)
 		w.reply(rw, r, route, http.StatusSeeOther, "", nil)
 		return
@@ -131,18 +132,18 @@ func (w *serveWeb) heldRoute(rw http.ResponseWriter, r *http.Request, route stri
 
 func (w *serveWeb) confirmHeld(rw http.ResponseWriter, r *http.Request, route string, key [32]byte, c *webCtx) {
 	h, ok := w.release(key, r.PostForm.Get("id"), c.Now)
-	back, result := "/", "that action is not waiting for a confirmation"
+	back, result, detail := "/", "that action is not waiting for a confirmation", ""
 	if ok {
 		back = h.Back
 		wr := w.reg.byName(h.Screen).Writes[h.Action]
 		out, err := wr.Run(w, c, h.Form)
 		result = servewebText(out, 300)
 		if err != nil {
-			result = servewebText(h.Screen+"/"+h.Action+" failed: "+err.Error(), 300)
+			result, detail = webPlainError("That action failed", err)
 		}
 		w.record(c.Ctx, c.Device, "", h.Screen+"/"+h.Action+" confirmed", c.Now)
 	}
-	w.setFlash(key, result, c.Now)
+	w.setFlash(key, result, detail, c.Now)
 	rw.Header().Set("Location", back)
 	w.reply(rw, r, route, http.StatusSeeOther, "", nil)
 }

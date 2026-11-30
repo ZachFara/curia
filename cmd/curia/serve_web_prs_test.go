@@ -65,13 +65,13 @@ func TestServewebPRsListSurvivesSlowChecksAndRetries(t *testing.T) {
 	webPRsFakeGH(t, &list, &checks)
 	cookie := f.login(f.device("phone"))
 	body := f.do(http.MethodGet, "/prs", cookie, nil).body
-	for _, want := range []string{"Add &lt;b&gt;login", "Old fix", "checks not read"} {
+	for _, want := range []string{"Add &lt;b&gt;login", "Old fix", "Could not read CI checks from GitHub"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q: %s", want, body)
 		}
 	}
 	checks = nil // not cached: the next load asks again and gets the checks
-	if body = f.do(http.MethodGet, "/prs", cookie, nil).body; !strings.Contains(body, "checks: 1 failure") || strings.Contains(body, "checks not read") {
+	if body = f.do(http.MethodGet, "/prs", cookie, nil).body; !strings.Contains(body, "checks: 1 failure") || strings.Contains(body, "Could not read CI checks") {
 		t.Errorf("failure was cached: %s", body)
 	}
 }
@@ -82,8 +82,9 @@ func TestServewebPRsListFailureIsPlainAndNotCached(t *testing.T) {
 	var list, checks error = errors.New("signal: terminated"), nil
 	webPRsFakeGH(t, &list, &checks)
 	cookie := f.login(f.device("phone"))
-	if body := f.do(http.MethodGet, "/prs", cookie, nil).body; !strings.Contains(body, "no pull requests read") {
-		t.Errorf("no plain message: %s", body)
+	body := f.do(http.MethodGet, "/prs", cookie, nil).body
+	if !strings.Contains(body, "Could not read pull requests from GitHub") || !strings.Contains(body, "<details>") || !strings.Contains(body, "signal: terminated") {
+		t.Errorf("want a plain message with the raw text under details: %s", body)
 	}
 	list = nil
 	if body := f.do(http.MethodGet, "/prs", cookie, nil).body; !strings.Contains(body, "Old fix") {

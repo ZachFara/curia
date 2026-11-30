@@ -47,9 +47,11 @@ type webPR struct {
 }
 
 type webPRRepo struct {
-	Repo, Note string // Note: the list failed, nothing to show
-	ChecksNote string // the list is shown but the checks could not be read
-	Open, Done []webPR
+	Repo, Note   string // Note: the list failed, nothing to show
+	NoteDetail   string // the raw error behind Note
+	ChecksNote   string // the list is shown but the checks could not be read
+	ChecksDetail string // the raw error behind ChecksNote
+	Open, Done   []webPR
 }
 
 type webPRCached struct {
@@ -184,7 +186,7 @@ func webPRsFetch(ctx context.Context, repo string) webPRRepo {
 		err = json.Unmarshal(raw, &items)
 	}
 	if err != nil {
-		out.Note = "no pull requests read: " + servewebText(err.Error(), 200)
+		out.Note, out.NoteDetail = webPlainError("Could not read pull requests from GitHub; it will retry on the next load", err)
 		return out
 	}
 	for _, it := range items {
@@ -225,7 +227,7 @@ func webPRsChecks(ctx context.Context, repo string, out *webPRRepo) {
 		err = json.Unmarshal(raw, &items)
 	}
 	if err != nil {
-		out.ChecksNote = "checks not read: " + servewebText(err.Error(), 200)
+		out.ChecksNote, out.ChecksDetail = webPlainError("Could not read CI checks from GitHub; they are read again on the next load", err)
 		return
 	}
 	line := map[int]string{}
