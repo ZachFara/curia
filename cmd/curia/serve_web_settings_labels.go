@@ -91,7 +91,7 @@ var webSettingLabels = map[string]webSettingLabel{
 	"tasks.auto_spawn.max_per_day":         {"Most automatic spawns per day", "Default 5."},
 	"usage.cheaper_model":                  {"Cheaper model for spawns", "The cheaper model that a spawn defaults to. Default sonnet; empty turns the default off."},
 	"web.board.blocked_by":                 {"Show what a task is blocked by", "The tasks it waits for."},
-	"web.board.cost":                       {"Show cost on board cards", "Dollars spent on the task."},
+	"web.board.cost":                       {"Show cost and tokens on board cards", "Dollars and tokens spent on the task."},
 	"web.board.points":                     {"Show story points", "The story-point estimate."},
 	"web.board.priority":                   {"Show priority", ""},
 	"web.board.repo":                       {"Show repository", "The task's repository."},
