@@ -36,13 +36,11 @@ import (
 
 // servewebWriteRoutes are the legacy POST routes that exist only with
 // serve.web_write (new writes go through /w/, serve_web_hold.go).
-var servewebWriteRoutes = map[string]bool{"/task/move": true, "/say/send": true, "/say/confirm": true}
+var servewebWriteRoutes = map[string]bool{"/task/move": true, "/say/send": true, "/say/confirm": true, "/say/route": true, "/say/cancel": true}
 
 const servewebHold = 10 * time.Minute // how long a message waits for its confirmation
 
 type servewebTarget struct{ Ref, Label string }
-
-type servewebHeld struct{ ID, Target, Text string }
 
 // servewebMovesFrom are the drop targets a card in column st may go to.
 func servewebMovesFrom(st model.TaskStatus) []string {
@@ -72,7 +70,11 @@ func (w *serveWeb) action(rw http.ResponseWriter, r *http.Request, route string)
 	case "/say/send":
 		result = w.send(r.Context(), sess.device, r.PostForm.Get("target"), r.PostForm.Get("text"), now)
 	case "/say/confirm":
-		result = w.confirm(r.Context(), sess.device, r.PostForm.Get("id"), now)
+		result = w.confirmTo(r.Context(), sess.device, r.PostForm.Get("id"), r.PostForm.Get("target"), now)
+	case "/say/route":
+		result = w.routeSay(r.Context(), sess.device, r.PostForm.Get("text"), now)
+	case "/say/cancel":
+		result = w.cancelHeld(r.Context(), sess.device, r.PostForm.Get("id"), now)
 	}
 	if bad {
 		w.text(rw, r, route, http.StatusBadRequest, "bad request")
@@ -222,18 +224,43 @@ func (w *serveWeb) holdMessage(ctx context.Context, device, target, text string,
 	return "", "not queued: that target is not a live session or a task with one"
 }
 
-// confirm releases one held web message and delivers it through the one
-// guarded path (deliver.Message). A message that is not held, or whose hold
-// ended, is refused; the store's own sweep may not have run.
-func (w *serveWeb) confirm(ctx context.Context, device, id string, now time.Time) string {
+// heldWebMessage is the user's held, unexpired web message id: an instruction
+// to a session, or the first prompt of a new session.
+func (w *serveWeb) heldWebMessage(ctx context.Context, id string, now time.Time) (model.Message, bool) {
 	m, found, err := w.Store.GetMessage(ctx, id)
-	if err != nil || !found || m.Status != model.MsgHeld || m.Sender != model.SenderUser || m.Kind != model.KindInstruction || !now.Before(m.HoldUntil) {
+	ok := err == nil && found && m.Status == model.MsgHeld && m.Sender == model.SenderUser && now.Before(m.HoldUntil) &&
+		(m.Kind == model.KindInstruction || m.Kind == model.KindSession)
+	return m, ok
+}
+
+// confirm releases one held web message and delivers it through the one
+// guarded path (deliver.Message), or opens its new session. A message that is
+// not held, or whose hold ended, is refused; the store's own sweep may not
+// have run. A target other than the held one first replaces the message.
+func (w *serveWeb) confirm(ctx context.Context, device, id string, now time.Time) string {
+	return w.confirmTo(ctx, device, id, "", now)
+}
+
+// confirmTo is confirm with target, the candidate ref the person chose ("" keeps the held one).
+func (w *serveWeb) confirmTo(ctx context.Context, device, id, target string, now time.Time) string {
+	m, ok := w.heldWebMessage(ctx, id, now)
+	if !ok {
 		return servewebText(id+" is not waiting for a confirmation", 100)
 	}
-	if _, err = w.Store.ReleaseMessage(ctx, id); err != nil {
+	if target != "" && target != sayHeldRef(m) {
+		var refused string
+		if m, refused = w.retarget(ctx, m, target, now); refused != "" {
+			return refused
+		}
+		id = m.ID
+	}
+	if _, err := w.Store.ReleaseMessage(ctx, id); err != nil {
 		return servewebText(id+" is not waiting for a confirmation", 100)
 	}
 	w.record(ctx, device, m.TargetTask, "message "+id+" confirmed", now)
+	if m.Kind == model.KindSession {
+		return w.spawnHeldSession(ctx, m, now)
+	}
 	out, err := deliver.Message(ctx, w.Store, w.Tmux, w.Log, id, now)
 	if err != nil {
 		return servewebText(id+" queued for the agent's next stop; typing failed: "+err.Error(), 300)
@@ -242,6 +269,19 @@ func (w *serveWeb) confirm(ctx context.Context, device, id string, now time.Time
 		return servewebText(id+" "+string(out.Message.Status)+": "+out.Note, 300)
 	}
 	return servewebText(id+" "+string(out.Message.Status), 100)
+}
+
+// cancelHeld drops one held web message; nothing is sent.
+func (w *serveWeb) cancelHeld(ctx context.Context, device, id string, now time.Time) string {
+	m, ok := w.heldWebMessage(ctx, id, now)
+	if !ok {
+		return servewebText(id+" is not waiting for a confirmation", 100)
+	}
+	if _, err := w.Store.UndoMessage(ctx, id); err != nil {
+		return servewebText(id+" is not waiting for a confirmation", 100)
+	}
+	w.record(ctx, device, m.TargetTask, "message "+id+" canceled", now)
+	return servewebText(id+" canceled; nothing was sent", 100)
 }
 
 // parseBody fills r.PostForm from a form or a flat JSON object of strings.
