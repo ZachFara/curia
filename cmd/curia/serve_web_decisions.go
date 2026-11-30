@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/ZachFara/curia/internal/decision"
@@ -28,14 +29,24 @@ func init() {
 	// No nav entry: one decision, reached from the decisions list.
 	registerWebScreen(webScreen{
 		Name: "decision", Path: "/decisions/{id}", Title: "Decision", Tmpl: webTmpl("decision"), Page: webDecisionOne,
-		Writes: map[string]webWrite{"same": {Prepare: webDecisionSamePrepare, Run: webDecisionSameRun}},
+		Writes: map[string]webWrite{
+			"same":   {Prepare: webDecisionSamePrepare, Run: webDecisionSameRun},
+			"answer": {Prepare: webDecisionAnswerPrepare, Run: webDecisionAnswerRun},
+		},
 	})
 }
 
 type servewebDecision struct{ ID, Status, Scope, Date, Reuse, Asked, Question, Answer string }
 
+// servewebWaiting is an open decision on the list: the ones that need the owner.
+type servewebWaiting struct {
+	ID, Mode, Age, Question string
+	Blocking                bool
+}
+
 type servewebDecisions struct {
 	Summary string
+	Waiting []servewebWaiting
 	Rows    []servewebDecision
 }
 
@@ -46,6 +57,16 @@ func webDecisions(w *serveWeb, c *webCtx) (any, error) {
 		p.Rows = append(p.Rows, servewebDecision{
 			servewebText(r.ID, 20), servewebText(ui.DecisionLogStatus(r), 30), servewebText(r.Scope, 10), r.CreatedAt.UTC().Format("2006-01-02"),
 			ui.DecisionLogReuse(r, c.Now), fmt.Sprint(r.AskedAgain), servewebText(r.Question, servewebTextLimit), servewebText(r.Answer, 60),
+		})
+	}
+	if err != nil {
+		return p, err
+	}
+	open, err := w.Store.ListDecisions(c.Ctx, store.DecisionFilter{Statuses: []model.DecisionStatus{model.StatusOpen}})
+	for _, d := range open[:min(len(open), servewebRowCap)] {
+		p.Waiting = append(p.Waiting, servewebWaiting{
+			ID: servewebText(d.ID, 20), Mode: string(d.Mode), Blocking: d.Mode == model.ModeBlocking, Age: ui.Age(d.CreatedAt, c.Now),
+			Question: servewebText(d.Question, servewebTextLimit),
 		})
 	}
 	return p, err
@@ -177,6 +198,56 @@ func webDecisionSameRun(w *serveWeb, c *webCtx, f url.Values) (string, error) {
 		return "", err
 	}
 	return servewebText(open.ID+" answered: "+out.Decision.Answer, 300), nil
+}
+
+// webDecisionAnswerOf is the answer the form gives for the open decision it names:
+// the words when filled (they win), else one of the options. It refuses a decision
+// that is no longer open.
+func webDecisionAnswerOf(w *serveWeb, c *webCtx, f url.Values) (model.Decision, model.Answer, error) {
+	d, found, err := w.Store.GetDecision(c.Ctx, f.Get("id"))
+	if err != nil {
+		return d, model.Answer{}, err
+	}
+	if !found || d.Status != model.StatusOpen {
+		return d, model.Answer{}, errors.New("that decision is not open")
+	}
+	a := model.Answer{
+		Text: strings.TrimSpace(sanitize.Block(f.Get("text"), webDecisionBytes)), Via: model.AnsweredSSH,
+		Reasoning: strings.TrimSpace(sanitize.Block(f.Get("why"), webDecisionBytes)),
+	}
+	if a.Text != "" {
+		return d, a, nil
+	}
+	if !slices.ContainsFunc(d.Options, func(o model.Option) bool { return o.Key == f.Get("key") }) {
+		return d, a, errors.New("pick an option or write an answer")
+	}
+	a.Key = f.Get("key")
+	return d, a, nil
+}
+
+func webDecisionAnswerPrepare(w *serveWeb, c *webCtx, f url.Values) (string, error) {
+	d, a, err := webDecisionAnswerOf(w, c, f)
+	if err != nil {
+		return "", err
+	}
+	if a.Key == "" {
+		return "Answer " + servewebText(d.ID, 20) + " with your words: " + servewebText(a.Text, servewebTextLimit) + ". The agent gets it as your words.", nil
+	}
+	i := slices.IndexFunc(d.Options, func(o model.Option) bool { return o.Key == a.Key })
+	return "Answer " + servewebText(d.ID, 20) + " with " + servewebText(a.Key, 20) + ": " + servewebText(d.Options[i].Label, servewebTextLimit) +
+		". The agent gets it as option " + servewebText(a.Key, 20) + ".", nil
+}
+
+func webDecisionAnswerRun(w *serveWeb, c *webCtx, f url.Values) (string, error) {
+	d, a, err := webDecisionAnswerOf(w, c, f)
+	if err != nil {
+		return "", err
+	}
+	out, err := deliver.Answer(c.Ctx, w.Store, w.Tmux, w.Log, d.ID, a, c.Now)
+	if err != nil {
+		return "", err
+	}
+	return servewebText(d.ID+" answered: "+out.Decision.Answer, 300), nil
 }
 
 func webDecisionView(d model.Decision, reuse int, last time.Time, asked int, now time.Time) webDecisionPage {

@@ -117,7 +117,13 @@
   if (hint) hint.addEventListener('click', toggleKeys);
   document.addEventListener('keydown', function (e) {
     var t = e.target;
-    if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && t.type !== 'radio') || t.isContentEditable) return;
+    var radios = document.querySelectorAll('.ans-form input[name=key]');
+    if (radios.length && /^[1-4]$/.test(e.key)) { // decision page: 1-4 pick an option, not the nav
+      var r = radios[+e.key - 1];
+      if (r) { r.checked = true; r.focus(); r.dispatchEvent(new Event('change', { bubbles: true })); e.preventDefault(); }
+      return;
+    }
     var cur = document.querySelector('tr.kbd'), list = rows(), i = list.indexOf(cur);
     if (e.key === 'j' || e.key === 'k') {
       if (!list.length) return;
@@ -134,6 +140,12 @@
     else if (e.key === 's') { var q = document.querySelector('a.speak'); if (q) q.click(); else return; }
     else return;
     e.preventDefault();
+  });
+  // Decision answer form: the button says "Confirm the assumption" while the recommended option is picked.
+  var af = document.querySelector('.ans-form'), go = af && af.querySelector('button.primary');
+  if (go && go.dataset.assume) af.addEventListener('change', function () {
+    var r = af.querySelector('input[name=key]:checked');
+    go.textContent = r && r.value === go.dataset.rec ? go.dataset.assume : 'Answer';
   });
   needs(document.body.dataset.needs, document.body.dataset.needsTitle);
   if (!document.querySelector('[data-panel]')) return;

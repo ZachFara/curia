@@ -154,3 +154,63 @@ func TestServewebDecisionRelatedKeyWithOtherLabelIsText(t *testing.T) {
 		t.Errorf("answer = key %q text %q", got.AnswerKey, got.Answer)
 	}
 }
+
+func TestServewebDecisionAnswerForm(t *testing.T) {
+	f := servewebWFix(t)
+	_, open := webRelatedSeed(t, f, "Static checks only") // recommends C
+	cookie := f.login(f.device("phone"))
+	body := f.do(http.MethodGet, "/decisions/"+open.ID, cookie, nil).body
+	for _, want := range []string{`action="/w/decision/answer"`, `<input type="radio" name="key" value="B">`, `<input type="radio" name="key" value="C" checked>`, "Your answer", "Answer in your own words", `name="why"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("open decision page lacks %q", want)
+		}
+	}
+	if list := f.do(http.MethodGet, "/decisions", cookie, nil).body; !strings.Contains(list, "Waiting on you") || !strings.Contains(list, "agent waiting") {
+		t.Errorf("decisions list lacks the waiting panel: %s", list)
+	}
+	off := servewebNewFix(t, true, "http")
+	_, o := webRelatedSeed(t, off, "Static checks only")
+	if b := off.do(http.MethodGet, "/decisions/"+o.ID, off.login(off.device("phone")), nil).body; strings.Contains(b, "<form") {
+		t.Error("a form with writes off")
+	}
+}
+
+func TestServewebDecisionAnswerHeldWrite(t *testing.T) {
+	for _, tc := range []struct {
+		name, key, text, conf string
+		form                  url.Values
+	}{
+		{"key", "B", "", "with B: Static checks only", url.Values{"key": {"B"}, "why": {"cheap"}}},
+		{"text wins", "", "neither, ask later", "your words", url.Values{"key": {"B"}, "text": {"neither, ask later"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := servewebWFix(t)
+			_, open := webRelatedSeed(t, f, "Static checks only")
+			cookie := f.login(f.device("phone"))
+			tok := f.csrfOf(cookie)
+			tc.form.Set("id", open.ID)
+			r := f.post("/w/decision/answer", cookie, tok, tc.form)
+			m := webReviewHeldID.FindStringSubmatch(r.body)
+			if m == nil || !strings.Contains(r.body, tc.conf) {
+				t.Fatalf("not held with %q: %d %q", tc.conf, r.StatusCode, r.body)
+			}
+			if got, _, _ := f.st.GetDecision(context.Background(), open.ID); got.Status != model.StatusOpen {
+				t.Fatal("answered before the confirmation")
+			}
+			f.post("/w/confirm", cookie, tok, url.Values{"id": {m[1]}})
+			got, _, _ := f.st.GetDecision(context.Background(), open.ID)
+			if got.Status != model.StatusAnswered || got.AnswerKey != tc.key || got.AnsweredVia != model.AnsweredSSH || (tc.text != "" && got.Answer != tc.text) {
+				t.Errorf("after confirm: %s key %q answer %q via %q", got.Status, got.AnswerKey, got.Answer, got.AnsweredVia)
+			}
+			if r := f.post("/w/decision/answer", cookie, tok, tc.form); webReviewHeldID.MatchString(r.body) {
+				t.Error("an answered decision was held again")
+			}
+		})
+	}
+	f := servewebWFix(t)
+	_, open := webRelatedSeed(t, f, "x")
+	cookie := f.login(f.device("phone"))
+	if r := f.post("/w/decision/answer", cookie, f.csrfOf(cookie), url.Values{"id": {open.ID}, "key": {"Z"}}); webReviewHeldID.MatchString(r.body) {
+		t.Error("an unknown option was held")
+	}
+}
