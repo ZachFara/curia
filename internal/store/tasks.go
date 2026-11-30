@@ -42,7 +42,7 @@ const selectTasks = `
 SELECT n, id, title, body, repo, base_branch, status, source, source_ref, tags, branch, worktree,
   team, agent_model, pane, resume_session, created_at, updated_at, launched_at, paused_at, cleaned_at,
   priority, agent, COALESCE(filed_by, ''), COALESCE(filed_reason, ''), COALESCE(filer_lineage, ''), budget_usd, pane_socket,
-  COALESCE(ready_hash, ''), auto_spawned_at, needs, cairn_status
+  COALESCE(ready_hash, ''), auto_spawned_at, needs, cairn_status, points
 FROM tasks`
 
 // scanTask reads one row of selectTasks.
@@ -50,15 +50,18 @@ func scanTask(sc scanner) (model.Task, error) {
 	var t model.Task
 	var tags, needs string
 	var created, updated, launched, paused, cleaned, autoAt sql.NullString
-	var budget sql.NullFloat64
+	var budget, points sql.NullFloat64
 	err := sc.Scan(&t.N, &t.ID, &t.Title, &t.Body, &t.Repo, &t.BaseBranch, &t.Status, &t.Source, &t.SourceRef,
 		&tags, &t.Branch, &t.Worktree, &t.Team, &t.AgentModel, &t.Pane, &t.ResumeSession,
 		&created, &updated, &launched, &paused, &cleaned, &t.Priority, &t.Agent,
-		&t.FiledBy, &t.FiledReason, &t.FiledLineage, &budget, &t.PaneSocket, &t.ReadyHash, &autoAt, &needs, &t.CairnStatus)
+		&t.FiledBy, &t.FiledReason, &t.FiledLineage, &budget, &t.PaneSocket, &t.ReadyHash, &autoAt, &needs, &t.CairnStatus, &points)
 	if err != nil {
 		return model.Task{}, err
 	}
 	t.BudgetUSD = budget.Float64
+	if points.Valid {
+		t.Points = &points.Float64
+	}
 	t.Tags = strings.Fields(tags)
 	if needs != "" { // nil, not an empty slice, for a task with no needs
 		t.Needs = strings.Fields(needs)
@@ -161,15 +164,15 @@ func insertTask(ctx context.Context, tx *sql.Tx, t model.Task) (string, error) {
 INSERT INTO tasks (
   id, title, body, repo, base_branch, status, source, source_ref, tags, branch, worktree,
   team, agent_model, pane, resume_session, created_at, updated_at, launched_at, paused_at, cleaned_at,
-  priority, agent, budget_usd, pane_socket, needs
+  priority, agent, budget_usd, pane_socket, needs, points
 ) VALUES (
   'T-' || (SELECT COALESCE(MAX(n), 0) + 1 FROM tasks), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-  ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+  ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 ) RETURNING id`,
 		t.Title, t.Body, t.Repo, t.BaseBranch, t.Status, t.Source, t.SourceRef, strings.Join(t.Tags, " "),
 		t.Branch, t.Worktree, t.Team, t.AgentModel, t.Pane, t.ResumeSession,
 		formatTime(t.CreatedAt), formatTime(t.CreatedAt), formatTime(t.LaunchedAt), formatTime(t.PausedAt),
-		formatTime(t.CleanedAt), t.Priority, t.Agent, budgetArg(t.BudgetUSD), t.PaneSocket, strings.Join(t.Needs, " ")).Scan(&id)
+		formatTime(t.CleanedAt), t.Priority, t.Agent, budgetArg(t.BudgetUSD), t.PaneSocket, strings.Join(t.Needs, " "), t.Points).Scan(&id)
 	return id, err
 }
 
@@ -220,9 +223,9 @@ func (s *Store) ImportTask(ctx context.Context, t model.Task) (stored model.Task
 	defer func() { _ = tx.Rollback() }()
 	var id string
 	err = tx.QueryRowContext(ctx, `
-UPDATE tasks SET title = ?, body = ?, tags = ?
+UPDATE tasks SET title = ?, body = ?, tags = ?, points = CASE WHEN source = 'cairn' THEN ? ELSE points END
 WHERE repo = ? AND source = ? AND source_ref = ?
-RETURNING id`, t.Title, t.Body, strings.Join(t.Tags, " "), t.Repo, t.Source, t.SourceRef).Scan(&id)
+RETURNING id`, t.Title, t.Body, strings.Join(t.Tags, " "), t.Points, t.Repo, t.Source, t.SourceRef).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		created = true
 		id, err = insertTask(ctx, tx, t)
@@ -331,13 +334,13 @@ func (s *Store) UpdateTask(ctx context.Context, id string, fn func(model.Task) (
 		_, err = tx.ExecContext(ctx, `
 UPDATE tasks SET title = ?, body = ?, repo = ?, base_branch = ?, status = ?, source = ?, source_ref = ?,
   tags = ?, branch = ?, worktree = ?, team = ?, agent_model = ?, pane = ?, resume_session = ?,
-  updated_at = ?, launched_at = ?, paused_at = ?, cleaned_at = ?, priority = ?, agent = ?, budget_usd = ?, pane_socket = ?, needs = ?,
+  updated_at = ?, launched_at = ?, paused_at = ?, cleaned_at = ?, priority = ?, agent = ?, budget_usd = ?, pane_socket = ?, needs = ?, points = ?,
   ready_hash = CASE WHEN ? = 'ready' AND launched_at IS ? THEN ready_hash END
 WHERE n = ?`,
 			next.Title, next.Body, next.Repo, next.BaseBranch, next.Status, next.Source, next.SourceRef,
 			strings.Join(next.Tags, " "), next.Branch, next.Worktree, next.Team, next.AgentModel, next.Pane,
 			next.ResumeSession, formatTime(next.UpdatedAt), formatTime(next.LaunchedAt), formatTime(next.PausedAt),
-			formatTime(next.CleanedAt), next.Priority, next.Agent, budgetArg(next.BudgetUSD), next.PaneSocket, strings.Join(next.Needs, " "), next.Status, formatTime(next.LaunchedAt), cur.N)
+			formatTime(next.CleanedAt), next.Priority, next.Agent, budgetArg(next.BudgetUSD), next.PaneSocket, strings.Join(next.Needs, " "), next.Points, next.Status, formatTime(next.LaunchedAt), cur.N)
 	}
 	if err != nil {
 		return model.Task{}, failTask("update task", id, err)

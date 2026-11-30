@@ -1,56 +1,182 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
+	"net/url"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
+	"time"
 
+	"github.com/ZachFara/curia/internal/config"
 	"github.com/ZachFara/curia/internal/model"
+	"github.com/ZachFara/curia/internal/task"
+	"github.com/ZachFara/curia/internal/usage"
 )
 
 func init() {
 	registerWebScreen(webScreen{
-		Name: "board", Path: "/board", Title: "Board", Order: 30, Tmpl: webTmpl("board"),
+		Name: "board", Path: "/board", Title: "Board", Order: 30, Tmpl: webTmpl("board"), Assets: []string{"board.css"},
 		Page: webBoard, Panels: map[string]webData{"main": webBoard},
 	})
 }
 
 type servewebColumn struct {
-	Heading     string
-	Count, More int
-	Cards       []servewebCard
+	Heading, Icon, Status string
+	Count, More           int
+	Cards                 []servewebCard
 }
 
 type servewebCard struct {
 	ID, Title, Repo, Priority string
 	BlockedBy                 string   // ids of the needs not done, "" when none
 	Moves                     []string // the drop targets this card may go to (writes on)
+	Agent                     []servewebAgent
+	Cost, Time, Review        string // "" when unknown or the toggle is off
+	Points                    string // "" when none or the toggle is off
+}
+
+// servewebAgent is a live session working on the card.
+type servewebAgent struct{ ID, State string }
+
+type servewebBoardPage struct {
+	Cols  []servewebColumn
+	Table bool
+	Query string // "" or "?view=...&repo=...": a refetch of the panel keeps them
+	Links []servewebWindowLink
+	Cfg   config.WebBoard
+}
+
+// boardIcons are the status icons of the columns.
+var boardIcons = map[model.TaskStatus]string{
+	model.TaskBacklog: "○", model.TaskReady: "◔", model.TaskRunning: "▶", model.TaskNeedsDecision: "?",
+	model.TaskReview: "◎", model.TaskDone: "✔", model.TaskDropped: "✕",
+}
+
+// boardCfg reads [web.board] now, so a toggle shows at once; the defaults when the file cannot be read.
+func boardCfg() config.WebBoard {
+	path, err := configUserPath()
+	if err != nil {
+		return config.Default().Web.Board
+	}
+	c, _, err := configResolve(path)
+	if err != nil {
+		return config.Default().Web.Board
+	}
+	return c.Web.Board
 }
 
 func webBoard(w *serveWeb, c *webCtx) (any, error) {
+	cfg := boardCfg()
+	repo, table := c.Query.Get("repo"), c.Query.Get("view") == "table"
+	page := servewebBoardPage{Table: table, Cfg: cfg, Query: boardQuery(table, repo)}
 	cards, err := taskCards(c.Ctx, w.Store, c.Now)
-	var cols []servewebColumn
+	if err != nil {
+		return page, err
+	}
+	page.Links = boardLinks(cards, table, repo)
+	agentSecs := map[string]time.Duration{}
+	if cfg.Time {
+		items, ierr := activityItems(c.Ctx, w.Store, c.Now, c.Now.Add(-30*24*time.Hour), activityRulesFor(w.Activity.Rules), max(cmp.Or(w.Activity.IdleCap, 30*time.Minute), time.Minute), w.Activity.TaskTypes, activityOpts{})
+		if ierr != nil {
+			return page, ierr
+		}
+		for _, it := range items {
+			agentSecs[it.s.TaskID] += it.agent
+		}
+	}
 	for _, st := range []model.TaskStatus{model.TaskBacklog, model.TaskReady, model.TaskRunning, model.TaskNeedsDecision, model.TaskReview, model.TaskDone, model.TaskDropped} {
-		col := servewebColumn{Heading: strings.ToUpper(strings.ReplaceAll(string(st), "_", " "))}
+		col := servewebColumn{Heading: strings.ToUpper(strings.ReplaceAll(string(st), "_", " ")), Icon: boardIcons[st], Status: string(st)}
 		for _, k := range cards {
-			if k.Status != st {
+			if k.Status != st || (repo != "" && filepath.Base(k.Task.Repo) != repo) {
 				continue
 			}
 			if col.Count++; col.Count > servewebColumnCap {
 				col.More++
 				continue
 			}
-			pri := k.Task.Priority
-			if pri == 0 {
-				pri = model.PriorityNormal
-			}
-			card := servewebCard{ID: k.Task.ID, Title: servewebText(k.Task.Title, servewebTextLimit), Repo: servewebText(filepath.Base(k.Task.Repo), 40), Priority: fmt.Sprint(pri), BlockedBy: servewebText(strings.Join(k.WaitingOn, " "), 80)}
-			if w.Write {
-				card.Moves = servewebMovesFrom(st)
+			card := boardCard(w, c, k, cfg)
+			card.Time = ""
+			if d := agentSecs[k.Task.ID]; d > 0 {
+				card.Time = usage.ActivityDuration(d)
 			}
 			col.Cards = append(col.Cards, card)
 		}
-		cols = append(cols, col)
+		page.Cols = append(page.Cols, col)
 	}
-	return cols, err
+	return page, nil
+}
+
+func boardCard(w *serveWeb, c *webCtx, k task.Card, cfg config.WebBoard) servewebCard {
+	pri := k.Task.Priority
+	if pri == 0 {
+		pri = model.PriorityNormal
+	}
+	card := servewebCard{ID: k.Task.ID, Title: servewebText(k.Task.Title, servewebTextLimit), Repo: servewebText(filepath.Base(k.Task.Repo), 40), Priority: fmt.Sprint(pri), BlockedBy: servewebText(strings.Join(k.WaitingOn, " "), 80)}
+	for _, s := range k.Sessions {
+		card.Agent = append(card.Agent, servewebAgent{servewebText(s.ID, 40), servewebText(string(s.State), 20)})
+	}
+	if p := k.Task.Points; cfg.Points && p != nil {
+		card.Points = strconv.FormatFloat(*p, 'f', -1, 64)
+	}
+	if cfg.Cost {
+		if b, err := w.Store.TaskBudget(c.Ctx, k.Task.ID, 0); err == nil && b.Known {
+			card.Cost = fmt.Sprintf("$%.2f", b.Spent)
+		}
+	}
+	if r := k.Review; cfg.Review && r.ID != "" {
+		card.Review = servewebText(fmt.Sprintf("%s, tests %s", r.Status, r.Tests), 60)
+		if r.PRURL != "" {
+			card.Review += ", PR"
+		}
+	}
+	if w.Write {
+		card.Moves = servewebMovesFrom(k.Status)
+	}
+	return card
+}
+
+// boardHref is the board's address for a view ("" or "table") and a repo ("" for all).
+func boardHref(view, repo string) string {
+	v := url.Values{}
+	if view != "" {
+		v.Set("view", view)
+	}
+	if repo != "" {
+		v.Set("repo", repo)
+	}
+	if len(v) == 0 {
+		return "/board"
+	}
+	return "/board?" + v.Encode()
+}
+
+func boardQuery(table bool, repo string) string {
+	view := ""
+	if table {
+		view = "table"
+	}
+	return strings.TrimPrefix(boardHref(view, repo), "/board")
+}
+
+// boardLinks are the view switch and one link per repository.
+func boardLinks(cards []task.Card, table bool, repo string) []servewebWindowLink {
+	view := ""
+	if table {
+		view = "table"
+	}
+	links := []servewebWindowLink{{"Kanban", boardHref("", repo), !table}, {"Table", boardHref("table", repo), table}, {"all repos", boardHref(view, ""), repo == ""}}
+	var repos []string
+	for _, k := range cards {
+		if r := filepath.Base(k.Task.Repo); !slices.Contains(repos, r) {
+			repos = append(repos, r)
+		}
+	}
+	slices.Sort(repos)
+	for _, r := range repos {
+		links = append(links, servewebWindowLink{servewebText(r, 40), boardHref(view, r), repo == r})
+	}
+	return links
 }

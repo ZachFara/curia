@@ -1,11 +1,19 @@
 package main
 
-import "github.com/ZachFara/curia/internal/config"
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"strings"
+
+	"github.com/ZachFara/curia/internal/config"
+)
 
 func init() {
 	registerWebScreen(webScreen{
 		Name: "settings", Path: "/settings", Title: "Settings", Order: 80, Tmpl: webTmpl("settings"),
 		Page: webSettings, Panels: map[string]webData{"main": webSettings},
+		Writes: map[string]webWrite{"set": {Prepare: webSettingsPrepare, Run: webSettingsRun}},
 	})
 }
 
@@ -26,4 +34,26 @@ func webSettings(_ *serveWeb, c *webCtx) (any, error) {
 		}
 	}
 	return rows, err
+}
+
+// Only the board's display toggles can be changed from the page: they carry no authority.
+func webSettingsForm(f url.Values) (key, value string, err error) {
+	key, value = f.Get("key"), f.Get("value")
+	if !strings.HasPrefix(key, "web.board.") || (value != "true" && value != "false") {
+		return "", "", errors.New("the page changes only the web.board toggles, to true or false")
+	}
+	return key, value, nil
+}
+
+func webSettingsPrepare(_ *serveWeb, _ *webCtx, f url.Values) (string, error) {
+	key, value, err := webSettingsForm(f)
+	return fmt.Sprintf("Set %s to %s", key, value), err
+}
+
+func webSettingsRun(w *serveWeb, c *webCtx, f url.Values) (string, error) {
+	key, value, err := webSettingsForm(f)
+	if err != nil {
+		return "", err
+	}
+	return settingsSource{st: w.Store}.Set(c.Ctx, key, value)
 }

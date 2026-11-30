@@ -89,16 +89,18 @@ var keyPolicy = map[string]Policy{
 	"agent_retry.enabled":                  PolicyFalse,
 	"agent_retry.max_per_session":          PolicyLower,
 	"agent_retry.backoff":                  PolicyRaise,
-	"serve.web_write":                      PolicyNone, // lets a device token move tasks and type into agents (F26)
-	"rc.launch":                            PolicyNone, // Remote Control is a reach extension (F21, F28)
-	"mode.default":                         PolicyNone, // a repository can never raise a mode (F20)
-	"mode.away_allow":                      PolicyNone, // a list of allowed commands is a grant
-	"mode.bypass_for":                      PolicyNone,
-	"away.prepare_wait":                    PolicyNone,  // a repository cannot change how an away period starts
-	"tasks.auto_spawn.enabled":             PolicyFalse, // F29, Ruling 159: a repository can turn it off, never on
-	"tasks.auto_spawn.max_agents":          PolicyLower,
-	"tasks.auto_spawn.max_per_day":         PolicyLower,
-	"tasks.auto_spawn.interval":            PolicyRaise, // lengthen only
-	"pr_watch.enabled":                     PolicyFalse, // P1: a repository can turn it off, never on
-	"pr_watch.interval":                    PolicyRaise,
+	"web.board.repo":                       PolicyNone, "web.board.session": PolicyNone, "web.board.blocked_by": PolicyNone, "web.board.priority": PolicyNone, // display only
+	"web.board.cost": PolicyNone, "web.board.time": PolicyNone, "web.board.review": PolicyNone, "web.board.points": PolicyNone,
+	"serve.web_write":              PolicyNone, // lets a device token move tasks and type into agents (F26)
+	"rc.launch":                    PolicyNone, // Remote Control is a reach extension (F21, F28)
+	"mode.default":                 PolicyNone, // a repository can never raise a mode (F20)
+	"mode.away_allow":              PolicyNone, // a list of allowed commands is a grant
+	"mode.bypass_for":              PolicyNone,
+	"away.prepare_wait":            PolicyNone,  // a repository cannot change how an away period starts
+	"tasks.auto_spawn.enabled":     PolicyFalse, // F29, Ruling 159: a repository can turn it off, never on
+	"tasks.auto_spawn.max_agents":  PolicyLower,
+	"tasks.auto_spawn.max_per_day": PolicyLower,
+	"tasks.auto_spawn.interval":    PolicyRaise, // lengthen only
+	"pr_watch.enabled":             PolicyFalse, // P1: a repository can turn it off, never on
+	"pr_watch.interval":            PolicyRaise,
 }

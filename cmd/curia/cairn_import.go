@@ -198,7 +198,7 @@ func cairnStoreOne(ctx context.Context, st *store.Store, is task.CairnIssue, bef
 	row = linearRow{ref: is.Key, outcome: linearSkipped}
 	f, reason := task.CairnMap(is)
 	t, ps := taskCheck(model.Task{
-		Title: f.Title, Body: f.Body, Tags: f.Tags, Priority: f.Priority, Repo: repo, BaseBranch: base,
+		Title: f.Title, Body: f.Body, Tags: f.Tags, Priority: f.Priority, Points: f.Points, Repo: repo, BaseBranch: base,
 		Status: model.TaskBacklog, Source: model.SourceCairn, SourceRef: is.Key, CreatedAt: now,
 	}, nil)
 	if reason == "" && len(ps) > 0 {
@@ -215,7 +215,7 @@ func cairnStoreOne(ctx context.Context, st *store.Store, is task.CairnIssue, bef
 	switch {
 	case created:
 		row.outcome = linearImported
-	case before.ID != "" && before.Title == s.Title && before.Body == s.Body && slices.Equal(before.Tags, s.Tags):
+	case before.ID != "" && before.Title == s.Title && before.Body == s.Body && slices.Equal(before.Tags, s.Tags) && ptrEq(before.Points, s.Points):
 		row.outcome = linearUnchanged
 	default:
 		row.outcome = linearUpdated
@@ -277,3 +277,5 @@ func cairnPrint(w io.Writer, res linearResult) error {
 	_, err := fmt.Fprintf(w, "imported %d, updated %d, unchanged %d, skipped %d\n", res.imported, res.updated, res.unchanged, res.skipped)
 	return err
 }
+
+func ptrEq(a, b *float64) bool { return a == b || (a != nil && b != nil && *a == *b) }

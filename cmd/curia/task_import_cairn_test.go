@@ -240,3 +240,32 @@ func TestCairnWriteStatusRetriesAFailedWrite(t *testing.T) {
 		t.Errorf("a failed write left cairn_status %q", got.CairnStatus)
 	}
 }
+
+func TestCairnImportStoresAndUpdatesPoints(t *testing.T) {
+	db := cairnHome(t)
+	repo := taskRepo(t, "trunk")
+	files := map[string]string{}
+	for k, v := range cairnFiles {
+		files[k] = v
+	}
+	files["get-MIT-1.json"] = strings.Replace(cairnFiles["get-MIT-1.json"], `"priority":2`, `"points":5.5,"priority":2`, 1)
+	cli, _ := cairnFake(t, files, false)
+	cairnConfig(t, cli, false)
+	taskMust(t, "task", "import", "--cairn", "--repo", repo)
+	by := taskImportedByRef(t, db, 2)
+	if p := by["MIT-1"].Points; p == nil || *p != 5.5 {
+		t.Errorf("MIT-1 points = %v, want 5.5", p)
+	}
+	if by["MIT-2"].Points != nil {
+		t.Errorf("MIT-2 has no points in Cairn, stored %v", *by["MIT-2"].Points)
+	}
+	files["get-MIT-1.json"] = strings.Replace(cairnFiles["get-MIT-1.json"], `"priority":2`, `"points":8,"priority":2`, 1)
+	cli2, _ := cairnFake(t, files, false)
+	cairnConfig(t, cli2, false)
+	if out := taskMust(t, "task", "import", "--cairn", "--repo", repo); !strings.Contains(out, "updated 1") {
+		t.Errorf("a points change is not an update:\n%s", out)
+	}
+	if p := taskImportedByRef(t, db, 2)["MIT-1"].Points; p == nil || *p != 8 {
+		t.Errorf("after re-import MIT-1 points = %v, want 8", p)
+	}
+}
