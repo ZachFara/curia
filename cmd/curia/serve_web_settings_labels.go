@@ -53,6 +53,7 @@ var webSettingLabels = map[string]webSettingLabel{
 	"monitor.autostart":                    {"Start the monitor with tmux", "When a tmux client attaches, start the monitor. Off makes that line do nothing. On by default."},
 	"notify_bell":                          {"notify_bell", ""},
 	"notify_macos":                         {"notify_macos", ""},
+	"catch_chat_choices":                   {"Catch choices asked in chat", "When a turn ends by offering you options in chat, block the stop once and tell the agent to raise a decision ticket instead. On by default."},
 	"ntfy.devices":                         {"Phone devices", "Phones that receive pushes, each a device name and an ntfy topic. Edit the file to change them."},
 	"ntfy.quiet":                           {"Quiet hours for phone pushes", "Two different times, HH:MM-HH:MM. Empty means none."},
 	"ntfy.url":                             {"Phone push server", "The ntfy server's base URL, with no path. Empty turns pushes off."},

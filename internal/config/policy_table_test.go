@@ -13,7 +13,7 @@ import (
 var wantPolicy = map[string]Policy{
 	"db_path": PolicyNone, "log_path": PolicyNone, "context_max": PolicyNone, "default_context_max": PolicyNone,
 	"context_warn_pct": PolicyNone, "context_crit_pct": PolicyNone, "stale_hide_after": PolicyNone, "assume_expiry": PolicyNone,
-	"notify_bell": PolicyNone, "notify_macos": PolicyNone,
+	"notify_bell": PolicyNone, "notify_macos": PolicyNone, "catch_chat_choices": PolicyTrue,
 	"routing.auto_send": PolicyFalse, "routing.auto_threshold": PolicyRaise, "routing.aliases": PolicyNone,
 	"key_dashboard": PolicyNone, "key_decisions": PolicyNone, "key_next": PolicyNone, "key_message": PolicyNone,
 	"editor": PolicyNone, "review.approve": PolicyNone, "review.remote": PolicyNone, "review.diff_tool": PolicyNone,

@@ -31,6 +31,7 @@ var keyPolicy = map[string]Policy{
 	"assume_expiry":                        PolicyNone,
 	"notify_bell":                          PolicyNone,
 	"notify_macos":                         PolicyNone,
+	"catch_chat_choices":                   PolicyTrue, // a repository may only turn it on
 	"routing.auto_send":                    PolicyFalse,
 	"routing.auto_threshold":               PolicyRaise,
 	"routing.aliases":                      PolicyNone, // redirects text
