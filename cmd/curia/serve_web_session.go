@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/ZachFara/curia/internal/deliver"
 	"github.com/ZachFara/curia/internal/lifecycle"
@@ -65,7 +66,7 @@ type webZoomColumn struct {
 	More    int
 }
 
-type webZoomSub struct{ Type, Desc, State string }
+type webZoomSub struct{ Type, Desc, State, Age, Detail string }
 
 type webZoom struct {
 	ID, Glyph, State, Where, Task, Model, Context, Cost, Tool, Age string
@@ -129,21 +130,21 @@ func webSession(w *serveWeb, c *webCtx) (any, error) {
 	for _, m := range d.Messages {
 		z.Messages = append(z.Messages, servewebText(ui.MessageState(m)+": "+m.Text, servewebTextLimit))
 	}
-	if err = w.zoomSubs(c.Ctx, &z, s.ID); err != nil {
+	if err = w.zoomSubs(c.Ctx, &z, s.ID, c.Now); err != nil {
 		return nil, err
 	}
 	z.Tickets = webZoomTickets(d.Tickets)
 	return z, w.zoomKanban(c, &z, s)
 }
 
-func (w *serveWeb) zoomSubs(ctx context.Context, z *webZoom, id string) error {
+func (w *serveWeb) zoomSubs(ctx context.Context, z *webZoom, id string, now time.Time) error {
 	subs, err := w.Store.ListSubagents(ctx)
 	for _, sub := range subs[id] {
 		st := "finished"
 		if sub.Running {
 			st = "running"
 		}
-		z.Subs = append(z.Subs, webZoomSub{servewebText(sub.AgentType, 40), servewebText(sub.Description, 80), st})
+		z.Subs = append(z.Subs, webZoomSub{servewebText(sub.AgentType, 40), servewebText(sub.Description, 80), st, servewebSubAge(sub, now), servewebSubDetail(sub)})
 	}
 	return err
 }

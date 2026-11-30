@@ -10,7 +10,7 @@
 {{if .Resources}}<tr><th>Resources</th><td>{{.Resources}}</td></tr>{{end}}
 </table></div></section>
 <section class="panel"><header><h2>Sub-agents</h2><span class="count">{{len .Subs}}</span></header><div class="body">
-{{range .Subs}}<p>{{.State}} {{.Type}} {{.Desc}}</p>
+{{range .Subs}}<p>{{.State}} {{.Type}} {{.Desc}} ({{.Age}})<br><small class="dim">{{.Detail}}</small></p>
 {{else}}<p class="dim">none</p>{{end}}</div></section>
 <section class="panel"><header><h2>Decisions</h2><span class="count">{{len .Tickets}}</span></header><div class="body">
 {{range .Tickets}}<p>{{.ID}} {{.Status}}: {{.Question}}{{if .Answer}} &rarr; {{.Answer}}{{end}}{{if .Irreversible}} <em>irreversible: answer it at a terminal</em>{{end}}</p>

@@ -146,9 +146,10 @@ func Run(ctx context.Context, kind model.EventKind, payload []byte, env Env, st 
 	}
 	var out model.Session
 	var readErr error
+	stats := subagentStats(ev) // read before the write transaction opens
 	err = st.UpdateSessionTx(ctx, ev.SessionID, func(tx *store.Tx, s model.Session, _ bool) (model.Session, error) {
 		out, readErr = apply(s, ev, start, cfg, nil)
-		return out, trackSubagent(ctx, tx, ev, nil)
+		return out, trackSubagent(ctx, tx, ev, nil, stats)
 	})
 	if err != nil {
 		return Result{}, err
@@ -221,19 +222,29 @@ func runConfirming(ctx context.Context, ev model.Event, start *startInfo, st *st
 	return Result{Session: out}, readErr
 }
 
+// subagentStats totals the transcript a sub-agent's SubagentStop names; a
+// missing or unreadable one gives zero stats (the row still finishes).
+func subagentStats(ev model.Event) model.SubagentStats {
+	if ev.Kind != model.SubagentStop || ev.HelperAgent || ev.AgentTranscript == "" {
+		return model.SubagentStats{}
+	}
+	sum, _ := transcript.Summarize(ev.AgentTranscript)
+	return model.SubagentStats{Model: sum.Model, LastTool: sum.LastTool, TokensIn: sum.TokensIn, TokensOut: sum.TokensOut, ToolCalls: sum.ToolCalls, Failed: sum.ToolError}
+}
+
 // trackSubagent keeps the session's sub-agent rows (S3) in step with ev, on
 // the transaction of its session update: PreToolUse of Agent or Task opens a
 // row, SubagentStop of an Agent's subagent (not a helper) finishes one, a
 // Stop that lists its background tasks (live) reconciles them, and a new
 // session's SessionStart finishes what the old one left running.
-func trackSubagent(ctx context.Context, tx *store.Tx, ev model.Event, live []model.Subagent) error {
+func trackSubagent(ctx context.Context, tx *store.Tx, ev model.Event, live []model.Subagent, stats model.SubagentStats) error {
 	switch {
 	case ev.Kind == model.PreToolUse && (ev.ToolName == "Task" || ev.ToolName == "Agent"):
 		// The tool_use_id is the key; a payload without one gets a time-made key.
 		key := cmp.Or(ev.ToolUseID, "t"+strconv.FormatInt(ev.At.UnixNano(), 36))
 		return tx.OpenSubagent(ctx, ev.SessionID, key, ev.SubagentType, ev.SubagentDesc, ev.At)
 	case ev.Kind == model.SubagentStop && !ev.HelperAgent:
-		return tx.CloseSubagent(ctx, ev.SessionID, ev.AgentID, ev.SubagentType, ev.At)
+		return tx.CloseSubagent(ctx, ev.SessionID, ev.AgentID, ev.SubagentType, stats, ev.At)
 	case ev.Kind == model.Stop && ev.BackgroundKnown:
 		return tx.ReconcileSubagents(ctx, ev.SessionID, live, ev.At)
 	case ev.Kind == model.SessionStart && ev.Source != "compact":
@@ -269,7 +280,7 @@ func runStop(ctx context.Context, ev model.Event, payload []byte, start *startIn
 			return open
 		})
 		errs = errors.Join(readErr, claimErr)
-		return out, trackSubagent(ctx, tx, ev, backgroundSubagents(payload))
+		return out, trackSubagent(ctx, tx, ev, backgroundSubagents(payload), model.SubagentStats{})
 	})
 	if err != nil {
 		return Result{}, err

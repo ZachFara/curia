@@ -24,7 +24,7 @@ func init() {
 	})
 }
 
-type servewebSub struct{ Glyph, Label, Type, Desc, Age string }
+type servewebSub struct{ Glyph, Label, Type, Desc, Age, Detail string }
 
 type servewebSessionRow struct {
 	ID, Glyph, State, Repo, Task, Model, Context, Cost, Age, Dir, Tmux string
@@ -100,11 +100,11 @@ func webSessions(w *serveWeb, c *webCtx) (any, error) {
 			Href: "/session/" + url.PathEscape(s.ID), Decisions: open[s.ID],
 		}
 		for _, sub := range subs[s.ID] {
-			g, l, end := "✓", "done", sub.EndedAt
+			g, l := "✓", "done"
 			if sub.Running {
-				g, l, end = "◐", "running", c.Now
+				g, l = "◐", "running"
 			}
-			row.Subs = append(row.Subs, servewebSub{g, l, servewebText(sub.AgentType, 40), servewebText(sub.Description, servewebTextLimit), ui.Age(sub.StartedAt, end)})
+			row.Subs = append(row.Subs, servewebSub{g, l, servewebText(sub.AgentType, 40), servewebText(sub.Description, servewebTextLimit), servewebSubAge(sub, c.Now), servewebSubDetail(sub)})
 		}
 		out.Rows = append(out.Rows, row)
 	}
