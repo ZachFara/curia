@@ -79,3 +79,11 @@ main,.panel{min-width:0}
 .st.g[data-s=passed]:before,.st.g[data-s=done]:before,.st.g[data-s=answered]:before,.st.g[data-s=confirmed]:before,.st.g[data-s=ready]:before,.st.g[data-s=merged]:before{content:"\2713\00a0"}
 .st.g[data-s=failed]:before,.st.g[data-s=dropped]:before,.st.g[data-s=expired]:before{content:"\2715\00a0"}
 .st.g[data-s=open]:before,.st.g[data-s=pending]:before,.st.g[data-s=waiting]:before,.st.g[data-s=review]:before{content:"\25D0\00a0"}
+/* sessions: whole row opens the session; context warns in words and colour */
+table.sess tr{position:relative}
+table.sess a.rowlink::after{content:"";position:absolute;inset:0}
+table.sess details{position:relative;z-index:1}
+td.ctx.warn{color:var(--warn)}td.ctx.crit{color:var(--bad);font-weight:600}
+details.ended>summary{padding:8px 12px;cursor:pointer;color:var(--dim)}
+.ctx.warn p{color:var(--warn)}.ctx.crit p{color:var(--bad)}
+.ctx.warn .gauge i{background:var(--warn)}.ctx.crit .gauge i{background:var(--bad)}

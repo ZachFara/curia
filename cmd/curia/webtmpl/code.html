@@ -27,7 +27,7 @@
 </div>
 {{if .ID}}<aside class="side">
 <section><h3>Environment</h3><p>{{.Label}}</p><p class="dim">{{.Dir}}</p><p class="dim">tmux {{.Tmux}}</p></section>
-<section><h3>Context</h3>{{if ge .Context 0}}<p>{{.Context}}%</p><div class="gauge"><i style="width:{{.Context}}%"></i></div>{{else}}<p class="dim">unknown</p>{{end}}</section>
+<section class="ctx{{if ge .Context 90}} crit{{else if ge .Context 70}} warn{{end}}"><h3>Context</h3>{{if ge .Context 0}}<p>{{.Context}}%{{if ge .Context 90}} full{{else if ge .Context 70}} high{{end}}</p><div class="gauge"><i style="width:{{.Context}}%"></i></div>{{else}}<p class="dim">unknown</p>{{end}}</section>
 <section><h3>Background tasks</h3>{{range .Running}}<p><a href="{{.Link}}">{{.Type}}</a> <span class="dim">{{.Desc}} &middot; {{.Age}} &middot; {{.State}}</span></p>{{else}}<p class="dim">none running</p>{{end}}
 {{if .Finished}}<details{{if .Sub}} open{{end}}><summary class="dim">{{len .Finished}} finished</summary>{{range .Finished}}<p><a href="{{.Link}}">{{.Type}}</a> <span class="dim">{{.Desc}} &middot; {{.State}}</span></p>{{end}}</details>{{end}}</section>
 </aside>{{end}}</div>

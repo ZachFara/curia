@@ -28,7 +28,7 @@ type servewebSub struct{ Glyph, Label, Type, Desc, Age, Detail string }
 
 type servewebSessionRow struct {
 	ID, Glyph, State, Repo, Task, Model, Context, Cost, Age, Dir, Tmux string
-	Href                                                               string
+	Href, Wait, LastUpdate, CtxClass, CtxWord                          string
 	Decisions                                                          int
 	Subs                                                               []servewebSub
 }
@@ -37,9 +37,9 @@ type servewebSessionRow struct {
 type servewebHead struct{ Label, Href, Mark, Class string }
 
 type servewebSessions struct {
-	Needs, Review, Working int
-	Heads                  []servewebHead
-	Rows                   []servewebSessionRow
+	Needs, Review, Working, Total int
+	Heads                         []servewebHead
+	Rows, Ended                   []servewebSessionRow
 }
 
 // servewebCol is one sortable column; ?sort= takes its Key.
@@ -54,12 +54,54 @@ var servewebSortCols = []servewebCol{
 	{"context", "Context", "n"},
 	{"cost", "Cost", "n"},
 	{"decisions", "Open decisions", "n"},
+	{"subs", "Sub-agents", "n"},
+	{"update", "Last update", ""},
 	{"dir", "Directory", ""},
 	{"tmux", "tmux", ""},
 	{"age", "Age", "n"},
 }
 
-// webSessions lists the live sessions in the dashboard's order (fleet.RecentFirst).
+// Context warning thresholds in percent (MIT-461); code.html repeats them.
+const (
+	servewebCtxHigh = 70
+	servewebCtxFull = 90
+)
+
+// servewebNeedsYou: the states that wait for the owner.
+func servewebNeedsYou(s model.Session) bool {
+	return s.State == model.StateNeedsDecision || s.State == model.StateWaiting
+}
+
+// servewebEnded: sessions that are over or lost their pane.
+func servewebEnded(s model.Session) bool {
+	return s.State == model.StateEnded || s.State == model.StateStale
+}
+
+// servewebOrder puts needs-you sessions first (longest wait, so oldest
+// UpdatedAt, first: the last event of a waiting session is the one that put it
+// there), then live ones newest first, then the ended ones newest first.
+func servewebOrder(in []model.Session) []model.Session {
+	out := slices.Clone(in)
+	slices.SortStableFunc(out, func(a, b model.Session) int {
+		if c := cmp.Or(cmp.Compare(btoi(servewebEnded(a)), btoi(servewebEnded(b))), -cmp.Compare(btoi(servewebNeedsYou(a)), btoi(servewebNeedsYou(b)))); c != 0 {
+			return c
+		}
+		if servewebNeedsYou(a) {
+			return a.UpdatedAt.Compare(b.UpdatedAt)
+		}
+		return b.UpdatedAt.Compare(a.UpdatedAt)
+	})
+	return out
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// webSessions lists the sessions: live ones in servewebOrder, ended ones in a folded group.
 func webSessions(w *serveWeb, c *webCtx) (any, error) {
 	sessions, err := w.Store.ListSessions(c.Ctx, store.ListFilter{})
 	if err != nil {
@@ -71,9 +113,9 @@ func webSessions(w *serveWeb, c *webCtx) (any, error) {
 	subs, err := w.Store.ListSubagents(c.Ctx)
 	open := openDecisionCounts(c.Ctx, w.Store)
 	sortKey, desc := c.Query.Get("sort"), c.Query.Get("dir") == "desc"
-	ordered := fleet.RecentFirst(sessions)
+	ordered := servewebOrder(sessions)
 	if sortKey != "" && servewebSortKnown(sortKey) {
-		less := servewebLess(sortKey, open)
+		less := servewebLess(sortKey, open, subs)
 		slices.SortStableFunc(ordered, func(a, b model.Session) int {
 			if desc {
 				return less(b, a)
@@ -85,7 +127,7 @@ func webSessions(w *serveWeb, c *webCtx) (any, error) {
 	for _, s := range ordered[:min(len(ordered), servewebRowCap)] {
 		glyph, label := ui.SessionGlyph(s)
 		switch {
-		case s.State == model.StateNeedsDecision || s.State == model.StateWaiting:
+		case servewebNeedsYou(s):
 			out.Needs++
 		case label == "review ready":
 			out.Review++
@@ -97,7 +139,11 @@ func webSessions(w *serveWeb, c *webCtx) (any, error) {
 			Task: servewebText(s.TaskID, 20), Model: servewebText(s.Model, 30), Context: contextCell(s),
 			Cost: usage.CostCell(s.CostUSD, s.CostKnown), Age: ui.Age(s.UpdatedAt, c.Now),
 			Dir: servewebText(servewebDir(s), 120), Tmux: servewebText(servewebTmux(s), 60),
-			Href: "/session/" + url.PathEscape(s.ID), Decisions: open[s.ID],
+			Href: "/code/" + url.PathEscape(s.ID), Decisions: open[s.ID], LastUpdate: servewebText(s.LastUpdate, 80),
+		}
+		row.CtxClass, row.CtxWord = servewebCtxLevel(s)
+		if servewebNeedsYou(s) {
+			row.Wait = "waiting " + ui.Age(s.UpdatedAt, c.Now)
 		}
 		for _, sub := range subs[s.ID] {
 			g, l := "✓", "done"
@@ -106,8 +152,13 @@ func webSessions(w *serveWeb, c *webCtx) (any, error) {
 			}
 			row.Subs = append(row.Subs, servewebSub{g, l, servewebText(sub.AgentType, 40), servewebText(sub.Description, servewebTextLimit), servewebSubAge(sub, c.Now), servewebSubDetail(sub)})
 		}
-		out.Rows = append(out.Rows, row)
+		if servewebEnded(s) {
+			out.Ended = append(out.Ended, row)
+		} else {
+			out.Rows = append(out.Rows, row)
+		}
 	}
+	out.Total = len(out.Rows) + len(out.Ended)
 	return out, err
 }
 
@@ -148,7 +199,7 @@ func servewebHeads(sortKey string, desc bool) []servewebHead {
 // servewebLess compares two sessions by a sort key, ascending; ties keep the
 // recency order the caller gave (the sort is stable). Unknown costs and
 // contexts sort first.
-func servewebLess(key string, open map[string]int) func(a, b model.Session) int {
+func servewebLess(key string, open map[string]int, subs map[string][]model.Subagent) func(a, b model.Session) int {
 	switch key {
 	case "state":
 		return func(a, b model.Session) int { return strings.Compare(servewebStateLabel(a), servewebStateLabel(b)) }
@@ -166,6 +217,10 @@ func servewebLess(key string, open map[string]int) func(a, b model.Session) int 
 		return func(a, b model.Session) int { return cmp.Compare(servewebCost(a), servewebCost(b)) }
 	case "decisions":
 		return func(a, b model.Session) int { return cmp.Compare(open[a.ID], open[b.ID]) }
+	case "subs":
+		return func(a, b model.Session) int { return cmp.Compare(len(subs[a.ID]), len(subs[b.ID])) }
+	case "update":
+		return func(a, b model.Session) int { return strings.Compare(a.LastUpdate, b.LastUpdate) }
 	case "dir":
 		return func(a, b model.Session) int { return strings.Compare(servewebDir(a), servewebDir(b)) }
 	case "tmux":
@@ -234,4 +289,16 @@ func contextCell(s model.Session) string {
 		return fmt.Sprintf("%d%%", p)
 	}
 	return "?"
+}
+
+// servewebCtxLevel is the Context cell's warning: a CSS class and a word, so
+// color is never the only cue (MIT-461).
+func servewebCtxLevel(s model.Session) (class, word string) {
+	switch r := servewebContextRatio(s) * 100; {
+	case r >= servewebCtxFull:
+		return "crit", "full"
+	case r >= servewebCtxHigh:
+		return "warn", "high"
+	}
+	return "", ""
 }

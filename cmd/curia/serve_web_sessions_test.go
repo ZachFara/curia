@@ -129,7 +129,7 @@ func TestServewebSessionsSortAndColumns(t *testing.T) {
 	if !strings.Contains(asc, `href="/sessions?sort=cost&amp;dir=desc"`) {
 		t.Error("the active header does not link to the opposite direction")
 	}
-	for _, want := range []string{`href="/session/ca"`, `href="/sessions?sort=repo&amp;dir=asc"`, "Open decisions", "Directory", "work:2", "~"} {
+	for _, want := range []string{`href="/code/ca"`, `href="/sessions?sort=repo&amp;dir=asc"`, "Open decisions", "Directory", "work:2", "~"} {
 		if !strings.Contains(desc, want) && !strings.Contains(asc, want) {
 			t.Errorf("sessions page lacks %q", want)
 		}
@@ -176,5 +176,42 @@ func TestServewebSubagentDetails(t *testing.T) {
 		if strings.Contains(page, "<i>x") {
 			t.Errorf("%s: unescaped model", path)
 		}
+	}
+}
+
+// MIT-451/454/461/462/398: rows link to Code, ended sessions fold away, waiting
+// sessions show their wait, context warns in words, and the new columns show.
+func TestServewebSessionsRound4(t *testing.T) {
+	f := servewebNewFix(t, true, "http")
+	cookie := f.login(f.device("phone"))
+	mk := func(id string, st model.State, ago time.Duration, used int) model.Session {
+		return model.Session{
+			ID: id, State: st, Repo: "/r/api", Branch: "main", Model: "opus", ContextUsed: used, ContextMax: 100,
+			SeenAt: serveT0, StartedAt: serveT0.Add(-time.Hour), UpdatedAt: serveT0.Add(-ago),
+		}
+	}
+	servewebSeedSession(t, f, mk("wnew", model.StateWorking, time.Minute, 70))
+	servewebSeedSession(t, f, mk("wneed1", model.StateWaiting, 12*time.Minute, 90))
+	servewebSeedSession(t, f, mk("wneed2", model.StateNeedsDecision, 30*time.Minute, 10))
+	last := mk("wlast", model.StateIdle, 2*time.Minute, 10)
+	last.LastUpdate = "<i>Edit</i> main.go"
+	servewebSeedSession(t, f, last, "one", "two")
+	servewebSeedSession(t, f, mk("zstale", model.StateStale, 5*24*time.Hour, 10))
+
+	page := servewebGet(t, f, cookie, "/sessions")
+	pos := func(id string) int { return strings.Index(page, `id="s-`+id+`"`) }
+	if pos("wneed2") > pos("wneed1") || pos("wneed1") > pos("wnew") || pos("wnew") > pos("wlast") || pos("wlast") > pos("zstale") {
+		t.Errorf("order wrong: %d %d %d %d %d", pos("wneed2"), pos("wneed1"), pos("wnew"), pos("wlast"), pos("zstale"))
+	}
+	if i := strings.Index(page, "Ended (1)"); i < 0 || i > pos("zstale") || i < pos("wlast") {
+		t.Errorf("Ended (1) group missing or misplaced: %d", i)
+	}
+	for _, want := range []string{`href="/code/wnew"`, "waiting 12m", "waiting 30m", "90% full", "70% high", "Sub-agents", "Last update", "&lt;i&gt;Edit&lt;/i&gt; main.go"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	if strings.Contains(page, "<i>Edit") {
+		t.Error("unescaped last update")
 	}
 }
