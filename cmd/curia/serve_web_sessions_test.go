@@ -141,3 +141,13 @@ func TestServewebSessionsSortAndColumns(t *testing.T) {
 		t.Error("an unknown sort key should keep the default order")
 	}
 }
+
+// TestServewebDirAtRepoRoot: a session at its repository's root shows the path, not ".".
+func TestServewebDirAtRepoRoot(t *testing.T) {
+	if got := servewebDir(model.Session{Repo: "/r/api", Cwd: "/r/api"}); got != "/r/api" {
+		t.Errorf("at the root = %q, want /r/api", got)
+	}
+	if got := servewebDir(model.Session{Repo: "/r/api", Cwd: "/r/api/cmd"}); got != "cmd" {
+		t.Errorf("below the root = %q, want cmd", got)
+	}
+}

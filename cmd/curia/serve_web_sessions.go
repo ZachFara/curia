@@ -195,13 +195,13 @@ func servewebCost(s model.Session) float64 {
 }
 
 // servewebDir is the session's directory: relative to its repository when it
-// is inside it, else with the home directory shortened to ~.
+// is below its root, else with the home directory shortened to ~.
 func servewebDir(s model.Session) string {
 	if s.Cwd == "" {
 		return ""
 	}
 	if s.Repo != "" {
-		if rel, err := filepath.Rel(s.Repo, s.Cwd); err == nil && rel != ".." && !strings.HasPrefix(rel, "../") {
+		if rel, err := filepath.Rel(s.Repo, s.Cwd); err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, "../") { // at the root, the path itself says more than "."
 			return rel
 		}
 	}
