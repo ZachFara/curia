@@ -73,3 +73,30 @@ func TestServewebBoardToggleIsHeldAndShownInSettings(t *testing.T) {
 		t.Errorf("a key outside web.board was held: %d", r.StatusCode)
 	}
 }
+
+// MIT-431: a project dropdown (GET form, no script) and a stable project tag per card when no project is chosen.
+func TestServewebBoardProjectDropdownAndTags(t *testing.T) {
+	f := servewebWFix(t)
+	ctx := context.Background()
+	f.addTask(model.TaskReady, "apiwork")
+	if _, err := f.st.CreateTask(ctx, model.Task{Title: "webwork", Repo: "/r/web", Status: model.TaskBacklog, CreatedAt: serveT0}); err != nil {
+		t.Fatal(err)
+	}
+	cookie := f.login(f.device("phone"))
+	all := servewebGet(t, f, cookie, "/board")
+	for _, want := range []string{`<form method="get" action="/board">`, `<select name="repo">`, `<option value="web">web</option>`, `class="ptag proj-`} {
+		if !strings.Contains(all, want) {
+			t.Errorf("board lacks %q", want)
+		}
+	}
+	if strings.Contains(all, `href="/board?repo=`) {
+		t.Error("the board still links one page per repository")
+	}
+	if strings.Count(all, `class="ptag proj-`) != 2 {
+		t.Errorf("want one project tag per card, got %d", strings.Count(all, `class="ptag proj-`))
+	}
+	one := servewebGet(t, f, cookie, "/board?repo=web&view=table")
+	if strings.Contains(one, `class="ptag`) || !strings.Contains(one, `<option value="web" selected>`) || !strings.Contains(one, `name="view" value="table"`) {
+		t.Error("a chosen project shows tags, or the dropdown and view do not keep the choice")
+	}
+}

@@ -147,7 +147,7 @@ func Default() Config {
 		Review:  Review{Approve: "merge", Remote: "origin", DiffTool: "git"},
 		Ntfy:    Ntfy{Devices: map[string]string{}},
 		Restore: Restore{MaxAge: 24 * time.Hour},
-		Serve:   Serve{WebSession: 12 * time.Hour},
+		Serve:   Serve{WebSession: 12 * time.Hour, WebWrite: true},
 
 		// Plan 5 additions.
 		Usage:  Usage{CheaperModel: "sonnet"},
@@ -258,7 +258,7 @@ type Serve struct {
 	// login cookie lasts.
 	Web        bool          `toml:"web"`
 	WebSession time.Duration `toml:"web_session"`
-	// WebWrite adds the page's three task moves and its messages (F26 part 2).
+	// WebWrite adds the page's task moves and messages (F26 part 2); on by default (MIT-429).
 	WebWrite bool `toml:"web_write"`
 }
 

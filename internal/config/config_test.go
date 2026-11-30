@@ -656,3 +656,18 @@ func TestCairnConfig(t *testing.T) {
 		t.Errorf("cairn defaults = %+v, want none and write_status off", c.Cairn)
 	}
 }
+
+// MIT-429: writes default on; an explicit false in the user file still turns them off.
+func TestWebWriteDefaultsOnAndFalseTurnsItOff(t *testing.T) {
+	if !config.Default().Serve.WebWrite {
+		t.Errorf("Default().Serve.WebWrite = false, want true")
+	}
+	none, _, err := config.Resolve(config.Options{UserPath: filepath.Join(t.TempDir(), "none.toml")})
+	if err != nil || !none.Serve.WebWrite {
+		t.Errorf("no file: WebWrite = %v, err %v, want true", none.Serve.WebWrite, err)
+	}
+	off, _, err := config.Resolve(config.Options{UserPath: writeConfig(t, "[serve]\nweb_write = false\n")})
+	if err != nil || off.Serve.WebWrite {
+		t.Errorf("web_write = false: WebWrite = %v, err %v, want false", off.Serve.WebWrite, err)
+	}
+}

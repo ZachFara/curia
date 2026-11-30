@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"fmt"
+	"hash/fnv"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -31,6 +32,7 @@ type servewebColumn struct {
 
 type servewebCard struct {
 	ID, Title, Repo, Priority string
+	Tag                       string   // "proj-N" color class of the project tag; "" when no tag is shown
 	BlockedBy                 string   // ids of the needs not done, "" when none
 	Moves                     []string // the drop targets this card may go to (writes on)
 	Agent                     []servewebAgent
@@ -46,8 +48,13 @@ type servewebBoardPage struct {
 	Table bool
 	Query string // "" or "?view=...&repo=...": a refetch of the panel keeps them
 	Links []servewebWindowLink
+	Repo  string // the project chosen in the dropdown, "" for all
+	Repos []servewebRepo
 	Cfg   config.WebBoard
 }
+
+// servewebRepo is one entry of the project dropdown: the repository's name and its label.
+type servewebRepo struct{ Value, Label string }
 
 // boardIcons are the status icons of the columns.
 var boardIcons = map[model.TaskStatus]string{
@@ -76,16 +83,10 @@ func webBoard(w *serveWeb, c *webCtx) (any, error) {
 	if err != nil {
 		return page, err
 	}
-	page.Links = boardLinks(cards, table, repo)
-	agentSecs := map[string]time.Duration{}
-	if cfg.Time {
-		items, ierr := activityItems(c.Ctx, w.Store, c.Now, c.Now.Add(-30*24*time.Hour), activityRulesFor(w.Activity.Rules), max(cmp.Or(w.Activity.IdleCap, 30*time.Minute), time.Minute), w.Activity.TaskTypes, activityOpts{})
-		if ierr != nil {
-			return page, ierr
-		}
-		for _, it := range items {
-			agentSecs[it.s.TaskID] += it.agent
-		}
+	page.Links, page.Repo, page.Repos = boardLinks(table, repo), repo, boardRepos(cards)
+	agentSecs, err := boardAgentSecs(w, c, cfg)
+	if err != nil {
+		return page, err
 	}
 	for _, st := range []model.TaskStatus{model.TaskBacklog, model.TaskReady, model.TaskRunning, model.TaskNeedsDecision, model.TaskReview, model.TaskDone, model.TaskDropped} {
 		col := servewebColumn{Heading: strings.ToUpper(strings.ReplaceAll(string(st), "_", " ")), Icon: boardIcons[st], Status: string(st)}
@@ -107,6 +108,19 @@ func webBoard(w *serveWeb, c *webCtx) (any, error) {
 		page.Cols = append(page.Cols, col)
 	}
 	return page, nil
+}
+
+// boardAgentSecs is the agent time per task over the last 30 days; nothing is read when the toggle is off.
+func boardAgentSecs(w *serveWeb, c *webCtx, cfg config.WebBoard) (map[string]time.Duration, error) {
+	agentSecs := map[string]time.Duration{}
+	if !cfg.Time {
+		return agentSecs, nil
+	}
+	items, err := activityItems(c.Ctx, w.Store, c.Now, c.Now.Add(-30*24*time.Hour), activityRulesFor(w.Activity.Rules), max(cmp.Or(w.Activity.IdleCap, 30*time.Minute), time.Minute), w.Activity.TaskTypes, activityOpts{})
+	for _, it := range items {
+		agentSecs[it.s.TaskID] += it.agent
+	}
+	return agentSecs, err
 }
 
 func boardCard(w *serveWeb, c *webCtx, k task.Card, cfg config.WebBoard) servewebCard {
@@ -134,6 +148,9 @@ func boardCard(w *serveWeb, c *webCtx, k task.Card, cfg config.WebBoard) servewe
 		if r.PRURL != "" {
 			card.Review += ", PR"
 		}
+	}
+	if cfg.Repo && c.Query.Get("repo") == "" { // the project tag replaces the repo text on the card
+		card.Tag = projectClass(card.Repo)
 	}
 	if w.Write {
 		card.Moves = servewebMovesFrom(k.Status)
@@ -164,13 +181,13 @@ func boardQuery(table bool, repo string) string {
 	return strings.TrimPrefix(boardHref(view, repo), "/board")
 }
 
-// boardLinks are the view switch and one link per repository.
-func boardLinks(cards []task.Card, table bool, repo string) []servewebWindowLink {
-	view := ""
-	if table {
-		view = "table"
-	}
-	links := []servewebWindowLink{{"Kanban", boardHref("", repo), !table}, {"Table", boardHref("table", repo), table}, {"all repos", boardHref(view, ""), repo == ""}}
+// boardLinks are the view switch; the project dropdown is boardRepos.
+func boardLinks(table bool, repo string) []servewebWindowLink {
+	return []servewebWindowLink{{"Kanban", boardHref("", repo), !table}, {"Table", boardHref("table", repo), table}}
+}
+
+// boardRepos lists the repositories of the open cards, sorted, for the project dropdown.
+func boardRepos(cards []task.Card) []servewebRepo {
 	var repos []string
 	for _, k := range cards {
 		if r := filepath.Base(k.Task.Repo); !slices.Contains(repos, r) {
@@ -178,8 +195,16 @@ func boardLinks(cards []task.Card, table bool, repo string) []servewebWindowLink
 		}
 	}
 	slices.Sort(repos)
+	out := make([]servewebRepo, 0, len(repos))
 	for _, r := range repos {
-		links = append(links, servewebWindowLink{servewebText(r, 40), boardHref(view, r), repo == r})
+		out = append(out, servewebRepo{Value: r, Label: servewebText(r, 40)})
 	}
-	return links
+	return out
+}
+
+// projectClass is the tag color of a repository: stable for its name, one of six fixed classes (board.css).
+func projectClass(repo string) string {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(repo))
+	return fmt.Sprintf("proj-%d", h.Sum32()%6)
 }
