@@ -11,3 +11,10 @@
 .cardicon[data-s=done]{color:var(--ok)}
 .cardicon[data-s=dropped],.cardicon[data-s=backlog]{color:var(--dim)}
 .points{font-size:.75em;border:1px solid currentColor;border-radius:1em;padding:0 .5em}
+.ptag{font-size:.7em;border-radius:3px;padding:0 .4em;color:#111}
+.ptag.proj-0{background:#d4a373}
+.ptag.proj-1{background:#9ec5ab}
+.ptag.proj-2{background:#8fb8de}
+.ptag.proj-3{background:#c9a0dc}
+.ptag.proj-4{background:#e6b8a2}
+.ptag.proj-5{background:#b5d99c}
