@@ -1,9 +1,18 @@
-{{define "body"}}<section class="panel"><header><h2>Message an agent</h2></header><div class="body"><form method="post" action="/say/send">
-<input type="hidden" name="csrf" value="{{.CSRF}}">
+{{define "body"}}{{if not .Write}}<p class="hint">Talking to agents from the web is off. Turn it on with <code>curia config set serve.web_write true</code>.</p>{{end}}
+<section class="panel"><header><h2>Talk to an agent</h2></header><div class="body">{{if .Write}}<form method="post" action="/say/send">
+<input type="hidden" name="csrf" value="{{.CSRF}}">{{end}}
+<fieldset{{if not .Write}} disabled{{end}}>
 <p><label>To <select name="target">{{range .Data.Targets}}<option value="{{.Ref}}">{{.Label}}</option>{{end}}</select></label></p>
 <p><label>Message (up to 800 characters)<br><textarea name="text" rows="4" cols="40" maxlength="800"></textarea></label></p>
 <button type="submit" class="primary">Queue it</button>
-</form></div></section>
+</fieldset>{{if .Write}}</form>{{end}}</div></section>
+<section class="panel"><header><h2>Start a new session</h2></header><div class="body">{{if .Write}}<form method="post" action="/w/say/start">
+<input type="hidden" name="csrf" value="{{.CSRF}}">{{end}}
+<fieldset{{if not .Write}} disabled{{end}}>
+<p><label>In <select name="repo">{{range .Data.Repos}}<option value="{{.Ref}}">{{.Label}}</option>{{end}}</select></label></p>
+<p><label>First prompt (up to 800 characters)<br><textarea name="text" rows="4" cols="40" maxlength="800"></textarea></label></p>
+<button type="submit" class="primary">Start it</button>
+</fieldset>{{if .Write}}</form>{{end}}</div></section>
 <section class="panel"><header><h2>Waiting for your confirmation</h2><span class="count">{{len .Data.Held}}</span></header><div class="body">
 {{range .Data.Held}}<form method="post" action="/say/confirm"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><p>{{.ID}} to {{.Target}}: {{.Text}} <button type="submit" class="primary">Send</button></p></form>
 {{else}}<p class="dim">none</p>{{end}}</div></section>{{end}}
