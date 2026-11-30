@@ -156,8 +156,10 @@ table.sess tr:has(a.rowlink){cursor:pointer} /* app.js opens the row; WebKit can
 table.sess td{white-space:nowrap}
 table.sess td.lu{max-width:240px;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
 table.sess td.dir{max-width:220px;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
-table.sess details ul{white-space:normal;max-width:520px;padding-left:0;list-style:none}
-table.sess details li{margin:6px 0}
+table.sess tr.grp th{padding:12px 16px 6px;text-align:left;color:var(--muted);font-weight:600;background:var(--raised)}
+table.sess table.subs{margin:6px 0 2px;width:auto}
+table.sess table.subs th,table.sess table.subs td{padding:2px 12px 2px 0;border:0;white-space:nowrap}
+table.sess table.subs td:nth-child(3){white-space:normal;max-width:260px}
 table.sess form.jump{display:inline-flex;margin:0 0 0 8px}
 .over{color:var(--warning)}
 td.ctx.warn{color:var(--warning)}td.ctx.crit{color:var(--negative);font-weight:600}

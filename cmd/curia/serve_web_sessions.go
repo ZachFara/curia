@@ -27,7 +27,8 @@ func init() {
 	})
 }
 
-type servewebSub struct{ Glyph, Label, Type, Desc, Age, Detail string }
+// servewebSub is one row of a session's sub-agent table; State is running, done, failed or ended.
+type servewebSub struct{ State, Type, Desc, Age, In, Out, Tools, LastTool string }
 
 type servewebSessionRow struct {
 	ID, Glyph, State, Repo, Task, Model, Context, Cost, Age, Dir, Tmux string
@@ -35,6 +36,13 @@ type servewebSessionRow struct {
 	CSRF                                                               string // set on live rows when writes are on: the Jump form
 	Decisions                                                          int
 	Subs                                                               []servewebSub
+	Project                                                            string
+}
+
+// servewebProjectGroup is the live rows of one project; Name is empty when the table is sorted by a column and so not grouped.
+type servewebProjectGroup struct {
+	Name string
+	Rows []servewebSessionRow
 }
 
 // servewebHead is one column header: a link that sorts by its column.
@@ -44,6 +52,7 @@ type servewebSessions struct {
 	Needs, Review, Working, Total int
 	Heads                         []servewebHead
 	Rows, Ended                   []servewebSessionRow
+	Groups                        []servewebProjectGroup
 }
 
 // servewebCol is one sortable column; ?sort= takes its Key.
@@ -148,7 +157,7 @@ func webSessions(w *serveWeb, c *webCtx) (any, error) {
 			Task: servewebText(s.TaskID, 20), Model: servewebText(servewebModel(s.Model), 30), Context: contextCell(s),
 			Cost: usage.CostCell(s.CostUSD, s.CostKnown), Age: ui.Age(s.UpdatedAt, c.Now),
 			Dir: servewebText(servewebDir(s), 120), Tmux: servewebText(servewebTmux(s, wins), 60),
-			Href: "/code/" + url.PathEscape(s.ID), Decisions: open[s.ID], LastUpdate: servewebText(s.LastUpdate, 80),
+			Project: servewebProject(s), Href: "/code/" + url.PathEscape(s.ID), Decisions: open[s.ID], LastUpdate: servewebText(s.LastUpdate, 80),
 		}
 		row.CtxClass, row.CtxWord = servewebCtxLevel(s)
 		if servewebNeedsYou(s) {
@@ -162,19 +171,60 @@ func webSessions(w *serveWeb, c *webCtx) (any, error) {
 			out.Rows = append(out.Rows, row)
 		}
 	}
+	out.Groups = servewebGroupRows(out.Rows, sortKey == "")
 	out.Total = len(out.Rows) + len(out.Ended)
 	return out, err
 }
 
-// servewebSubRows are a session's sub-agents as rows of its expanded list.
+// servewebProject names the project a session belongs to: its repository, else its directory.
+func servewebProject(s model.Session) string {
+	if s.Repo != "" {
+		return ui.RepoName(s.Repo)
+	}
+	return cmp.Or(servewebDir(s), "No project")
+}
+
+// servewebGroupRows splits rows into one group per project, in order of the
+// project's first row: rows arrive most urgent first, then newest, so the
+// group holding the most urgent session comes first. Ungrouped, it is one
+// nameless group, so a column sort keeps its order.
+func servewebGroupRows(rows []servewebSessionRow, group bool) []servewebProjectGroup {
+	if len(rows) == 0 {
+		return nil
+	}
+	if !group {
+		return []servewebProjectGroup{{Rows: rows}}
+	}
+	var out []servewebProjectGroup
+	at := map[string]int{}
+	for _, r := range rows {
+		i, ok := at[r.Project]
+		if !ok {
+			i = len(out)
+			at[r.Project] = i
+			out = append(out, servewebProjectGroup{Name: r.Project})
+		}
+		out[i].Rows = append(out[i].Rows, r)
+	}
+	return out
+}
+
+// servewebSubRows are a session's sub-agents as rows of its sub-agent table.
 func servewebSubRows(subs []model.Subagent, now time.Time) []servewebSub {
 	var out []servewebSub
 	for _, sub := range subs {
-		g, l := "✓", "done"
-		if sub.Running {
-			g, l = "◐", "running"
+		state := "running"
+		if !sub.Running {
+			state = cmp.Or(sub.Outcome, "done")
 		}
-		out = append(out, servewebSub{g, l, servewebText(sub.AgentType, 40), servewebText(sub.Description, servewebTextLimit), servewebSubAge(sub, now), servewebSubDetail(sub)})
+		r := servewebSub{State: state, Type: servewebText(sub.AgentType, 40), Desc: servewebText(sub.Description, servewebTextLimit), Age: servewebSubAge(sub, now), LastTool: servewebText(sub.LastTool, 40)}
+		if sub.TokensIn+sub.TokensOut > 0 {
+			r.In, r.Out = usage.TokensCell(int(min(sub.TokensIn, 1<<31-1)), true), usage.TokensCell(int(min(sub.TokensOut, 1<<31-1)), true)
+		}
+		if sub.ToolCalls > 0 {
+			r.Tools = strconv.Itoa(sub.ToolCalls)
+		}
+		out = append(out, r)
 	}
 	return out
 }

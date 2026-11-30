@@ -167,7 +167,13 @@ func TestServewebSubagentDetails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/sessions", "/session/sx"} {
+	page := servewebGet(t, f, cookie, "/sessions")
+	for _, want := range []string{`<table class="subs">`, `data-s="failed"`, "<td>Explore</td><td>probe</td>", `<td class="n">12k tok</td><td class="n">300 tok</td><td class="n">4</td><td>Grep</td>`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("/sessions lacks %q", want)
+		}
+	}
+	for _, path := range []string{"/session/sx"} {
 		page := servewebGet(t, f, cookie, path)
 		for _, want := range []string{"claude-&lt;i&gt;x&lt;/i&gt;", "12k tok in, 300 tok out", "4 tool calls, last Grep", "failed: last tool call errored", "started "} {
 			if !strings.Contains(page, want) {
@@ -261,5 +267,34 @@ func TestServewebSessionsShowTmuxNameAndShortModel(t *testing.T) {
 	}
 	if strings.Contains(page, "claude-opus-5-5") || strings.Contains(page, "curia:@16") {
 		t.Error("sessions page still shows the raw model id or window id")
+	}
+}
+
+// MIT-418: live sessions form one group per project, the group holding the most
+// urgent session first, then the newest; a column sort drops the headings.
+func TestServewebSessionsGroupedByProject(t *testing.T) {
+	f := servewebNewFix(t, true, "http")
+	cookie := f.login(f.device("phone"))
+	mk := func(id, repo, cwd string, st model.State, ago time.Duration) model.Session {
+		return model.Session{ID: id, State: st, Repo: repo, Cwd: cwd, SeenAt: serveT0, StartedAt: serveT0.Add(-time.Hour), UpdatedAt: serveT0.Add(-ago)}
+	}
+	servewebSeedSession(t, f, mk("a1", "/r/web", "", model.StateWorking, time.Minute))
+	servewebSeedSession(t, f, mk("a2", "/r/api", "", model.StateWorking, time.Hour))
+	servewebSeedSession(t, f, mk("a3", "/r/web", "", model.StateIdle, 2*time.Hour))
+	servewebSeedSession(t, f, mk("a4", "", "/x/scratch", model.StateNeedsDecision, 3*time.Hour))
+	page := servewebGet(t, f, cookie, "/sessions")
+	last := -1
+	for _, h := range []string{"/x/scratch <span", "web <span", "api <span"} {
+		i := strings.Index(page, h)
+		if i <= last {
+			t.Errorf("group %q at %d, want after %d", h, i, last)
+		}
+		last = i
+	}
+	if !strings.Contains(page, `<span class="count">2</span></th>`) {
+		t.Error("group heading lacks its count")
+	}
+	if sorted := servewebGet(t, f, cookie, "/sessions?sort=repo&dir=asc"); strings.Contains(sorted, `class="grp"`) {
+		t.Error("a sorted table still has group headings")
 	}
 }
