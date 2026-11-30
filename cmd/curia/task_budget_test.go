@@ -179,3 +179,23 @@ func budgetSeed(t *testing.T, db, repo string) {
 	budgetCost(t, db, "sT-6b", 1)
 	taskPutSession(t, db, "sT-7", "T-7", "%8", model.StateWorking)
 }
+
+func TestTaskPointsAddAndEdit(t *testing.T) {
+	db := taskHome(t)
+	repo := taskRepo(t, "main")
+	taskMust(t, "task", "add", "Plain", "--repo", repo)
+	taskMust(t, "task", "add", "Sized", "--repo", repo, "--points", "5")
+	if taskGet(t, db, "T-1").Points != nil {
+		t.Error("no --points stored an estimate")
+	}
+	if p := taskGet(t, db, "T-2").Points; p == nil || *p != 5 {
+		t.Errorf("--points 5 stored %v", p)
+	}
+	taskMust(t, "task", "edit", "T-1", "--points", "0.5")
+	if p := taskGet(t, db, "T-1").Points; p == nil || *p != 0.5 {
+		t.Errorf("edit --points 0.5 stored %v", p)
+	}
+	if _, err := taskRun(t, nil, "task", "edit", "T-1", "--points=-1"); err == nil {
+		t.Error("a negative estimate was accepted")
+	}
+}

@@ -10,3 +10,4 @@
 .cardicon[data-s=review],.cardicon[data-s=ready]{color:var(--info)}
 .cardicon[data-s=done]{color:var(--ok)}
 .cardicon[data-s=dropped],.cardicon[data-s=backlog]{color:var(--dim)}
+.points{font-size:.75em;border:1px solid currentColor;border-radius:1em;padding:0 .5em}

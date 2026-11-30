@@ -35,7 +35,7 @@ var wantPolicy = map[string]Policy{
 	"agent.resume": PolicyFalse, "agent.clean": PolicyFalse, "agent.approve_merge": PolicyFalse, "agent.push": PolicyFalse, "agent.answer_ticket": PolicyFalse,
 	"agent.repos":    PolicyNone,
 	"web.board.repo": PolicyNone, "web.board.session": PolicyNone, "web.board.blocked_by": PolicyNone, "web.board.priority": PolicyNone,
-	"web.board.cost": PolicyNone, "web.board.time": PolicyNone, "web.board.review": PolicyNone,
+	"web.board.cost": PolicyNone, "web.board.time": PolicyNone, "web.board.review": PolicyNone, "web.board.points": PolicyNone,
 }
 
 // looseValue is a value for key that the policy says a repository must not set: a change for a

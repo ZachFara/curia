@@ -9,6 +9,7 @@ type WebBoard struct {
 	Cost      bool `toml:"cost"`   // dollars spent on the task
 	Time      bool `toml:"time"`   // agent time over the last 30 days
 	Review    bool `toml:"review"` // the newest review: status, tests and PR
+	Points    bool `toml:"points"` // the story-point estimate
 }
 
 // Web groups the web page's own settings.
@@ -17,5 +18,5 @@ type Web struct {
 }
 
 func defaultWeb() Web {
-	return Web{Board: WebBoard{Repo: true, Session: true, BlockedBy: true}}
+	return Web{Board: WebBoard{Repo: true, Session: true, BlockedBy: true, Points: true}}
 }

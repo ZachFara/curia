@@ -10,6 +10,25 @@ import (
 	"github.com/ZachFara/curia/internal/model"
 )
 
+func TestServewebBoardPointsBadge(t *testing.T) {
+	f := servewebWFix(t)
+	pts := 3.0
+	if _, err := f.st.CreateTask(context.Background(), model.Task{Title: "sized", Repo: "/r/api", Status: model.TaskBacklog, CreatedAt: serveT0, Points: &pts}); err != nil {
+		t.Fatal(err)
+	}
+	cookie := f.login(f.device("phone"))
+	if b := servewebGet(t, f, cookie, "/board"); !strings.Contains(b, `class="points">3 pt`) {
+		t.Error("kanban card lacks the points badge")
+	}
+	if b := servewebGet(t, f, cookie, "/board?view=table"); !strings.Contains(b, "<th>Pts</th>") || !strings.Contains(b, "<td>3</td>") {
+		t.Error("table lacks the points column")
+	}
+	f.addTask(model.TaskReady, "unsized")
+	if b := servewebGet(t, f, cookie, "/board"); strings.Count(b, `class="points"`) != 1 {
+		t.Error("a card without points shows a badge")
+	}
+}
+
 func TestServewebBoardKanbanTableAndRepoFilter(t *testing.T) {
 	f := servewebWFix(t)
 	ctx := context.Background()

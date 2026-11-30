@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -34,6 +35,7 @@ type servewebCard struct {
 	Moves                     []string // the drop targets this card may go to (writes on)
 	Agent                     []servewebAgent
 	Cost, Time, Review        string // "" when unknown or the toggle is off
+	Points                    string // "" when none or the toggle is off
 }
 
 // servewebAgent is a live session working on the card.
@@ -115,6 +117,9 @@ func boardCard(w *serveWeb, c *webCtx, k task.Card, cfg config.WebBoard) servewe
 	card := servewebCard{ID: k.Task.ID, Title: servewebText(k.Task.Title, servewebTextLimit), Repo: servewebText(filepath.Base(k.Task.Repo), 40), Priority: fmt.Sprint(pri), BlockedBy: servewebText(strings.Join(k.WaitingOn, " "), 80)}
 	for _, s := range k.Sessions {
 		card.Agent = append(card.Agent, servewebAgent{servewebText(s.ID, 40), servewebText(string(s.State), 20)})
+	}
+	if p := k.Task.Points; cfg.Points && p != nil {
+		card.Points = strconv.FormatFloat(*p, 'f', -1, 64)
 	}
 	if cfg.Cost {
 		if b, err := w.Store.TaskBudget(c.Ctx, k.Task.ID, 0); err == nil && b.Known {
