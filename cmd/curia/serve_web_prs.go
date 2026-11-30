@@ -22,10 +22,11 @@ import (
 // (the pending reviews). A repository's gh answer is reused for webPRsTTL.
 
 const (
-	webPRsTTL     = time.Minute
-	webPRsGHLimit = 10 * time.Second
-	webPRsPerRepo = 15
-	webPRsPreCap  = 20
+	webPRsTTL         = time.Minute
+	webPRsListLimit   = 10 * time.Second // the cheap list
+	webPRsChecksLimit = 40 * time.Second // statusCheckRollup is the slow part (MIT-449)
+	webPRsPerRepo     = 15
+	webPRsPreCap      = 20
 )
 
 func init() {
@@ -41,11 +42,13 @@ type webPR struct {
 	Title, Review  string
 	State, Summary string
 	URL            string // https only, else ""
+	Cost           string // what the task behind it cost; filled per page load, never cached
 	updated        string
 }
 
 type webPRRepo struct {
-	Repo, Note string
+	Repo, Note string // Note: the list failed, nothing to show
+	ChecksNote string // the list is shown but the checks could not be read
 	Open, Done []webPR
 }
 
@@ -61,6 +64,7 @@ type webPRPre struct {
 	Task, Title, Branch, Tests, TestsDetail, Review string
 	Chars, Lines, Commits                           int
 	Changes, Note                                   string // the diff stat's last line: counts only
+	Cost                                            string
 }
 
 type webPRsPage struct {
@@ -79,6 +83,10 @@ func webPRs(w *serveWeb, c *webCtx) (any, error) {
 			repos = append(repos, t.Repo)
 		}
 	}
+	costs, err := webTaskCosts(c.Ctx, w.Store, c.Now)
+	if err != nil {
+		return nil, err
+	}
 	page := webPRsPage{Repos: make([]webPRRepo, len(repos))}
 	var wg sync.WaitGroup
 	for i, r := range repos {
@@ -94,11 +102,13 @@ func webPRs(w *serveWeb, c *webCtx) (any, error) {
 			return nil, terr
 		}
 		if found && t.Status != model.TaskDropped {
-			page.Pre = append(page.Pre, webPRsPre(c.Ctx, t, r))
+			p := webPRsPre(c.Ctx, t, r)
+			p.Cost = webCostText(costs, t.ID)
+			page.Pre = append(page.Pre, p)
 		}
 	}
 	wg.Wait()
-	return page, nil
+	return page, webPRsCosts(c, w, costs, &page)
 }
 
 // webPRsPre is one waiting review: counts only, never the diff or the summary text.
@@ -131,16 +141,44 @@ func webPRsRepo(ctx context.Context, repo string, now time.Time) webPRRepo {
 		}
 	}
 	out := webPRsFetch(ctx, repo)
-	webPRsCache.Store(repo, webPRCached{now, out})
+	if out.Note == "" && out.ChecksNote == "" { // a failure is never cached: the next load retries
+		webPRsCache.Store(repo, webPRCached{now, out})
+	}
 	return out
 }
 
+// webPRsCosts puts each pull request's task cost on its row, matching the pull request URL a
+// closed review kept. The rows are copied: the cached ones are shared.
+func webPRsCosts(c *webCtx, w *serveWeb, costs map[string]string, page *webPRsPage) error {
+	rs, err := w.Store.ListReviews(c.Ctx, store.ReviewFilter{})
+	if err != nil {
+		return err
+	}
+	taskOf := map[string]string{}
+	for _, r := range rs {
+		if r.PRURL != "" {
+			taskOf[r.PRURL] = r.TaskID
+		}
+	}
+	for i := range page.Repos {
+		for _, rows := range []*[]webPR{&page.Repos[i].Open, &page.Repos[i].Done} {
+			*rows = slices.Clone(*rows)
+			for j := range *rows {
+				(*rows)[j].Cost = webCostText(costs, taskOf[(*rows)[j].URL])
+			}
+		}
+	}
+	return nil
+}
+
+// webPRsFetch reads the cheap list first, then the checks of the open ones under a longer
+// limit. Note or ChecksNote is set when one failed, and then nothing is cached (webPRsRepo).
 func webPRsFetch(ctx context.Context, repo string) webPRRepo {
 	out := webPRRepo{Repo: servewebText(filepath.Base(repo), 120)}
-	gctx, cancel := context.WithTimeout(ctx, webPRsGHLimit)
+	lctx, cancel := context.WithTimeout(ctx, webPRsListLimit)
 	defer cancel()
-	raw, err := review.GH(gctx, repo, "pr", "list", "--state", "all", "--limit", "30",
-		"--json", "number,title,state,mergeable,url,reviewDecision,updatedAt,statusCheckRollup")
+	raw, err := review.GH(lctx, repo, "pr", "list", "--state", "all", "--limit", "30",
+		"--json", "number,title,state,url,reviewDecision,updatedAt")
 	var items []json.RawMessage
 	if err == nil {
 		err = json.Unmarshal(raw, &items)
@@ -163,7 +201,6 @@ func webPRsFetch(ctx context.Context, repo string) webPRRepo {
 			p.URL = pr.URL
 		}
 		if p.State == "open" {
-			p.Summary = servewebText(pr.Line(), 200)
 			out.Open = append(out.Open, p)
 		} else {
 			out.Done = append(out.Done, p)
@@ -171,5 +208,33 @@ func webPRsFetch(ctx context.Context, repo string) webPRRepo {
 	}
 	slices.SortStableFunc(out.Done, func(a, b webPR) int { return cmp.Compare(b.updated, a.updated) })
 	out.Open, out.Done = out.Open[:min(len(out.Open), webPRsPerRepo)], out.Done[:min(len(out.Done), webPRsPerRepo)]
+	if len(out.Open) > 0 {
+		webPRsChecks(ctx, repo, &out)
+	}
 	return out
+}
+
+// webPRsChecks fills Summary of the open pull requests from one `gh pr list --state open`.
+func webPRsChecks(ctx context.Context, repo string, out *webPRRepo) {
+	cctx, cancel := context.WithTimeout(ctx, webPRsChecksLimit)
+	defer cancel()
+	raw, err := review.GH(cctx, repo, "pr", "list", "--state", "open", "--limit", "30",
+		"--json", "number,state,mergeable,url,statusCheckRollup")
+	var items []json.RawMessage
+	if err == nil {
+		err = json.Unmarshal(raw, &items)
+	}
+	if err != nil {
+		out.ChecksNote = "checks not read: " + servewebText(err.Error(), 200)
+		return
+	}
+	line := map[int]string{}
+	for _, it := range items {
+		if pr, perr := review.ParseCI(it, time.Now()); perr == nil {
+			line[pr.Number] = servewebText(pr.Line(), 200)
+		}
+	}
+	for i := range out.Open {
+		out.Open[i].Summary = line[out.Open[i].Number]
+	}
 }

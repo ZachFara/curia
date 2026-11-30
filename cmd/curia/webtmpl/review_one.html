@@ -1,6 +1,6 @@
 {{define "body"}}{{with .Data}}{{if .Missing}}<p class="empty">{{.Missing}}</p>{{else}}
 <section class="panel"><header><h2>{{.ID}}: {{.Task}} {{.Title}}</h2><span class="count">{{.Status}}</span></header><div class="body">
-<p>Status: <span class="st g" data-s="{{.Status}}">{{.Status}}</span>. Branch {{.Branch}}.{{if .PR}} Pull request: {{.PR}}{{end}}</p></div></section>
+<p>Status: <span class="st g" data-s="{{.Status}}">{{.Status}}</span>. Branch {{.Branch}}. Cost: {{.Cost}}.{{if .PR}} Pull request: {{.PR}}{{end}}</p></div></section>
 {{if or .Blocking .Assumptions}}<section class="panel"><header><h2>Open tickets</h2><span class="count">{{len .Blocking}}+{{len .Assumptions}}</span></header><div class="body">
 <ul>{{range .Blocking}}<li>{{.ID}} blocking: {{.Question}}</li>{{end}}{{range .Assumptions}}<li>{{.ID}} assumed: {{.Assumption}} ({{.Question}})</li>{{end}}</ul></div></section>{{end}}
 {{if .Decided}}<section class="panel"><header><h2>Decided</h2><span class="count">{{len .Decided}}</span></header><div class="body"><ul>{{range .Decided}}<li>{{.ID}}: {{.Question}}</li>{{end}}</ul></div></section>{{end}}

@@ -1,13 +1,13 @@
 {{define "body"}}{{with .Data}}{{range .Repos}}<section class="panel"><header><h2>{{.Repo}}</h2><span class="count">{{len .Open}} open</span></header>
-{{if .Note}}<p class="dim">{{.Note}}</p>{{else}}<div class="scroll"><table><thead><tr><th>PR</th><th>Title</th><th>State</th><th>Review</th><th>Checks and mergeable</th></tr></thead>
-{{range .Open}}<tr><td>{{template "prlink" .}}</td><td>{{.Title}}</td><td>{{.State}}</td><td>{{.Review}}</td><td>{{.Summary}}</td></tr>
-{{end}}{{range .Done}}<tr class="done"><td>{{template "prlink" .}}</td><td>{{.Title}}</td><td>{{.State}}</td><td>{{.Review}}</td><td></td></tr>
-{{else}}{{if not .Open}}<tr><td colspan="5">no pull requests</td></tr>{{end}}{{end}}</table></div>{{end}}</section>
+{{if .Note}}<p class="dim">{{.Note}}</p>{{else}}{{if .ChecksNote}}<p class="dim">{{.ChecksNote}}</p>{{end}}<div class="scroll"><table><thead><tr><th>PR</th><th>Title</th><th>State</th><th>Review</th><th>Checks and mergeable</th><th>Cost</th></tr></thead>
+{{range .Open}}<tr><td>{{template "prlink" .}}</td><td>{{.Title}}</td><td>{{.State}}</td><td>{{.Review}}</td><td>{{.Summary}}</td><td>{{.Cost}}</td></tr>
+{{end}}{{range .Done}}<tr class="done"><td>{{template "prlink" .}}</td><td>{{.Title}}</td><td>{{.State}}</td><td>{{.Review}}</td><td></td><td>{{.Cost}}</td></tr>
+{{else}}{{if not .Open}}<tr><td colspan="6">no pull requests</td></tr>{{end}}{{end}}</table></div>{{end}}</section>
 {{else}}<p class="dim">No repository known yet.</p>
 {{end}}<section class="panel"><header><h2>Before the PR</h2><span class="count">{{len .Pre}}</span></header>
 <p class="dim">Work waiting in the review queue, not yet a pull request. Counts only; the tests are what the agent reported (Curia does not run them).</p>
-<div class="scroll"><table><thead><tr><th>Task</th><th>Branch</th><th class="n">Description</th><th class="n">Commits</th><th>Files and lines</th><th>Tests the agent reported</th></tr></thead>
-{{range .Pre}}<tr><td><a href="/review/{{.Review}}">{{.Task}}</a> {{.Title}}</td><td>{{.Branch}}</td><td class="n">{{.Chars}} characters, {{.Lines}} lines</td><td class="n">{{.Commits}}</td><td>{{if .Changes}}{{.Changes}}{{else}}{{.Note}}{{end}}</td><td>{{.Tests}}{{if .TestsDetail}}: {{.TestsDetail}}{{end}}</td></tr>
-{{else}}<tr><td colspan="6">nothing waiting</td></tr>
+<div class="scroll"><table><thead><tr><th>Task</th><th>Branch</th><th class="n">Description</th><th class="n">Commits</th><th>Files and lines</th><th>Tests the agent reported</th><th>Cost</th></tr></thead>
+{{range .Pre}}<tr><td><a href="/review/{{.Review}}">{{.Task}}</a> {{.Title}}</td><td>{{.Branch}}</td><td class="n">{{.Chars}} characters, {{.Lines}} lines</td><td class="n">{{.Commits}}</td><td>{{if .Changes}}{{.Changes}}{{else}}{{.Note}}{{end}}</td><td>{{.Tests}}{{if .TestsDetail}}: {{.TestsDetail}}{{end}}</td><td>{{.Cost}}</td></tr>
+{{else}}<tr><td colspan="7">nothing waiting</td></tr>
 {{end}}</table></div></section>{{end}}{{end}}
 {{define "prlink"}}{{if .URL}}<a href="{{.URL}}" rel="noopener noreferrer">#{{.Number}}</a>{{else}}#{{.Number}}{{end}}{{end}}
