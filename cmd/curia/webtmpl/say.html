@@ -1,4 +1,4 @@
-{{define "body"}}{{if not .Write}}<p class="hint">Talking to agents from the web is off. Turn it on with <code>curia config set serve.web_write true</code>.</p>{{end}}
+{{define "body"}}{{if .Data.Compact}}<i class="say-compact"></i>{{end}}{{if not .Write}}<p class="hint">Talking to agents from the web is off. Turn it on with <code>curia config set serve.web_write true</code>.</p>{{end}}
 <section class="panel"><header><h2>Say something</h2></header><div class="body">{{if .Write}}<form method="post" action="/say/route">
 <input type="hidden" name="csrf" value="{{.CSRF}}">{{end}}
 <fieldset{{if not .Write}} disabled{{end}}>
