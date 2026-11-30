@@ -69,6 +69,7 @@ type webView struct {
 	Refresh       bool // no script: refetch every 5 s
 	CSS, JS       []string
 	Data          any
+	Head          webHead // the header's counts and spend
 }
 
 type webNav struct{ Path, Title string }
@@ -239,7 +240,7 @@ func (w *serveWeb) read(rw http.ResponseWriter, r *http.Request, route string, k
 	if err == nil && panel != "" {
 		err = s.tmpl.ExecuteTemplate(&buf, "panel-"+panel, v)
 	} else if err == nil {
-		v.Flash = w.takeFlash(key, sess)
+		v.Flash, v.Head = w.takeFlash(key, sess), w.head(c)
 		err = s.tmpl.ExecuteTemplate(&buf, "layout", v)
 	}
 	if err != nil {
