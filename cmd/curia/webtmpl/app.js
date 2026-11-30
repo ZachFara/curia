@@ -9,11 +9,24 @@
       if ((name !== '*' && name !== p) || (a && el.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
       fetch('/p/' + p, { credentials: 'same-origin' })
         .then(function (r) { return r.ok ? r.text() : null; })
-        .then(function (t) { if (t !== null && el.innerHTML !== t) el.innerHTML = t; });
+        .then(function (t) {
+          if (t === null || el.innerHTML === t) return;
+          var down = el.querySelector('.chat') && innerHeight + scrollY >= document.body.scrollHeight - 40;
+          el.innerHTML = t;
+          if (down) scrollTo(0, document.body.scrollHeight);
+        });
     });
   }
   function poll() {
     if (!timer) timer = setInterval(function () { refetch('*'); }, 10000);
+  }
+  // Code screen: start at the bottom; Enter sends, Shift+Enter is a new line.
+  var box = document.querySelector('.bar textarea');
+  if (box) {
+    scrollTo(0, document.body.scrollHeight);
+    box.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (box.value.trim()) box.form.requestSubmit(); }
+    });
   }
   if (!document.querySelector('[data-panel]')) return;
   if (!window.EventSource) { poll(); return; }

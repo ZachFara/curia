@@ -52,7 +52,8 @@ type webScreen struct {
 	Order             int    // nav position; 0 means no nav entry
 	Tmpl              string // template text defining "body" and one "panel-<name>" per panel
 	Assets            []string
-	WriteOnly         bool // exists only with serve.web_write
+	WriteOnly         bool                 // exists only with serve.web_write
+	Off               func(*serveWeb) bool // true: hidden from the nav and every route 404s
 	Page              webData
 	Panels            map[string]webData // each is also an SSE panel name
 	Writes            map[string]webWrite
@@ -152,6 +153,10 @@ func (g *webRegistry) byName(name string) *webScreen {
 	return nil
 }
 
+func (s *webScreen) off(w *serveWeb) bool { return s.Off != nil && s.Off(w) }
+
+func (s *webScreen) hidden(w *serveWeb) bool { return s.WriteOnly && !w.Write || s.off(w) }
+
 func (g *webRegistry) nav(write bool) []webNav {
 	var ss []*webScreen
 	for _, s := range g.screens {
@@ -167,12 +172,20 @@ func (g *webRegistry) nav(write bool) []webNav {
 	return out
 }
 
+// navOn is the nav without the screens an off switch hides.
+func (w *serveWeb) navOn() []webNav {
+	return slices.DeleteFunc(w.reg.nav(w.Write), func(n webNav) bool {
+		s, _ := w.reg.lookup(n.Path)
+		return s != nil && s.off(w)
+	})
+}
+
 func (w *serveWeb) ctx(r *http.Request, sess servewebSession, param string) *webCtx {
 	return &webCtx{Ctx: r.Context(), Now: w.Now(), Device: sess.device, CSRF: sess.csrf, Param: param, Write: w.Write, Query: r.URL.Query()}
 }
 
 func (w *serveWeb) view(s *webScreen, c *webCtx, data any) webView {
-	v := webView{Title: s.Title, Active: s.Path, Nav: w.reg.nav(w.Write), Write: w.Write, CSRF: c.CSRF, Refresh: len(s.Panels) > 0, Data: data}
+	v := webView{Title: s.Title, Active: s.Path, Nav: w.navOn(), Write: w.Write, CSRF: c.CSRF, Refresh: len(s.Panels) > 0, Data: data}
 	for _, a := range s.Assets {
 		if strings.HasSuffix(a, ".css") {
 			v.CSS = append(v.CSS, a)
@@ -215,7 +228,7 @@ func (w *serveWeb) read(rw http.ResponseWriter, r *http.Request, route string, k
 			data = s.Page
 		}
 	}
-	if s == nil || data == nil || s.WriteOnly && !w.Write {
+	if s == nil || data == nil || s.hidden(w) {
 		w.text(rw, r, route, http.StatusNotFound, "not found")
 		return
 	}

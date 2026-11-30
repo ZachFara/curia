@@ -1,0 +1,199 @@
+package transcript
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/ZachFara/curia/internal/sanitize"
+)
+
+const (
+	chatWindowBytes = 2 << 20 // how much of the file one Chat call reads
+	chatTextRunes   = 8000    // one entry's text
+	chatArgRunes    = 120
+)
+
+// Entry is one displayed item of a conversation. Kind is user, assistant,
+// tool (one line: Tool and Text, a short argument), error (a failed tool
+// call) or ask (an AskUserQuestion: Text is the question, Answer the reply).
+type Entry struct {
+	Kind, Tool, Text, Answer string
+	Error                    bool
+}
+
+// Window is a window of a conversation: Entries oldest first, and Earlier, the
+// byte offset to pass as before for the entries above them (0: none).
+type Window struct {
+	Entries []Entry
+	Earlier int64
+}
+
+type chatBlock struct {
+	Type      string          `json:"type"`
+	Text      string          `json:"text"`
+	Name      string          `json:"name"`
+	ID        string          `json:"id"`
+	ToolUseID string          `json:"tool_use_id"`
+	IsError   bool            `json:"is_error"`
+	Input     json.RawMessage `json:"input"`
+	Content   json.RawMessage `json:"content"`
+}
+
+// Chat reads up to n entries that end before byte offset before (0: the end
+// of the file) from the transcript at path, reading at most chatWindowBytes.
+// Text is cleaned and bounded; tool results are not shown except an error
+// marker and the answer to an AskUserQuestion. A missing or irregular file
+// yields an empty Chat.
+func Chat(path string, before int64, n int) (Window, error) {
+	var out Window
+	data, start, err := chatRead(path, before)
+	if err != nil || data == nil {
+		return out, err
+	}
+	type group struct {
+		off int64
+		es  []Entry
+	}
+	var groups []group
+	asks := map[string][2]int{} // tool_use_id -> group, entry
+	off := start
+	for _, l := range bytes.SplitAfter(data, []byte("\n")) {
+		es := chatLine(l, func(id, answer string) {
+			if a, ok := asks[id]; ok {
+				groups[a[0]].es[a[1]].Answer = answer
+			}
+		}, func(id string, i int) { asks[id] = [2]int{len(groups), i} })
+		if len(es) > 0 {
+			groups = append(groups, group{off, es})
+		}
+		off += int64(len(l))
+	}
+	count, first := 0, len(groups)
+	for first > 0 && count < n {
+		first--
+		count += len(groups[first].es)
+	}
+	for _, g := range groups[first:] {
+		out.Entries = append(out.Entries, g.es...)
+	}
+	if first < len(groups) && groups[first].off > 0 {
+		out.Earlier = groups[first].off
+	}
+	return out, nil
+}
+
+// chatRead is the bytes of the window ending before byte offset before (0: the
+// end), starting at a line, and the offset of the first byte; nil for a
+// missing or irregular file.
+func chatRead(path string, before int64) ([]byte, int64, error) {
+	f, err := os.Open(filepath.Clean(path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, 0, nil
+	}
+	if err != nil {
+		return nil, 0, wrap("open transcript", err)
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, 0, wrap("stat transcript", err)
+	}
+	end := info.Size()
+	if before > 0 && before < end {
+		end = before
+	}
+	start := max(end-chatWindowBytes, 0)
+	data, err := io.ReadAll(io.NewSectionReader(f, start, end-start))
+	if err != nil {
+		return nil, 0, wrap("read transcript", err)
+	}
+	if start > 0 { // the first line is cut: drop it
+		cut := bytes.IndexByte(data, '\n') + 1
+		if cut == 0 {
+			cut = len(data)
+		}
+		data, start = data[cut:], start+int64(cut)
+	}
+	if data == nil {
+		data = []byte{}
+	}
+	return data, start, nil
+}
+
+// chatLine is the entries of one transcript line. ask registers an ask entry
+// (by tool_use_id and its index in the result); answer is called with a tool
+// result's text for a tool_use_id.
+func chatLine(data []byte, answer func(id, text string), ask func(id string, i int)) []Entry {
+	var l struct {
+		Type        string `json:"type"`
+		IsMeta      bool   `json:"isMeta"`
+		IsSidechain bool   `json:"isSidechain"`
+		Message     struct {
+			Content json.RawMessage `json:"content"`
+		} `json:"message"`
+	}
+	if json.Unmarshal(data, &l) != nil || l.IsMeta || l.IsSidechain || (l.Type != "user" && l.Type != "assistant") {
+		return nil
+	}
+	var blocks []chatBlock
+	var s string
+	if json.Unmarshal(l.Message.Content, &s) == nil {
+		blocks = []chatBlock{{Type: "text", Text: s}}
+	} else if json.Unmarshal(l.Message.Content, &blocks) != nil {
+		return nil
+	}
+	var out []Entry
+	for _, b := range blocks {
+		if e, ok := chatBlockEntry(b, l.Type, answer); ok {
+			if e.Kind == "ask" {
+				ask(b.ID, len(out))
+			}
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func chatBlockEntry(b chatBlock, lineType string, answer func(id, text string)) (Entry, bool) {
+	switch {
+	case b.Type == "text":
+		t := sanitize.Text(b.Text, chatTextRunes)
+		return Entry{Kind: lineType, Text: t}, t != ""
+	case b.Type == "tool_use" && lineType == "assistant":
+		return chatTool(b), true
+	case b.Type == "tool_result" && b.IsError:
+		return Entry{Kind: "error", Text: "tool error", Error: true}, true
+	case b.Type == "tool_result":
+		answer(b.ToolUseID, sanitize.Line(FirstLine(resultText(b.Content)), chatArgRunes))
+	}
+	return Entry{}, false
+}
+
+// chatTool is a tool call as one line: the name and a short argument.
+func chatTool(b chatBlock) Entry {
+	var in struct {
+		Command, Pattern, Description, URL string
+		FilePath                           string `json:"file_path"`
+		NotebookPath                       string `json:"notebook_path"`
+		Questions                          []struct{ Question string }
+	}
+	_ = json.Unmarshal(b.Input, &in)
+	in.FilePath = strings.Join([]string{in.FilePath, in.NotebookPath}, "")
+	if b.Name == "AskUserQuestion" && len(in.Questions) > 0 {
+		return Entry{Kind: "ask", Tool: b.Name, Text: sanitize.Text(in.Questions[0].Question, chatTextRunes)}
+	}
+	arg := ""
+	for _, c := range []string{in.Command, in.FilePath, in.Pattern, in.Description, in.URL} {
+		if c != "" {
+			arg = c
+			break
+		}
+	}
+	return Entry{Kind: "tool", Tool: sanitize.Line(b.Name, 40), Text: sanitize.Line(FirstLine(arg), chatArgRunes)}
+}

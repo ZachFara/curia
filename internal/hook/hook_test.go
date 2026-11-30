@@ -67,7 +67,9 @@ func TestParseFixtures(t *testing.T) {
 			e.BackgroundKnown = true // background_tasks is []
 		}),
 		// A subagent's closing text is not the session's answer.
-		with(model.SubagentStop, func(e *model.Event) { e.AgentID, e.SubagentType = "aeb04d5c903e402e9", "general-purpose" }),
+		with(model.SubagentStop, func(e *model.Event) {
+			e.AgentID, e.SubagentType, e.AgentTranscript = "aeb04d5c903e402e9", "general-purpose", "/p/subagents/agent-aeb04d5c903e402e9.jsonl"
+		}),
 		with(model.SessionEnd, func(e *model.Event) { e.EndReason = "exit" }),
 	}
 	for _, want := range tests {
