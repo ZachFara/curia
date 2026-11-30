@@ -7,3 +7,11 @@
 .chart .val{color:var(--muted);text-align:right;white-space:nowrap}
 .chart>p{padding:0 16px 14px;margin:0;color:var(--muted)}
 @media(max-width:600px){.chart .bar{grid-template-columns:1fr auto}.chart .bar svg{grid-column:1/-1;grid-row:2}}
+.stack{--s1:var(--accent);--s2:color-mix(in srgb,var(--accent) 80%,var(--panel));--s3:color-mix(in srgb,var(--accent) 60%,var(--panel));--s4:color-mix(in srgb,var(--accent) 42%,var(--panel));--s5:color-mix(in srgb,var(--accent) 26%,var(--panel));--other:color-mix(in srgb,var(--dim) 40%,var(--panel))}
+.stack .k1{fill:var(--s1);background:var(--s1)}.stack .k2{fill:var(--s2);background:var(--s2)}.stack .k3{fill:var(--s3);background:var(--s3)}.stack .k4{fill:var(--s4);background:var(--s4)}.stack .k5{fill:var(--s5);background:var(--s5)}
+.stack .other{fill:var(--other);background:var(--other)}
+.stack .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.stack>.legend{margin:0 16px 10px}
+.stack>.key{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0 16px 10px;font-size:12px;color:var(--muted)}
+.stack .cols{display:block;width:calc(100% - 32px);height:160px;margin:0 16px}
+.stack .days{display:grid;grid-template-columns:repeat(14,1fr);margin:4px 16px 14px;font-size:11px;color:var(--dim);text-align:center}
