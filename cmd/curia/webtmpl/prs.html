@@ -1,4 +1,7 @@
-{{define "body"}}{{with .Data}}{{range .Repos}}<section class="panel"><header><h2>{{.Repo}}</h2><span class="count">{{len .Open}} open</span></header>
+{{define "body"}}{{with .Data}}{{if .Groups}}<section class="panel"><header><h2>Phases</h2><span class="count">{{.Axis}}</span></header>
+<div class="chart phases">{{range .Groups}}<h3>{{.Phase}} <span class="count">{{len .Rows}}</span></h3>
+{{range .Rows}}<div class="bar"><span>{{.Repo}} {{template "prlink" .}} {{.Title}}</span><svg role="img" aria-label="{{.Repo}} #{{.Number}} phases">{{range .Bars}}<rect class="{{if .Current}}cur{{else}}past{{end}}" x="{{.X}}" width="{{.W}}" height="18"><title>{{.Phase}}, {{.Dur}}</title></rect>{{if .Wide}}<text x="{{.X}}" dx="6" y="13">{{.Dur}}</text>{{end}}{{end}}</svg><span class="val">{{.Since}}</span></div>
+{{end}}{{end}}</div></section>{{end}}{{range .Repos}}<section class="panel"><header><h2>{{.Repo}}</h2><span class="count">{{len .Open}} open</span></header>
 {{if .Note}}<p class="dim">{{.Note}}</p>{{if .NoteDetail}}<details><summary>details</summary><pre>{{.NoteDetail}}</pre></details>{{end}}{{else}}{{if .ChecksNote}}<p class="dim">{{.ChecksNote}}</p>{{if .ChecksDetail}}<details><summary>details</summary><pre>{{.ChecksDetail}}</pre></details>{{end}}{{end}}<div class="scroll"><table><thead><tr><th>PR</th><th>Title</th><th>State</th><th>Review</th><th>Checks and mergeable</th><th>Cost</th></tr></thead>
 {{range .Open}}<tr><td>{{template "prlink" .}}</td><td>{{.Title}}</td><td>{{.State}}</td><td>{{.Review}}</td><td>{{.Summary}}</td><td>{{.Cost}}</td></tr>
 {{end}}{{range .Done}}<tr class="done"><td>{{template "prlink" .}}</td><td>{{.Title}}</td><td>{{.State}}</td><td>{{.Review}}</td><td></td><td>{{.Cost}}</td></tr>
