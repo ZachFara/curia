@@ -2,6 +2,7 @@ package deliver_test
 
 import (
 	"context"
+	"os"
 	"slices"
 	"testing"
 
@@ -81,6 +82,16 @@ func TestParseDialogAndChoose(t *testing.T) {
 	d, ok := deliver.ParseDialog(permScreen)
 	if !ok || d.Question != "Do you want to create hello.txt?" || len(d.Options) != 3 || d.Selected != 1 || d.Options[2] != "No" {
 		t.Fatalf("dialog = %+v, %v", d, ok)
+	}
+	if !slices.Equal(d.Body, []string{"Create file", "hello.txt"}) { // what is approved, not just the question
+		t.Errorf("body = %q", d.Body)
+	}
+	fixture, err := os.ReadFile("testdata/prompt/lc2-dialog-permission.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := deliver.ParseDialog(string(fixture)); !slices.Equal(d.Body, []string{"Create file", "hello.txt", "1 hi"}) {
+		t.Errorf("real dialog body = %q (stops at the top rule, skips dashed rules)", d.Body)
 	}
 	if _, ok := deliver.ParseDialog("❯ \nnothing"); ok {
 		t.Error("parsed a dialog from a prompt")

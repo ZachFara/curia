@@ -81,8 +81,30 @@ func (r *delivery) rawTarget(ctx context.Context, id string) (model.Session, str
 // question, the options as shown, and the one the cursor is on (1-based).
 type Dialog struct {
 	Question string
+	Body     []string // what is being approved: the lines between the dialog's top rule and its question
 	Options  []string
 	Selected int
+}
+
+// dialogBody reads up from line i to the dialog's top rule: what the dialog asks to approve.
+func dialogBody(lines []string, i int) []string {
+	var body []string
+	for n := 0; i >= 0 && n < dialogBodyMax && !dialogRule(lines[i], '─'); i, n = i-1, n+1 {
+		if l := sanitize.Line(lines[i], 200); l != "" && !dialogRule(l, '╌') {
+			body = append([]string{l}, body...)
+		}
+	}
+	return body
+}
+
+// dialogBodyMax bounds how far above the question the dialog body is read.
+const dialogBodyMax = 30
+
+// dialogRule reports whether l is a horizontal rule drawn with r (the dialog's top border, or a dashed
+// rule around a preview).
+func dialogRule(l string, r rune) bool {
+	l = strings.TrimSpace(l)
+	return l != "" && strings.Trim(l, string(r)) == ""
 }
 
 var dialogOption = regexp.MustCompile(`^\s*(❯)?\s*(\d+)\. +(.+?)\s*$`)
@@ -113,9 +135,11 @@ func ParseDialog(screen string) (Dialog, bool) {
 	if len(d.Options) < 2 || d.Selected == 0 {
 		return Dialog{}, false
 	}
-	for i := first - 1; i >= 0 && d.Question == ""; i-- {
+	i := first - 1
+	for ; i >= 0 && d.Question == ""; i-- {
 		d.Question = sanitize.Line(lines[i], 200)
 	}
+	d.Body = dialogBody(lines, i)
 	return d, true
 }
 

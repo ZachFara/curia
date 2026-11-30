@@ -62,6 +62,7 @@ type webCodeOpt struct {
 // as drawn on its pane (it names the tool and its argument) and the options.
 type webCodePerm struct {
 	Question string
+	Body     []string
 	Options  []webCodeOpt
 }
 
@@ -334,7 +335,7 @@ func (w *serveWeb) codePerm(ctx context.Context, s model.Session) *webCodePerm {
 	if !ok {
 		return nil
 	}
-	p := &webCodePerm{Question: d.Question}
+	p := &webCodePerm{Question: d.Question, Body: d.Body}
 	for i, o := range d.Options {
 		p.Options = append(p.Options, webCodeOpt{i + 1, o})
 	}

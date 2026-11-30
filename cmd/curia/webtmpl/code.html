@@ -1,15 +1,12 @@
 {{define "body"}}{{template "chrome" .}}{{end}}
 {{define "chrome"}}<div class="code">
-{{with .Data}}{{if .ID}}<div class="pillrow">{{template "pill" .}}</div>{{end}}{{end}}
 <div data-panel="code-one/chat{{.Data.Query}}">{{template "panel-chat" .}}</div>
-{{with .Data}}{{if and .ID (not .Sub)}}<form class="bar" method="post" action="/code/send">{{if $.Write}}<input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="session" value="{{.ID}}">{{end}}
+{{with .Data}}{{if .ID}}<div class="pillrow">{{template "pill" .}}</div>{{end}}{{end}}
+{{with .Data}}{{if and .ID (not .Sub)}}<div class="bar"><form class="send" method="post" action="/code/send">{{if $.Write}}<input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="session" value="{{.ID}}">{{end}}
 <ul class="slash" hidden>{{range .Cmds}}<li data-cmd="/{{.Name}}"><b>/{{.Name}}</b> <span class="dim">{{.Desc}}</span></li>{{end}}</ul>
-<div class="box"><textarea name="text" rows="2" maxlength="2000" placeholder="&#9166; to send, / for commands" autocomplete="off"{{if or (not $.Write) (not .Live)}} disabled{{end}}></textarea><button type="submit" class="primary"{{if or (not $.Write) (not .Live)}} disabled{{end}}>Send</button></div>
-<p class="meta">{{if not $.Write}}Typing is off: <code>curia config set serve.web_write true</code>. {{else if not .Live}}This session is not live. {{else}}<span class="dim">/ starts a command, typed as it is.</span> {{end}}<span>{{.Model}}</span></p></form>
-{{if and $.Write .Live}}{{$d := .}}<div class="picks">
-<form class="pick" method="post" action="/code/cmd"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="session" value="{{.ID}}"><input type="hidden" name="kind" value="model"><label>Model <select name="value" data-submit>{{if not .CurModel}}<option value="" selected>{{if .Model}}{{.Model}}{{else}}unknown{{end}}</option>{{end}}{{range .Models}}<option{{if eq . $d.CurModel}} selected{{end}}>{{.}}</option>{{end}}</select></label><button type="submit">Set</button></form>
-<form class="pick" method="post" action="/code/cmd"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="session" value="{{.ID}}"><input type="hidden" name="kind" value="effort"><label>Effort <select name="value" data-submit><option value="" selected>effort</option>{{range .Efforts}}<option>{{.}}</option>{{end}}</select></label><button type="submit">Set</button></form>
-</div>{{end}}{{end}}{{end}}
+<div class="box"><textarea name="text" rows="2" maxlength="2000" placeholder="&#9166; to send, / for commands" autocomplete="off"{{if or (not $.Write) (not .Live)}} disabled{{end}}></textarea><button type="submit" class="primary"{{if or (not $.Write) (not .Live)}} disabled{{end}}>Send</button></div></form>
+<div class="meta">{{if not $.Write}}<span>Typing is off: <code>curia config set serve.web_write true</code></span>{{else if not .Live}}<span>This session is not live.</span>{{else}}{{$d := .}}<form class="pick" method="post" action="/code/cmd"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="session" value="{{.ID}}"><input type="hidden" name="kind" value="model"><select name="value" data-submit aria-label="Model">{{if not .CurModel}}<option value="" selected>{{if .Model}}{{.Model}}{{else}}model{{end}}</option>{{end}}{{range .Models}}<option{{if eq . $d.CurModel}} selected{{end}}>{{.}}</option>{{end}}</select><noscript><button type="submit">Set</button></noscript></form><form class="pick" method="post" action="/code/cmd"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="session" value="{{.ID}}"><input type="hidden" name="kind" value="effort"><select name="value" data-submit aria-label="Effort"><option value="" selected>effort</option>{{range .Efforts}}<option>{{.}}</option>{{end}}</select><noscript><button type="submit">Set</button></noscript></form>{{end}}</div>
+</div>{{end}}{{end}}
 </div>{{end}}
 {{define "pill"}}<span class="pill" data-state="{{.Pill}}" id="pill"><span class="dots">{{range .Dots}}<i></i>{{end}}</span><span class="lbl">{{.PillLabel}}</span><small>{{.Elapsed}}</small></span>{{end}}
 {{define "panel-chat"}}{{with .Data}}<i hidden data-pill="{{.Pill}}" data-label="{{.PillLabel}}" data-elapsed="{{.Elapsed}}"></i>
@@ -24,7 +21,8 @@
 {{else if eq .Kind "error"}}<div class="tool err">&#9888; tool error</div>
 {{else}}<div class="tool"><span class="g">&#9656;</span> <b>{{.Tool}}</b> {{.Line}}</div>{{end}}
 {{else}}<p class="dim">{{if .ID}}No conversation text found for this session.{{else}}Start an agent from Talk; it will show up here.{{end}}</p>{{end}}
-{{with .Perm}}<form class="perm" method="post" action="/code/choose"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="session" value="{{$.Data.ID}}"><p><b>Waiting for your answer</b></p><p>{{.Question}}</p>{{range .Options}}<button type="submit" name="n" value="{{.N}}">{{.N}}. {{.Text}}</button>{{end}}</form>{{end}}
+{{with .Perm}}<form class="perm" method="post" action="/code/choose"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="session" value="{{$.Data.ID}}"><p><b>Waiting for your answer</b></p>{{if .Body}}<pre class="permbody">{{range .Body}}{{.}}
+{{end}}</pre>{{end}}<p>{{.Question}}</p>{{range .Options}}<button type="submit" name="n" value="{{.N}}">{{.N}}. {{.Text}}</button>{{end}}</form>{{end}}
 {{if and .Working (not .Sub)}}{{if $.Write}}<form class="work" method="post" action="/code/stop"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="session" value="{{.ID}}"><button type="submit">Stop</button></form>{{end}}{{end}}
 </div>
 {{if .ID}}<aside class="side">
