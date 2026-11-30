@@ -82,3 +82,26 @@ func TestInstallBindsNoPlan4Key(t *testing.T) {
 		}
 	}
 }
+
+// The skill decides when to ask by whose call a choice is (MIT-468).
+func TestSkillSaysWhenToAsk(t *testing.T) {
+	skill := string(skillMD)
+	for _, want := range []string{
+		"## When to raise a ticket\n",
+		"whose call it is",
+		"**Block**",
+		"outside the repository",
+		"**Ask and keep going**",
+		"even when it is cheap to change",
+		"**Decide yourself**",
+		"past decision already settles",
+	} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("embedded skill lacks %q", want)
+		}
+	}
+	when, steps := strings.Index(skill, "## When to raise a ticket"), strings.Index(skill, "## Steps")
+	if when < 0 || when > steps {
+		t.Errorf("when-to-ask section at %d, want before steps at %d", when, steps)
+	}
+}
