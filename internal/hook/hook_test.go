@@ -3213,3 +3213,28 @@ func TestSubagentRowOpensAndCloses(t *testing.T) {
 		t.Errorf("after Stop rows = %+v, want the Plan row re-keyed bg1 and running", subs["A"])
 	}
 }
+
+// A SubagentStop that names the sub-agent's transcript stores its model,
+// tokens, tool calls, last tool and outcome (MIT-433); counts and names only.
+func TestSubagentStopStoresTranscriptStats(t *testing.T) {
+	st := openStore(t)
+	env := (&fakeEnv{}).env("%3")
+	path := filepath.Join(t.TempDir(), "agent.jsonl")
+	lines := `{"type":"assistant","message":{"id":"m1","model":"claude-sonnet-5-5","usage":{"input_tokens":10,"cache_creation_input_tokens":90,"output_tokens":7},"content":[{"type":"tool_use","name":"Grep","input":{}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"x","content":"secret","is_error":true}]}}
+`
+	if err := os.WriteFile(path, []byte(lines), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run(t, st, env, model.SessionStart, payload("A", "/p/a.jsonl", ""))
+	run(t, st, env, model.PreToolUse, payload("A", "/p/a.jsonl", `,"tool_name":"Task","tool_use_id":"toolu_1","tool_input":{"subagent_type":"Explore","description":"d"}`))
+	run(t, st, env, model.SubagentStop, payload("A", "/p/a.jsonl", `,"agent_id":"ag1","agent_type":"Explore","agent_transcript_path":"`+path+`"`))
+	subs, err := st.ListSubagents(context.Background())
+	if err != nil || len(subs["A"]) != 1 {
+		t.Fatalf("rows = %+v, %v; want one", subs, err)
+	}
+	want := model.SubagentStats{Model: "claude-sonnet-5-5", LastTool: "Grep", TokensIn: 100, TokensOut: 7, ToolCalls: 1, Failed: true}
+	if r := subs["A"][0]; r.SubagentStats != want || r.Outcome != "failed" {
+		t.Errorf("row stats = %+v outcome %q; want %+v failed", r.SubagentStats, r.Outcome, want)
+	}
+}

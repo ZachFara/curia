@@ -151,3 +151,30 @@ func TestServewebDirAtRepoRoot(t *testing.T) {
 		t.Errorf("below the root = %q, want cmd", got)
 	}
 }
+
+// A stopped sub-agent's model, tokens, tool calls and outcome show on /sessions and /session/{id}, escaped.
+func TestServewebSubagentDetails(t *testing.T) {
+	f := servewebNewFix(t, true, "http")
+	cookie := f.login(f.device("phone"))
+	s := model.Session{ID: "sx", State: model.StateWorking, Repo: "/r/api", SeenAt: serveT0, StartedAt: serveT0.Add(-time.Hour), UpdatedAt: serveT0}
+	servewebSeedSession(t, f, s, "probe")
+	ctx := context.Background()
+	err := f.st.UpdateSessionTx(ctx, "sx", func(tx *store.Tx, cur model.Session, _ bool) (model.Session, error) {
+		st := model.SubagentStats{Model: "claude-<i>x</i>", LastTool: "Grep", TokensIn: 12000, TokensOut: 300, ToolCalls: 4, Failed: true}
+		return cur, tx.CloseSubagent(ctx, "sx", "k-probe", "Explore", st, serveT0)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/sessions", "/session/sx"} {
+		page := servewebGet(t, f, cookie, path)
+		for _, want := range []string{"claude-&lt;i&gt;x&lt;/i&gt;", "12k tok in, 300 tok out", "4 tool calls, last Grep", "failed: last tool call errored", "started "} {
+			if !strings.Contains(page, want) {
+				t.Errorf("%s lacks %q", path, want)
+			}
+		}
+		if strings.Contains(page, "<i>x") {
+			t.Errorf("%s: unescaped model", path)
+		}
+	}
+}

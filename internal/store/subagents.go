@@ -31,14 +31,19 @@ VALUES (?, ?, ?, ?, 'running', ?)`,
 
 // CloseSubagent finishes the sub-agent a SubagentStop names: the running
 // row with key agentID, else the oldest running one of agentType (any type
-// when agentType is empty). It does nothing when none matches.
-func (t *Tx) CloseSubagent(ctx context.Context, sessionID, agentID, agentType string, now time.Time) error {
+// when agentType is empty), recording st. It does nothing when none matches.
+func (t *Tx) CloseSubagent(ctx context.Context, sessionID, agentID, agentType string, st model.SubagentStats, now time.Time) error {
+	outcome := "done"
+	if st.Failed {
+		outcome = "failed"
+	}
 	_, err := t.tx.ExecContext(ctx, `
-UPDATE subagents SET state = 'finished', ended_at = ?
+UPDATE subagents SET state = 'finished', ended_at = ?, outcome = ?, model = ?, tokens_in = ?, tokens_out = ?, tool_calls = ?, last_tool = ?
 WHERE rowid = (SELECT rowid FROM subagents
   WHERE session_id = ? AND state = 'running' AND (key = ? OR agent_type = ? OR ? = '')
   ORDER BY key = ? DESC, started_at, rowid LIMIT 1)`,
-		formatTime(now), sessionID, agentID, agentType, agentType, agentID)
+		formatTime(now), outcome, sanitize.Line(st.Model, maxSubagentType), st.TokensIn, st.TokensOut, st.ToolCalls, sanitize.Line(st.LastTool, maxSubagentType),
+		sessionID, agentID, agentType, agentType, agentID)
 	return failIf("close sub-agent of", sessionID, err)
 }
 
@@ -76,7 +81,7 @@ UPDATE subagents SET key = ? WHERE rowid = (SELECT rowid FROM subagents
 		}
 	}
 	_, err := t.tx.ExecContext(ctx, `
-UPDATE subagents SET state = 'finished', ended_at = ?
+UPDATE subagents SET state = 'finished', ended_at = ?, outcome = 'ended'
 WHERE session_id = ? AND state = 'running' AND key NOT IN (SELECT value FROM json_each(?))`,
 		formatTime(now), sessionID, jsonList(keep))
 	return failIf("reconcile sub-agents of", sessionID, err)
@@ -92,7 +97,7 @@ func jsonList(keys []string) string {
 // maxSubagentRows first, by session id; a session with none is absent.
 func (s *Store) ListSubagents(ctx context.Context) (map[string][]model.Subagent, error) {
 	rows, err := s.db.QueryContext(ctx, `
-SELECT session_id, key, agent_type, description, state = 'running', started_at, ended_at
+SELECT session_id, key, agent_type, description, state = 'running', started_at, ended_at, model, tokens_in, tokens_out, tool_calls, last_tool, outcome
 FROM subagents ORDER BY started_at DESC, rowid DESC`)
 	if err != nil {
 		return nil, fail("list sub-agents", "", err)
@@ -103,9 +108,11 @@ FROM subagents ORDER BY started_at DESC, rowid DESC`)
 		var id, started string
 		var ended sql.NullString
 		var sub model.Subagent
-		if err = rows.Scan(&id, &sub.Key, &sub.AgentType, &sub.Description, &sub.Running, &started, &ended); err != nil {
+		if err = rows.Scan(&id, &sub.Key, &sub.AgentType, &sub.Description, &sub.Running, &started, &ended,
+			&sub.Model, &sub.TokensIn, &sub.TokensOut, &sub.ToolCalls, &sub.LastTool, &sub.Outcome); err != nil {
 			return nil, fail("list sub-agents", "", err)
 		}
+		sub.Failed = sub.Outcome == "failed"
 		if len(out[id]) >= maxSubagentRows {
 			continue
 		}

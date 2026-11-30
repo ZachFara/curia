@@ -123,6 +123,8 @@ type Event struct {
 	// subagent_type and description; AgentID and SubagentType are a
 	// SubagentStop's agent_id and agent_type.
 	ToolUseID, AgentID, SubagentType, SubagentDesc string
+	// AgentTranscript is a SubagentStop's agent_transcript_path (untrusted).
+	AgentTranscript string
 }
 
 // Subagent is one row of a session's sub-agents (S3): an Agent or Task call
@@ -131,4 +133,16 @@ type Subagent struct {
 	Key, AgentType, Description string
 	Running                     bool
 	StartedAt, EndedAt          time.Time
+	SubagentStats
+	// Outcome is "" while running, then "done", "failed" or "ended" (no stop seen).
+	Outcome string
+}
+
+// SubagentStats is what a stopped sub-agent's transcript says (MIT-433):
+// counts and names only. Failed is the last tool call erroring.
+type SubagentStats struct {
+	Model, LastTool     string
+	TokensIn, TokensOut int64
+	ToolCalls           int
+	Failed              bool
 }
