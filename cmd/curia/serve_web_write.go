@@ -36,7 +36,7 @@ import (
 
 // servewebWriteRoutes are the legacy POST routes that exist only with
 // serve.web_write (new writes go through /w/, serve_web_hold.go).
-var servewebWriteRoutes = map[string]bool{"/task/move": true, "/say/send": true, "/say/confirm": true, "/say/route": true, "/say/cancel": true, "/code/send": true}
+var servewebWriteRoutes = map[string]bool{"/task/move": true, "/say/send": true, "/say/confirm": true, "/say/route": true, "/say/cancel": true, "/code/send": true, "/code/cmd": true, "/code/stop": true, "/code/choose": true}
 
 const servewebHold = 10 * time.Minute // how long a message waits for its confirmation
 
@@ -76,12 +76,12 @@ func (w *serveWeb) action(rw http.ResponseWriter, r *http.Request, route string)
 		result = w.routeSay(r.Context(), sess.device, r.PostForm.Get("text"), now)
 	case "/say/cancel":
 		result = w.cancelHeld(r.Context(), sess.device, r.PostForm.Get("id"), now)
-	case "/code/send":
+	case "/code/send", "/code/cmd", "/code/stop", "/code/choose":
 		if !w.Code {
 			w.text(rw, r, route, http.StatusNotFound, "not found")
 			return
 		}
-		result, back = w.codeSend(r.Context(), sess.device, r.PostForm.Get("session"), r.PostForm.Get("text"), now)
+		result, back = w.codeAction(r.Context(), route, sess.device, r.PostForm, now)
 	}
 	if bad {
 		w.text(rw, r, route, http.StatusBadRequest, "bad request")

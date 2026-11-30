@@ -2,6 +2,8 @@ package transcript_test
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -64,5 +66,20 @@ func TestChatWindowAndBefore(t *testing.T) {
 func TestChatMissingFile(t *testing.T) {
 	if c, err := transcript.Chat("/no/such/file.jsonl", 0, 10); err != nil || len(c.Entries) != 0 {
 		t.Errorf("= %+v, %v", c, err)
+	}
+}
+
+func TestChatKeepsIndentation(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "t.jsonl")
+	line := `{"type":"assistant","message":{"content":[{"type":"text","text":"- a\n  - b\n` + "```" + `\nif x {\n\treturn\u001b[31m\n}\n` + "```" + `"}]}}` + "\n"
+	if err := os.WriteFile(p, []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w, err := transcript.Chat(p, 0, 10)
+	if err != nil || len(w.Entries) != 1 {
+		t.Fatalf("Chat = %+v, %v", w, err)
+	}
+	if want := "- a\n  - b\n```\nif x {\n    return\n}\n```"; w.Entries[0].Text != want {
+		t.Errorf("text = %q, want %q", w.Entries[0].Text, want)
 	}
 }

@@ -222,6 +222,64 @@ func (c *execClient) SendKeys(ctx context.Context, pane, text string) error {
 	return nil
 }
 
+// pressKeys are the only keys Press sends.
+var pressKeys = []string{"Escape", "Up", "Down", "Enter"}
+
+func (c *execClient) Press(ctx context.Context, pane string, keys ...string) error {
+	if !paneIDPattern.MatchString(pane) {
+		return fmt.Errorf("tmux press: refusing target %q: not a pane id", pane)
+	}
+	for _, k := range keys {
+		if !slices.Contains(pressKeys, k) {
+			return fmt.Errorf("tmux press: refusing key %q", k)
+		}
+	}
+	for _, k := range keys {
+		if err := c.runFor(ctx, enterTimeout, "send-keys", "-t", pane, k); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// maxPasteRunes caps Paste text.
+const maxPasteRunes = 4000
+
+func checkPaste(text string) error {
+	if n := utf8.RuneCountInString(text); !utf8.ValidString(text) || n < 1 || n > maxPasteRunes {
+		return errors.New("tmux paste: refusing text that is empty, too long or not UTF-8")
+	}
+	for _, r := range text {
+		if (r < 0x20 && r != '\n' && r != '\t') || r == 0x7f || (r >= 0x80 && r <= 0x9f) {
+			return fmt.Errorf("tmux paste: refusing text with control character %U", r)
+		}
+	}
+	return nil
+}
+
+func (c *execClient) Paste(ctx context.Context, pane, text string) error {
+	if !paneIDPattern.MatchString(pane) {
+		return fmt.Errorf("tmux paste: refusing target %q: not a pane id", pane)
+	}
+	if err := checkPaste(text); err != nil {
+		return err
+	}
+	if err := c.runFor(ctx, keysStepTimeout, "copy-mode", "-q", "-t", pane); err != nil {
+		return err
+	}
+	if err := c.runFor(ctx, keysStepTimeout, "set-buffer", "-b", "curia-code", "--", text); err != nil {
+		return err
+	}
+	// -p: bracketed paste, so newlines stay in one prompt; -d drops the buffer.
+	if err := c.runFor(ctx, keysStepTimeout, "paste-buffer", "-p", "-d", "-b", "curia-code", "-t", pane); err != nil {
+		return fmt.Errorf("%w: %w", ErrPartialSend, err)
+	}
+	if err := c.runFor(context.WithoutCancel(ctx), enterTimeout, "send-keys", "-t", pane, "Enter"); err != nil {
+		return fmt.Errorf("%w: %w", ErrPartialSend, err)
+	}
+	return nil
+}
+
 // runFor runs one tmux command on a context derived from ctx with its own
 // timeout, and returns only the error.
 func (c *execClient) runFor(ctx context.Context, timeout time.Duration, args ...string) error {

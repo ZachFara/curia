@@ -18,7 +18,12 @@ E=(env -i PATH="$W/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$W
 	GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=h GIT_AUTHOR_EMAIL=h@h GIT_COMMITTER_NAME=h GIT_COMMITTER_EMAIL=h@h)
 tmx() { "${E[@]}" tmux -L "$SOCK" -f /dev/null "$@"; }
 
+# reap kills the monitor (and any other process) the harness started: only
+# those whose executable is the harness's own $W/bin/curia, never an installed curia.
+reap() { pkill -f -- "^$W/bin/curia " 2>/dev/null || true; }
+
 stop() {
+	reap
 	if [[ -f $W/ttyd.pid ]]; then kill "$(cat "$W/ttyd.pid")" 2>/dev/null || true; fi
 	if [[ -d $W/tmux ]]; then tmx kill-server 2>/dev/null || true; fi # also ends curia serve
 	rm -rf "$W"
@@ -54,23 +59,27 @@ mcp() { # pane cwd tool json-arguments
 }
 
 # agent opens a window running Claude Code's empty prompt and returns its pane.
-agent() { # name cwd
-	tmx new-window -d -P -F '#{pane_id}' -t h -n "$1" -c "$2" -- "$W/bin/pane.sh"
+agent() { # name cwd [screen-file]
+	tmx new-window -d -P -F '#{pane_id}' -t h -n "$1" -c "$2" -- "$W/bin/pane.sh" ${3:+"$3"}
 }
 
 start() {
 	[[ ! -e $W ]] || { echo "already started ($W exists); run: $0 stop" >&2; exit 1; }
+	reap # a monitor a crashed run left behind (W is gone, so nothing live is hit)
 	for t in tmux git "$TTYD" curl; do command -v "$t" >/dev/null || { echo "missing: $t" >&2; exit 1; }; done
 	mkdir -p "$W"/{bin,home,tmux,repos}
 	trap 'echo "start failed; cleaning up" >&2; stop' ERR
 	(cd "$ROOT" && go build -buildvcs=false -o "$W/bin/curia" ./cmd/curia)
 	cp "$ROOT/testdata/tasks/claude-stub.sh" "$W/bin/claude"
 	cp "$ROOT/testdata/tasks/router-envelope.json" "$W/bin/"
+	cp "$ROOT/testdata/transcripts/code-demo.jsonl" "$W/code-demo.jsonl" # the conversation /code shows for session billing
+	mkdir -p "$W/subagents" # beside it: the transcript of billing's sub-agent aharness1
+	cp "$ROOT/testdata/transcripts/code-demo-subagent.jsonl" "$W/subagents/agent-aharness1.jsonl"
 	chmod +x "$W/bin/claude"
 	# pane.sh draws the empty prompt and waits; term.sh runs a command and records its output and exit code.
 	cat >"$W/bin/pane.sh" <<'SH'
 #!/bin/sh
-cat "$(dirname "$0")/screen.txt"
+cat "${1:-$(dirname "$0")/screen.txt}"
 exec sleep 100000
 SH
 	cat >"$W/bin/term.sh" <<'SH'
@@ -82,6 +91,8 @@ echo $? >"$w/rc"
 SH
 	chmod +x "$W/bin/pane.sh" "$W/bin/term.sh"
 	# Claude Code's empty prompt, the screen Curia types answers into.
+	# A permission dialog, as Claude Code draws it (internal/deliver/testdata/prompt/lc2-dialog-permission.txt).
+	printf ' Create file\n hello.txt\n Do you want to create hello.txt?\n ❯ 1. Yes\n   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)\n   3. No\n\n Esc to cancel · Tab to amend\n' >"$W/bin/dialog.txt"
 	printf '✻ Cooked for 7s\n\n%s\n❯ \n%s\n  ⏵⏵ auto mode on (shift+tab to cycle)\n' \
 		"$(printf '─%.0s' {1..80})" "$(printf '─%.0s' {1..80})" >"$W/bin/screen.txt"
 	mkdir -p "$W/home/.config/curia"
@@ -126,10 +137,11 @@ TOML
 
 	# Plain sessions in each state, and decision tickets.
 	local pa pb pc
-	pa=$(agent billing "$api"); pb=$(agent docs "$web"); pc=$(agent infra "$api")
-	hook "$pa" SessionStart 11111111-1111-4111-8111-111111111111 "$api" ',"source":"startup"'
+	pa=$(agent billing "$api"); pb=$(agent docs "$web"); pc=$(agent infra "$api" "$W/bin/dialog.txt")
+	hook "$pa" SessionStart 11111111-1111-4111-8111-111111111111 "$api" ',"source":"startup","transcript_path":"'"$W"'/code-demo.jsonl"'
 	hook "$pb" SessionStart 22222222-2222-4222-8222-222222222222 "$web" ',"source":"startup"'
 	hook "$pc" SessionStart 33333333-3333-4333-8333-333333333333 "$api" ',"source":"startup"'
+	hook "$pa" PreToolUse 11111111-1111-4111-8111-111111111111 "$api" ',"permission_mode":"default","tool_name":"Task","tool_use_id":"aharness1","tool_input":{"subagent_type":"general-purpose","description":"Review the limiter for races","prompt":"Check limiter.go"}'
 	hook "$pa" PreToolUse 11111111-1111-4111-8111-111111111111 "$api" ',"permission_mode":"default","tool_name":"Edit","tool_input":{"file_path":"x.go","old_string":"a","new_string":"b"}'
 	mcp "$pa" "$api" request_decision '{"question":"Which log format should the worker use?","options":[{"key":"A","label":"JSON lines"},{"key":"B","label":"logfmt"}],"recommendation":"A","rationale":"Easier to parse.","reversibility":"cheap","mode":"assume","assumption":"The worker writes JSON lines."}'
 	term curia decide D-1 --option A --reason "Seeded answer, for the decision log" >/dev/null
@@ -137,6 +149,10 @@ TOML
 	hook "$pb" Stop 22222222-2222-4222-8222-222222222222 "$web" ',"permission_mode":"default","stop_hook_active":false,"last_assistant_message":"I raised a decision and will wait."'
 	mcp "$pc" "$api" request_decision '{"question":"Drop the legacy billing tables now?","options":[{"key":"A","label":"Drop now"},{"key":"B","label":"Keep one release"}],"recommendation":"B","rationale":"Dropping cannot be undone.","reversibility":"irreversible","mode":"blocking"}'
 	hook "$pc" Stop 33333333-3333-4333-8333-333333333333 "$api" ',"permission_mode":"default","stop_hook_active":false,"last_assistant_message":"Waiting on the billing decision."'
+	local pd
+	pd=$(agent idle "$web")
+	hook "$pd" SessionStart 44444444-4444-4444-8444-444444444444 "$web" ',"source":"startup"'
+	hook "$pd" Stop 44444444-4444-4444-8444-444444444444 "$web" ',"permission_mode":"default","stop_hook_active":false,"last_assistant_message":"All done."'
 	hook "$pc" Notification 33333333-3333-4333-8333-333333333333 "$api" ',"notification_type":"permission_prompt","message":"Claude needs your permission to use Bash"'
 
 	# Web page: a device token and the server, both inside the private tmux.

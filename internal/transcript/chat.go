@@ -163,7 +163,7 @@ func chatLine(data []byte, answer func(id, text string), ask func(id string, i i
 func chatBlockEntry(b chatBlock, lineType string, answer func(id, text string)) (Entry, bool) {
 	switch {
 	case b.Type == "text":
-		t := sanitize.Text(b.Text, chatTextRunes)
+		t := chatText(b.Text)
 		return Entry{Kind: lineType, Text: t}, t != ""
 	case b.Type == "tool_use" && lineType == "assistant":
 		return chatTool(b), true
@@ -173,6 +173,32 @@ func chatBlockEntry(b chatBlock, lineType string, answer func(id, text string)) 
 		answer(b.ToolUseID, sanitize.Line(FirstLine(resultText(b.Content)), chatArgRunes))
 	}
 	return Entry{}, false
+}
+
+// chatText is sanitize.Text that keeps each line's indentation (a tab is four
+// spaces, at most 32 kept), which code and nested lists need; the rest of every
+// line is cleaned by sanitize.Line, which also collapses runs of spaces inside it.
+func chatText(s string) string {
+	lines := strings.Split(strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n"), "\n")
+	out, blanks := lines[:0], 0
+	for _, l := range lines {
+		body := strings.TrimLeft(l, " \t")
+		indent := strings.NewReplacer("\t", "    ").Replace(l[:len(l)-len(body)])
+		if body = sanitize.Line(body, chatTextRunes); body == "" {
+			if blanks++; blanks > 1 {
+				continue
+			}
+			out = append(out, "")
+			continue
+		}
+		blanks = 0
+		out = append(out, indent[:min(len(indent), 32)]+body)
+	}
+	res := []rune(strings.Trim(strings.Join(out, "\n"), "\n"))
+	if len(res) > chatTextRunes {
+		res = append(res[:chatTextRunes-1], '…')
+	}
+	return string(res)
 }
 
 // chatTool is a tool call as one line: the name and a short argument.
@@ -186,7 +212,7 @@ func chatTool(b chatBlock) Entry {
 	_ = json.Unmarshal(b.Input, &in)
 	in.FilePath = strings.Join([]string{in.FilePath, in.NotebookPath}, "")
 	if b.Name == "AskUserQuestion" && len(in.Questions) > 0 {
-		return Entry{Kind: "ask", Tool: b.Name, Text: sanitize.Text(in.Questions[0].Question, chatTextRunes)}
+		return Entry{Kind: "ask", Tool: b.Name, Text: chatText(in.Questions[0].Question)}
 	}
 	arg := ""
 	for _, c := range []string{in.Command, in.FilePath, in.Pattern, in.Description, in.URL} {

@@ -13,6 +13,13 @@
           if (t === null || el.innerHTML === t) return;
           var down = el.querySelector('.chat') && innerHeight + scrollY >= document.body.scrollHeight - 40;
           el.innerHTML = t;
+          // The big status pill lives outside the panel so its colours can ease; copy the new state onto it.
+          var pill = document.getElementById('pill'), n = el.querySelector('[data-pill]');
+          if (pill && n) {
+            pill.dataset.state = n.dataset.pill;
+            pill.querySelector('.lbl').textContent = n.dataset.label;
+            pill.querySelector('small').textContent = n.dataset.elapsed;
+          }
           if (down) scrollTo(0, document.body.scrollHeight);
         });
     });
@@ -28,6 +35,27 @@
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (box.value.trim()) box.form.requestSubmit(); }
     });
   }
+  // Code "/" menu: a slash at the start of the box lists the commands, filtered as you type; a click fills the box.
+  var menu = document.querySelector('.slash');
+  if (menu && box) {
+    var show = function () {
+      var v = box.value, any = false;
+      menu.querySelectorAll('li').forEach(function (li) {
+        var ok = /^\/\S*$/.test(v) && li.dataset.cmd.indexOf(v) === 0;
+        li.hidden = !ok; any = any || ok;
+      });
+      menu.hidden = !any;
+    };
+    box.addEventListener('input', show);
+    menu.addEventListener('click', function (e) {
+      var li = e.target.closest('li');
+      if (li) { box.value = li.dataset.cmd + ' '; menu.hidden = true; box.focus(); }
+    });
+  }
+  // Code pickers: choosing an option sends it.
+  document.querySelectorAll('select[data-submit]').forEach(function (sel) {
+    sel.addEventListener('change', function () { if (sel.value) sel.form.requestSubmit(); });
+  });
   if (!document.querySelector('[data-panel]')) return;
   if (!window.EventSource) { poll(); return; }
   var es = new EventSource('/events');
