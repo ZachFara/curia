@@ -28,8 +28,8 @@ func TestServewebLoginLinkWorksOnce(t *testing.T) {
 	f := servewebNewFix(t, true, "http")
 	tok := f.loginLink("mac", time.Minute)
 	r := f.do("GET", "/login/"+tok, "", nil)
-	if r.StatusCode != 303 || r.Header.Get("Location") != "/" || len(r.Cookies()) != 1 {
-		t.Fatalf("first use = %d %q with %d cookies, want 303 to / with the cookie", r.StatusCode, r.Header.Get("Location"), len(r.Cookies()))
+	if r.StatusCode != 303 || r.Header.Get("Location") != "/sessions" || len(r.Cookies()) != 1 {
+		t.Fatalf("first use = %d %q with %d cookies, want 303 to /sessions with the cookie", r.StatusCode, r.Header.Get("Location"), len(r.Cookies()))
 	}
 	ck := r.Cookies()[0]
 	if p := f.do("GET", "/", ck.Name+"="+ck.Value, nil); p.StatusCode != 200 {

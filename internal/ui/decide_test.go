@@ -1870,3 +1870,22 @@ func TestIrreversibleConfirmActedBeforeLaterKey(t *testing.T) {
 	send(t, m, dkey("2"))
 	wantCalls(t, src, answerCall{"D-9", model.Answer{Key: "A", Via: model.AnsweredPopup}})
 }
+
+func TestRelatedPastDecisionPrefillsTheAnswer(t *testing.T) {
+	tk := ticket(3, model.ModeAssume, model.ReversCheap)
+	tk.Related = []model.Decision{{ID: "D-1", Question: "Where to keep the queue?", Answer: "B: Redis queue"}}
+	src := &fakeDecideSource{}
+	src.set(tk)
+	m := newDecide(t, src, popup)
+	if v := m.View(); !strings.Contains(v, "5 same as D-1") || !strings.Contains(v, "B: Redis queue") {
+		t.Errorf("view does not list the related decision:\n%s", v)
+	}
+	m = dpress(t, m, "5")
+	if s := lastLine(m); !strings.Contains(s, "B: Redis queue") {
+		t.Errorf("status line %q does not show the prefilled answer", s)
+	}
+	wantCalls(t, src) // prefilled, not sent
+	dpress(t, m, "enter")
+	wantCalls(t, src, answerCall{"D-3", model.Answer{Text: "B: Redis queue", Via: model.AnsweredPopup}})
+	dpress(t, newDecide(t, src, popup), "6") // no second related decision: nothing opens
+}

@@ -142,6 +142,35 @@ func CostHist(cost []model.CostSample, taskOf map[string]string, by, task, sessi
 	return h, nil
 }
 
+// CostSplit is the cost per bucket of the window, in total and per task or
+// session (by), counting the same rises as CostHist.
+func CostSplit(cost []model.CostSample, taskOf map[string]string, by, over string, since, now time.Time) ([]Bucket, map[string][]Bucket, error) {
+	if by != "task" && by != "session" {
+		return nil, nil, fmt.Errorf("--by %q: want task or session", by)
+	}
+	var all []Bucket
+	pts := map[string][]Bucket{}
+	for _, c := range costRises(cost, now) {
+		if c.At.Before(since) {
+			continue
+		}
+		key := cmp.Or(map[string]string{"task": taskOf[c.SessionID], "session": c.SessionID}[by], "-")
+		pts[key] = append(pts[key], Bucket{Start: c.At, Value: c.CostUSD})
+		all = append(all, Bucket{Start: c.At, Value: c.CostUSD})
+	}
+	total, err := PointSeries(all, over, since, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	per := make(map[string][]Bucket, len(pts))
+	for k, p := range pts {
+		if per[k], err = PointSeries(p, over, since, now); err != nil {
+			return nil, nil, err
+		}
+	}
+	return total, per, nil
+}
+
 // costRises turns the cumulative samples into one sample per rise (CostUSD
 // is the rise), dropping unbelievable readings, samples after now and falls.
 func costRises(cost []model.CostSample, now time.Time) []model.CostSample {

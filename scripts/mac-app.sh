@@ -12,6 +12,17 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS"
 swiftc -O -o "$app/Contents/MacOS/Curia" macos/Curia.swift
 cp macos/Info.plist "$app/Contents/Info.plist"
+# Icon: render the SVG with Quick Look (no new dependency), scale with sips, pack with iconutil.
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+qlmanage -t -s 1024 -o "$tmp" macos/icon.svg >/dev/null 2>&1
+mkdir "$tmp/Curia.iconset"
+for s in 16 32 128 256 512; do
+	sips -z $s $s "$tmp/icon.svg.png" --out "$tmp/Curia.iconset/icon_${s}x${s}.png" >/dev/null
+	sips -z $((s * 2)) $((s * 2)) "$tmp/icon.svg.png" --out "$tmp/Curia.iconset/icon_${s}x${s}@2x.png" >/dev/null
+done
+mkdir -p "$app/Contents/Resources"
+iconutil -c icns "$tmp/Curia.iconset" -o "$app/Contents/Resources/Curia.icns"
 codesign --force -s - "$app"
 echo "built $app"
 

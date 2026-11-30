@@ -295,8 +295,8 @@ func TestServewebCookieAttributes(t *testing.T) {
 		f := servewebNewFix(t, true, c.scheme)
 		token := f.device("phone")
 		r := f.do(http.MethodPost, "/login", "", url.Values{"token": {token}}, func(r *http.Request) { r.Header.Set("Origin", c.scheme+"://"+f.srv.Listener.Addr().String()) })
-		if r.StatusCode != http.StatusSeeOther || r.Header.Get("Location") != "/" {
-			t.Fatalf("%s login = %d to %q, want 303 to /", c.scheme, r.StatusCode, r.Header.Get("Location"))
+		if r.StatusCode != http.StatusSeeOther || r.Header.Get("Location") != "/sessions" {
+			t.Fatalf("%s login = %d to %q, want 303 to /sessions", c.scheme, r.StatusCode, r.Header.Get("Location"))
 		}
 		cs := r.Cookies()
 		if len(cs) != 1 {

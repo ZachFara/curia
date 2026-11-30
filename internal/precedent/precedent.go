@@ -115,6 +115,19 @@ func Similarity(a, b string) (jaccard float64, shared int) {
 // Jaccard at least StrongJaccard and at least StrongShared shared tokens. The
 // best come first, ties keep the input order, and at most StrongMax return.
 func Strong(question string, candidates []model.Decision) []model.Decision {
+	return rank(question, candidates, StrongJaccard)
+}
+
+// Related is Strong without the Jaccard bar, for the owner to read: at least
+// StrongShared shared tokens, best first, at most StrongMax. On the owner's 22
+// answered decisions the Jaccard bar finds no pair (the real repeats score
+// 0.13 and 0.18), while three shared words finds three pairs, two of them
+// real repeats (decision on MIT-467).
+func Related(question string, candidates []model.Decision) []model.Decision {
+	return rank(question, candidates, 0)
+}
+
+func rank(question string, candidates []model.Decision, minJaccard float64) []model.Decision {
 	type scored struct {
 		d model.Decision
 		j float64
@@ -123,7 +136,7 @@ func Strong(question string, candidates []model.Decision) []model.Decision {
 	for _, c := range candidates {
 		// A ratio equal to 3/5 divides to the nearest double to 0.6, which
 		// is StrongJaccard, so the boundary is exact (TestStrongThreshold).
-		if j, shared := Similarity(question, c.Question); shared >= StrongShared && j >= StrongJaccard {
+		if j, shared := Similarity(question, c.Question); shared >= StrongShared && j >= minJaccard {
 			hits = append(hits, scored{c, j})
 		}
 	}

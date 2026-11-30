@@ -19,8 +19,10 @@ type Pane struct {
 	ServerStart time.Time
 	// PID is the process id of the pane's first process (#{pane_pid}): the
 	// shell or program tmux started in it.
-	PID        int
-	WindowName string
+	PID int
+	// WindowIndex is the window's index in its session (#{window_index}).
+	WindowIndex int
+	WindowName  string
 	// Socket is the socket path of the tmux server that holds the pane
 	// (#{socket_path}), empty when tmux did not report a usable one. It is
 	// text from outside: kept only when absolute, at most 256 bytes, valid
@@ -45,6 +47,14 @@ type Client interface {
 	DisplayMessage(ctx context.Context, text string) error
 	// KillPane closes the pane.
 	KillPane(ctx context.Context, pane string) error
+	// Press presses named keys, one tmux call each, in the pane: only Escape,
+	// Up, Down and Enter (stop a turn, move in a dialog, confirm). It refuses
+	// a target that is not a pane id and any other key.
+	Press(ctx context.Context, pane string, keys ...string) error
+	// Paste pastes text (several lines allowed, no other control characters,
+	// at most 4000 characters) into the pane's prompt as one bracketed paste,
+	// then presses Enter. Errors are as SendKeys's.
+	Paste(ctx context.Context, pane, text string) error
 	// SendKeys types text literally into the pane, then Enter. It is the
 	// only method that types into a pane, and it refuses a pane that is not
 	// a pane id and text that is empty, one character, over 800 characters,

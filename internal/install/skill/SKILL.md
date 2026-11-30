@@ -1,6 +1,6 @@
 ---
 name: curia-decisions
-description: Use when you face a judgment call the user should make or confirm - an ambiguous requirement, a choice between designs, or anything costly or irreversible such as a schema migration, deleting data, a public API change or a new paid dependency. Explains Curia decision tickets - search precedent first, then raise a ticket with options and a recommendation.
+description: Use before you make a choice that may be the user's call - anything irreversible or reaching outside the repository (deleting data, a migration on real data, a force-push, publishing or sending, spending money, a new dependency, loosening security, the user's machine or accounts), or anything that sets the user's taste or product direction (what the user sees or uses, wording, naming, defaults, workflow, scope). Explains when to ask, when to decide yourself, and how to raise a Curia decision ticket.
 ---
 <!-- curia:managed -->
 
@@ -8,13 +8,23 @@ description: Use when you face a judgment call the user should make or confirm -
 
 The user runs several agents at once. Do not stop to ask in chat and do not guess silently. Use the `curia` MCP tools.
 
+## When to raise a ticket
+
+Ask by whose call it is, not only by whether it can be undone. Check the three cases in order:
+
+1. **Block** (`mode: "blocking"`): the choice cannot be undone, or it reaches outside the repository. Deleting data, a migration on real data, a force-push or history rewrite, publishing, pushing or sending anything, spending money, adding a dependency, loosening security or permissions, or touching the user's machine, accounts or configuration. Also block when the instructions contradict each other or a project rule: you are stuck either way.
+2. **Ask and keep going** (`mode: "assume"`): the choice sets the user's taste or product direction, even when it is cheap to change. Anything the user will see or use: layout, wording, naming, defaults, workflow, what a feature does, what gets cut. Ask only when neither your instructions nor a past decision settle it. Proceed on your recommendation.
+3. **Decide yourself**, without a ticket: the code, docs, tests, your instructions or a past decision already settles it; or it is an implementation detail the user never sees; or you can find the answer by reading or running something. Say what you chose in one line of your commit or report.
+
+The test when unsure: would the user mind more being asked, or finding out later that you chose wrong? One question per ticket. Do not ask again what the user already answered or overrode.
+
 ## Steps
 
 1. Call `search_decisions` with the question in plain words. If a past decision settles it, follow it and say which one (`D-12`).
 2. Otherwise call `request_decision`. Give 2 to 4 options, your recommendation, and why, in at most 150 words.
-3. Pick the mode:
-   - `blocking` when a wrong choice is costly or impossible to undo. Finish any safe work, then end your turn. The answer arrives as a message.
-   - `assume` for everything else. State the assumption you will proceed with (your recommendation) and keep working. You may be overridden later; if so, revert the work built on the assumption.
+3. Pick the mode from "When to raise a ticket":
+   - `blocking`: finish any safe work, then end your turn. The answer arrives as a message.
+   - `assume`: state the assumption you will proceed with (your recommendation) and keep working. You may be overridden later; if so, revert the work built on the assumption.
 4. If the result lists `precedent`, either call `withdraw_decision` with that `precedent_id`, or call `request_decision` again with the same ticket plus `differs_from` and `differs_why`.
 5. If you settle the question yourself, call `withdraw_decision` with the reason.
 6. If a blocking answer has not arrived when you are next active, call `check_decision`.

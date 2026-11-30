@@ -1,14 +1,16 @@
-{{define "body"}}<p class="legend">{{range .Data.Links}}{{if .Current}}<strong>{{.Label}}</strong>{{else}}<a href="{{.Href}}">{{.Label}}</a>{{end}}{{end}}<span>Lanes of work: green is working, amber is waiting on you, grey is idle. Markers: ticket raised, answered, review opened. The line at the right is now.</span></p>
+{{define "body"}}<p class="legend">{{range .Data.Links}}{{if .Current}}<strong>{{.Label}}</strong>{{else}}<a href="{{.Href}}">{{.Label}}</a>{{end}}{{end}}</p>
+<p class="key"><span><i class="sw working"></i>working on it</span><span><i class="sw cmd"></i>running a command</span><span><i class="sw ci"></i>waiting on CI</span><span><i class="sw waiting"></i>waiting on you</span><span><i class="sw task"></i>waiting on a task</span><span><i class="sw idle"></i>idle</span><span><i class="sw ticket"></i>ticket raised</span><span><i class="sw answer"></i>answered</span><span><i class="sw review"></i>review opened</span><span><i class="sw failed"></i>failed (failed or interrupted call, denied action, API error)</span><span><i class="sw now"></i>now</span></p>
 <div data-panel="timeline/main{{.Data.Query}}">{{template "panel-main" .}}</div>{{end}}
 {{define "panel-main"}}{{with .Data}}{{if .Groups}}<section class="panel"><header><h2>Lanes</h2><span class="count">{{len .Lanes}}</span></header><div class="lanewrap"><svg class="lanes" viewBox="0 0 {{.Width}} {{.Height}}" role="img" aria-label="Timeline lanes, one per task">
 {{range .Groups}}<text class="group" x="2" y="{{.Y}}">{{.Name}}</text>
-{{range .Rows}}<text class="lane" x="2" y="{{.Y}}" dy="15">{{.Label}}</text>
+{{range .Rows}}{{with .Href}}<a href="{{.}}">{{end}}<text class="lane{{if .Sub}} sub{{end}}" x="{{if .Sub}}14{{else}}2{{end}}" y="{{.Y}}" dy="15">{{.Label}}{{with .Title}}<title>{{.}}</title>{{end}}</text>{{with .Href}}</a>{{end}}
 {{range .Bars}}<rect class="bar {{.Class}}" x="{{.X}}" y="{{.Y}}" width="{{.W}}" height="14"/>
 {{end}}{{range .Marks}}<rect class="mark {{.Class}}" x="{{.X}}" y="{{.Y}}" width="3" height="22"/>
-{{end}}{{end}}{{end}}<rect class="now" x="{{.NowX}}" y="0" width="2" height="{{.Height}}"/>
+{{end}}{{end}}{{end}}{{range .Ticks}}<line class="grid" x1="{{.X}}" x2="{{.X}}" y1="0" y2="{{$.Data.AxisY}}"/><text class="tick" x="{{.X}}" y="{{$.Data.AxisY}}" dy="13" text-anchor="middle">{{.Label}}</text>
+{{end}}<rect class="now" x="{{.NowX}}" y="0" width="2" height="{{.Height}}"/>
 </svg></div></section>
-<section class="panel"><header><h2>Time per lane</h2></header><div class="scroll"><table><thead><tr><th>Group</th><th>Lane</th><th class="n">Working</th><th class="n">Waiting on you</th><th class="n">Idle</th><th class="n">Tickets</th><th class="n">Answers</th><th class="n">Reviews</th></tr></thead>
-{{range .Lanes}}<tr><td>{{.Group}}</td><td>{{.Label}}</td><td class="n">{{.WorkingT}}</td><td class="n">{{.WaitingT}}</td><td class="n">{{.IdleT}}</td><td class="n">{{.Tickets}}</td><td class="n">{{.Answers}}</td><td class="n">{{.Reviews}}</td></tr>
+<section class="panel"><header><h2>Time per lane</h2></header><div class="scroll"><table><thead><tr><th>Group</th><th>Lane</th><th class="n">Working</th><th class="n">Running a command</th><th class="n">Waiting on CI</th><th class="n">Waiting on you</th><th class="n">Waiting on a task</th><th class="n">Idle</th><th class="n">Failed</th><th class="n">Sub-agent tokens</th><th class="n">Tickets</th><th class="n">Answers</th><th class="n">Reviews</th></tr></thead>
+{{range .Lanes}}<tr{{if .Sub}} class="sub"{{end}}><td>{{.Group}}</td><td>{{.Label}}</td><td class="n">{{.WorkingT}}</td><td class="n">{{.CmdT}}</td><td class="n">{{.CIT}}</td><td class="n">{{.WaitingT}}</td><td class="n">{{.TaskT}}</td><td class="n">{{.IdleT}}</td><td class="n">{{.Failed}}</td><td class="n">{{.TokensT}}</td><td class="n">{{.Tickets}}</td><td class="n">{{.Answers}}</td><td class="n">{{.Reviews}}</td></tr>
 {{end}}</table></div></section>{{else}}<p class="dim">No work in this window.</p>{{end}}
 <section class="panel"><header><h2>Events, last 24 hours</h2></header><div class="scroll"><table><thead><tr><th>Time (UTC)</th><th>Who</th><th>Kind</th><th>Line</th></tr></thead>
 {{range .Events}}<tr><td>{{.At}}</td><td>{{.Who}}</td><td>{{.Kind}}</td><td>{{.Line}}</td></tr>

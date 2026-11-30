@@ -21,7 +21,7 @@ import (
 // is the server's start in unix seconds. The window name may hold tabs; the
 // socket path comes last, so a tab inside it stays in one part and is then
 // refused.
-const paneFormat = "#{pane_id}\t#{session_name}\t#{window_id}\t#{start_time}\t#{pane_pid}\t#{window_name}\t#{socket_path}"
+const paneFormat = "#{pane_id}\t#{session_name}\t#{window_id}\t#{start_time}\t#{pane_pid}\t#{window_index}\t#{window_name}\t#{socket_path}"
 
 type execClient struct {
 	socket string
@@ -215,6 +215,64 @@ func (c *execClient) SendKeys(ctx context.Context, pane, text string) error {
 			return fmt.Errorf("%w: %w", ErrPartialSend, err)
 		}
 		return err
+	}
+	if err := c.runFor(context.WithoutCancel(ctx), enterTimeout, "send-keys", "-t", pane, "Enter"); err != nil {
+		return fmt.Errorf("%w: %w", ErrPartialSend, err)
+	}
+	return nil
+}
+
+// pressKeys are the only keys Press sends.
+var pressKeys = []string{"Escape", "Up", "Down", "Enter"}
+
+func (c *execClient) Press(ctx context.Context, pane string, keys ...string) error {
+	if !paneIDPattern.MatchString(pane) {
+		return fmt.Errorf("tmux press: refusing target %q: not a pane id", pane)
+	}
+	for _, k := range keys {
+		if !slices.Contains(pressKeys, k) {
+			return fmt.Errorf("tmux press: refusing key %q", k)
+		}
+	}
+	for _, k := range keys {
+		if err := c.runFor(ctx, enterTimeout, "send-keys", "-t", pane, k); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// maxPasteRunes caps Paste text.
+const maxPasteRunes = 4000
+
+func checkPaste(text string) error {
+	if n := utf8.RuneCountInString(text); !utf8.ValidString(text) || n < 1 || n > maxPasteRunes {
+		return errors.New("tmux paste: refusing text that is empty, too long or not UTF-8")
+	}
+	for _, r := range text {
+		if (r < 0x20 && r != '\n' && r != '\t') || r == 0x7f || (r >= 0x80 && r <= 0x9f) {
+			return fmt.Errorf("tmux paste: refusing text with control character %U", r)
+		}
+	}
+	return nil
+}
+
+func (c *execClient) Paste(ctx context.Context, pane, text string) error {
+	if !paneIDPattern.MatchString(pane) {
+		return fmt.Errorf("tmux paste: refusing target %q: not a pane id", pane)
+	}
+	if err := checkPaste(text); err != nil {
+		return err
+	}
+	if err := c.runFor(ctx, keysStepTimeout, "copy-mode", "-q", "-t", pane); err != nil {
+		return err
+	}
+	if err := c.runFor(ctx, keysStepTimeout, "set-buffer", "-b", "curia-code", "--", text); err != nil {
+		return err
+	}
+	// -p: bracketed paste, so newlines stay in one prompt; -d drops the buffer.
+	if err := c.runFor(ctx, keysStepTimeout, "paste-buffer", "-p", "-d", "-b", "curia-code", "-t", pane); err != nil {
+		return fmt.Errorf("%w: %w", ErrPartialSend, err)
 	}
 	if err := c.runFor(context.WithoutCancel(ctx), enterTimeout, "send-keys", "-t", pane, "Enter"); err != nil {
 		return fmt.Errorf("%w: %w", ErrPartialSend, err)
@@ -540,9 +598,9 @@ func parsePanes(out string) ([]Pane, error) {
 		if line == "" {
 			continue
 		}
-		f := strings.SplitN(line, "\t", 7)
+		f := strings.SplitN(line, "\t", 8)
 		// An unknown -t target expands to empty fields, so an empty id is malformed too.
-		if len(f) < 6 || f[0] == "" {
+		if len(f) < 7 || f[0] == "" {
 			return nil, fmt.Errorf("tmux: malformed pane line %q", line)
 		}
 		start, err := strconv.ParseInt(f[3], 10, 64)
@@ -553,16 +611,20 @@ func parsePanes(out string) ([]Pane, error) {
 		if err != nil {
 			return nil, fmt.Errorf("tmux: bad pane pid in pane line %q", line)
 		}
-		name, socket := f[5], ""
-		if len(f) == 7 {
-			if strings.HasPrefix(f[6], "/") {
-				socket = usableSocket(f[6])
+		index, err := strconv.Atoi(f[5])
+		if err != nil {
+			return nil, fmt.Errorf("tmux: bad window index in pane line %q", line)
+		}
+		name, socket := f[6], ""
+		if len(f) == 8 {
+			if strings.HasPrefix(f[7], "/") {
+				socket = usableSocket(f[7])
 			} else {
-				name += "\t" + f[6]
+				name += "\t" + f[7]
 			}
 		}
 		panes = append(panes, Pane{
-			ID: f[0], Session: f[1], WindowID: f[2], ServerStart: time.Unix(start, 0), PID: pid, WindowName: name, Socket: socket,
+			ID: f[0], Session: f[1], WindowID: f[2], ServerStart: time.Unix(start, 0), PID: pid, WindowIndex: index, WindowName: name, Socket: socket,
 		})
 	}
 	return panes, nil

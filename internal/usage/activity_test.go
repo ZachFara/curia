@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -50,7 +51,8 @@ func TestActivityDefaultClasses(t *testing.T) {
 		{"Bash", "cd a && git diff", ClassGit},
 		{"Bash", "./check.sh", ClassOther},
 		{"Bash", "git commit -m 'go test'", ClassGit},
-		{"Task", "", ClassOther},
+		{"Task", "", ClassWaitingTask}, // a sub-agent launch: the parent waits for it
+		{"Agent", "", ClassWaitingTask},
 		{"mcp__x__y", "", ClassOther},
 		{"Read", "go test", ClassReading}, // a command is read only for Bash
 	} {
@@ -202,8 +204,8 @@ func TestActivityStrayPostIgnored(t *testing.T) {
 }
 
 func TestActivityWallAndHeadline(t *testing.T) {
-	a := ActivityTime{Spans: []Span{{actAt(0), actAt(100), ""}, {actAt(100), actAt(200), ""}}}
-	b := ActivityTime{Spans: []Span{{actAt(50), actAt(300), ""}}}
+	a := ActivityTime{Spans: []Span{{actAt(0), actAt(100), "", false}, {actAt(100), actAt(200), "", false}}}
+	b := ActivityTime{Spans: []Span{{actAt(50), actAt(300), "", false}}}
 	if got := WallTime(a, b); got != 300*time.Second {
 		t.Errorf("wall = %v", got)
 	}
@@ -276,7 +278,7 @@ func TestActivityBackgroundCompletes(t *testing.T) {
 	}, ActivityOpts{})
 	// The agent's own turn (10 to 15) counts as thinking; 15 to 75 is its command.
 	checkTimes(t, a.ByClass, map[string]time.Duration{
-		ClassThinking: 20 * time.Second, ClassTesting: 60 * time.Second, ClassWaitingMe: 300 * time.Second,
+		ClassThinking: 20 * time.Second, ClassWaitingTask: 60 * time.Second, ClassWaitingMe: 300 * time.Second,
 	})
 	checkTimes(t, a.Background, map[string]time.Duration{ClassTesting: 65 * time.Second})
 	if a.Unfinished != 0 {
@@ -295,7 +297,7 @@ func TestActivityBackgroundWhileAgentWorksCountsOnce(t *testing.T) {
 		ev(model.SessionEnd, 60, "", ""),
 	}, ActivityOpts{})
 	// 60 seconds in all: editing is coding, not also testing.
-	checkTimes(t, a.ByClass, map[string]time.Duration{ClassThinking: 20 * time.Second, ClassCoding: 30 * time.Second, ClassTesting: 10 * time.Second})
+	checkTimes(t, a.ByClass, map[string]time.Duration{ClassThinking: 20 * time.Second, ClassCoding: 30 * time.Second, ClassWaitingTask: 10 * time.Second})
 	checkTimes(t, a.Background, map[string]time.Duration{ClassTesting: 60 * time.Second})
 }
 
@@ -307,14 +309,14 @@ func TestActivityBackgroundUnfinishedAtSessionEnd(t *testing.T) {
 		ev(model.SessionEnd, 100, "", ""),
 	}
 	a := classifyFull(t, evs, ActivityOpts{})
-	checkTimes(t, a.ByClass, map[string]time.Duration{ClassThinking: 15 * time.Second, ClassBuilding: 85 * time.Second})
+	checkTimes(t, a.ByClass, map[string]time.Duration{ClassThinking: 15 * time.Second, ClassWaitingTask: 85 * time.Second})
 	checkTimes(t, a.Background, map[string]time.Duration{ClassBuilding: 90 * time.Second})
 	if a.Unfinished != 1 {
 		t.Errorf("unfinished = %d", a.Unfinished)
 	}
 	// A live session with no end: the command runs to now.
 	a = classifyFull(t, evs[:4], ActivityOpts{Live: true, Now: actAt(160)})
-	checkTimes(t, a.ByClass, map[string]time.Duration{ClassThinking: 15 * time.Second, ClassBuilding: 145 * time.Second})
+	checkTimes(t, a.ByClass, map[string]time.Duration{ClassThinking: 15 * time.Second, ClassWaitingTask: 145 * time.Second})
 	// Not live and no end event: it ends at the last Stop that listed it.
 	a = classifyFull(t, evs[:4], ActivityOpts{})
 	checkTimes(t, a.Background, map[string]time.Duration{ClassBuilding: 5 * time.Second})
@@ -348,9 +350,9 @@ func TestActivityBackgroundTwoOverlapping(t *testing.T) {
 		notice(100, "b"), stopListing(103),
 		ev(model.SessionEnd, 200, "", ""),
 	}, ActivityOpts{})
-	// Two running commands count once, as the first one's class.
+	// Two running commands count once, as waiting on a task.
 	checkTimes(t, a.ByClass, map[string]time.Duration{
-		ClassThinking: 21 * time.Second, ClassTesting: 40 * time.Second, ClassBuilding: 42 * time.Second, ClassWaitingMe: 97 * time.Second,
+		ClassThinking: 21 * time.Second, ClassWaitingTask: 82 * time.Second, ClassWaitingMe: 97 * time.Second,
 	})
 	checkTimes(t, a.Background, map[string]time.Duration{ClassTesting: 45 * time.Second, ClassBuilding: 88 * time.Second})
 }
@@ -385,7 +387,7 @@ func TestActivityNoticeForUnknownIdLeavesCommandRunning(t *testing.T) {
 		notice(30, "zzz"), stopListing(32, "b1"),
 		ev(model.SessionEnd, 100, "", ""),
 	}, ActivityOpts{})
-	checkTimes(t, a.ByClass, map[string]time.Duration{ClassThinking: 17 * time.Second, ClassTesting: 83 * time.Second})
+	checkTimes(t, a.ByClass, map[string]time.Duration{ClassThinking: 17 * time.Second, ClassWaitingTask: 83 * time.Second})
 	if a.Unfinished != 1 {
 		t.Errorf("unfinished = %d", a.Unfinished)
 	}
@@ -413,4 +415,161 @@ func TestActivityBackgroundClippedToWindow(t *testing.T) {
 		notice(75, "b1"),
 	}, ActivityOpts{Since: actAt(50), Live: true, Now: actAt(80)})
 	checkTimes(t, a.Background, map[string]time.Duration{ClassTesting: 25 * time.Second})
+}
+
+func TestActivityInterruptedToolIsFailed(t *testing.T) {
+	post := ev(model.PostToolUse, 20, "", "")
+	post.Interrupted = true
+	evs := []ActivityEvent{ev(model.UserPromptSubmit, 0, "", ""), ev(model.PreToolUse, 10, "Bash", "go test"), post, ev(model.PostToolUse, 30, "", "")}
+	got := ClassifyActivity(evs, mustRules(t), ActivityOpts{IdleCap: time.Hour, Now: actAt(100)}).Failed
+	if len(got) != 1 || !got[0].Equal(actAt(20)) {
+		t.Errorf("Failed = %v, want [%v]", got, actAt(20))
+	}
+}
+
+// A failed tool call ends its interval like a PostToolUse, and a failed turn
+// is a waiting stop; both count as failures (MIT-437).
+func TestActivityFailureEventsEndAndCount(t *testing.T) {
+	fail := ev(model.PostToolUseFailure, 20, "", "")
+	fail.Interrupted = true
+	stop := ev(model.StopFailure, 40, "", "")
+	stop.Interrupted = true
+	evs := []ActivityEvent{ev(model.UserPromptSubmit, 0, "", ""), ev(model.PreToolUse, 10, "Bash", "go test"), fail, stop}
+	a := ClassifyActivity(evs, mustRules(t), ActivityOpts{IdleCap: time.Hour, Now: actAt(100)})
+	if got := a.ByClass[ClassTesting]; got != 10*time.Second {
+		t.Errorf("testing time = %v, want 10s: the failed call must end its interval", got)
+	}
+	if len(a.Failed) != 2 || !a.Failed[0].Equal(actAt(20)) || !a.Failed[1].Equal(actAt(40)) {
+		t.Errorf("Failed = %v, want [%v %v]", a.Failed, actAt(20), actAt(40))
+	}
+}
+
+// subagent is a sub-agent that started at 12 seconds and ended at end (zero: still running).
+func subagent(end int) Span {
+	s := Span{Start: actAt(12)}
+	if end > 0 {
+		s.End = actAt(end)
+	}
+	return s
+}
+
+func TestActivityWaitingOnSubagent(t *testing.T) {
+	a := classifyFull(t, []ActivityEvent{
+		ev(model.UserPromptSubmit, 0, "", ""),
+		stopListing(10),
+		ev(model.UserPromptSubmit, 100, "", ""),
+		ev(model.SessionEnd, 100, "", ""),
+	}, ActivityOpts{Tasks: []Span{subagent(70)}})
+	// The turn ended at 10; a builder runs 12 to 70. That is waiting on a
+	// task, not on me; the rest of the wait is waiting on me.
+	checkTimes(t, a.ByClass, map[string]time.Duration{ClassThinking: 10 * time.Second, ClassWaitingTask: 58 * time.Second, ClassWaitingMe: 32 * time.Second})
+}
+
+func TestActivityWaitingOnRunningSubagentUntilNow(t *testing.T) {
+	a := classifyFull(t, []ActivityEvent{
+		ev(model.UserPromptSubmit, 0, "", ""),
+		stopListing(10),
+	}, ActivityOpts{Tasks: []Span{subagent(0)}, Live: true, Now: actAt(50)})
+	checkTimes(t, a.ByClass, map[string]time.Duration{ClassThinking: 10 * time.Second, ClassWaitingMe: 2 * time.Second, ClassWaitingTask: 38 * time.Second})
+}
+
+func TestActivityNewPromptEndsWaitingOnTask(t *testing.T) {
+	a := classifyFull(t, []ActivityEvent{
+		ev(model.UserPromptSubmit, 0, "", ""),
+		stopListing(10),
+		ev(model.UserPromptSubmit, 30, "", ""),
+		ev(model.SessionEnd, 100, "", ""),
+	}, ActivityOpts{Tasks: []Span{subagent(70)}})
+	// The user's prompt at 30 ends the wait: the sub-agent still running
+	// after it is the agent working (thinking), not waiting on a task.
+	checkTimes(t, a.ByClass, map[string]time.Duration{ClassWaitingMe: 2 * time.Second, ClassWaitingTask: 18 * time.Second, ClassThinking: 80 * time.Second})
+}
+
+// fromAgent is ev from a sub-agent (its hook events carry its agent_id).
+func fromAgent(e ActivityEvent, agent string) ActivityEvent {
+	e.Agent = agent
+	return e
+}
+
+func TestActivitySubagentEventsAreNotTheParent(t *testing.T) {
+	evs := []ActivityEvent{
+		ev(model.UserPromptSubmit, 0, "", ""),
+		fromAgent(ev(model.PreToolUse, 12, "Bash", "go test ./..."), "a1"),
+		fromAgent(ev(model.PostToolUse, 60, "Bash", ""), "a1"),
+		ev(model.Stop, 10, "", ""),
+		ev(model.UserPromptSubmit, 100, "", ""),
+		ev(model.SessionEnd, 100, "", ""),
+	}
+	a := classifyFull(t, evs, ActivityOpts{Tasks: []Span{subagent(60)}})
+	// The builder's test run is not the parent working: the parent waits on
+	// it (12 to 60), thinks until its turn ends, and waits on me after.
+	checkTimes(t, a.ByClass, map[string]time.Duration{ClassThinking: 10 * time.Second, ClassWaitingTask: 48 * time.Second, ClassWaitingMe: 42 * time.Second})
+	if _, ok := a.ByClass[ClassTesting]; ok {
+		t.Errorf("sub-agent test run counted for the parent: %v", a.ByClass)
+	}
+}
+
+func TestActivityAgentSpansAreTheSubagentsOwnWork(t *testing.T) {
+	evs := []ActivityEvent{
+		fromAgent(ev(model.PreToolUse, 12, "Bash", "go test ./..."), "a1"),
+		fromAgent(ev(model.PostToolUse, 60, "Bash", ""), "a1"),
+		fromAgent(ev(model.PreToolUse, 61, "Edit", ""), "a1"),
+		fromAgent(ev(model.PostToolUse, 70, "Edit", ""), "a1"),
+		fromAgent(ev(model.PreToolUse, 80, "Read", ""), "a2"),
+		fromAgent(ev(model.PostToolUse, 85, "Read", ""), "a2"),
+		ev(model.UserPromptSubmit, 0, "", ""),
+	}
+	got := ClassifyAgents(evs, mustRules(t), ActivityOpts{IdleCap: time.Minute, Now: actAt(100000)})
+	if want := []Span{{Start: actAt(12), End: actAt(60), Class: ClassTesting, Bash: true}, {Start: actAt(60), End: actAt(61), Class: ClassThinking}, {Start: actAt(61), End: actAt(70), Class: ClassCoding}}; !slices.Equal(got["a1"], want) {
+		t.Errorf("a1 spans = %v, want %v", got["a1"], want)
+	}
+	if len(got["a2"]) != 1 || got["a2"][0].Class != ClassReading {
+		t.Errorf("a2 spans = %v", got["a2"])
+	}
+}
+
+func TestActivityAgentToolIsWaitingOnATask(t *testing.T) {
+	// The parent's own Agent call is the wait for its sub-agent.
+	a := classifyFull(t, []ActivityEvent{
+		ev(model.UserPromptSubmit, 0, "", ""),
+		ev(model.PreToolUse, 5, "Agent", ""), ev(model.PostToolUse, 50, "Agent", ""),
+		ev(model.SessionEnd, 60, "", ""),
+	}, ActivityOpts{})
+	checkTimes(t, a.ByClass, map[string]time.Duration{ClassThinking: 15 * time.Second, ClassWaitingTask: 45 * time.Second})
+}
+
+// Claude Code moves a foreground Bash to the background when its timeout
+// passes: the PreToolUse has no run_in_background, the PostToolUse comes
+// timeout later with a backgroundTaskId, and the Stop lists the shell.
+func TestActivityTimedOutForegroundBashIsABackgroundCommand(t *testing.T) {
+	pre := ev(model.PreToolUse, 10, "Bash", "make check-local")
+	pre.ToolUseID = "tu1"
+	evs := []ActivityEvent{
+		ev(model.UserPromptSubmit, 0, "", ""), pre,
+		bgPost(610, "tu1", "b1"), // the 10 minute timeout
+		stopListing(615, "b1"),
+		notice(2000, "b1"), stopListing(2005),
+		ev(model.UserPromptSubmit, 9000, "", ""), ev(model.SessionEnd, 9000, "", ""),
+	}
+	a := classifyFull(t, evs, ActivityOpts{})
+	// 615 to 2000 is the agent waiting on its own shell, not on the user.
+	checkTimes(t, a.ByClass, map[string]time.Duration{
+		ClassThinking: 20 * time.Second, ClassBuilding: 600 * time.Second,
+		ClassWaitingTask: 1385 * time.Second, ClassWaitingMe: 30 * time.Minute,
+	})
+	if a.Unfinished != 0 {
+		t.Errorf("unfinished = %d", a.Unfinished)
+	}
+}
+
+func TestActivityBashSpansAreFlagged(t *testing.T) {
+	a := classifyFull(t, []ActivityEvent{
+		ev(model.UserPromptSubmit, 0, "", ""),
+		ev(model.PreToolUse, 0, "Bash", "echo hi"), ev(model.PostToolUse, 100, "Bash", ""),
+		ev(model.PreToolUse, 100, "Read", ""), ev(model.PostToolUse, 110, "Read", ""),
+		ev(model.SessionEnd, 110, "", ""),
+	}, ActivityOpts{})
+	if len(a.Spans) != 2 || !a.Spans[0].Bash || a.Spans[1].Bash {
+		t.Errorf("spans = %v", a.Spans)
+	}
 }

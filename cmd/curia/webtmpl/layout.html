@@ -5,18 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 {{if .Refresh}}<noscript><meta http-equiv="refresh" content="5"></noscript>{{end}}
 <title>Curia {{.Title}}</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1024 1024'%3E%3Crect width='1024' height='1024' rx='210' fill='%236e3a2a'/%3E%3Crect x='340' y='200' width='344' height='50' fill='%23e8e2d6'/%3E%3Crect x='370' y='262' width='284' height='60' rx='12' fill='%23e8e2d6'/%3E%3Crect x='420' y='330' width='184' height='440' fill='%23e8e2d6'/%3E%3Cpath d='M455 345v410M490 345v410M525 345v410M560 345v410' stroke='%239c8f80' stroke-width='10'/%3E%3Crect x='380' y='770' width='264' height='40' fill='%23e8e2d6'/%3E%3Crect x='350' y='810' width='324' height='50' fill='%23e8e2d6'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/static/web.css">
 {{range .CSS}}<link rel="stylesheet" href="/static/{{.}}">
 {{end}}<script src="/static/app.js" defer></script>
 {{range .JS}}<script src="/static/{{.}}" defer></script>
 {{end}}</head>
-<body>
-<header class="top"><span class="brand">Curia</span><nav>{{range .Nav}}<a href="{{.Path}}"{{if eq .Path $.Active}} aria-current="page"{{end}}>{{.Title}}</a>{{end}}</nav></header>
+<body data-needs="{{.Head.Needs}}" data-needs-title="{{.Head.Title}}" data-needs-path="{{.Head.Path}}">
+<header class="top"><a class="brand" href="/sessions"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M9 1.5 16.5 6H1.5Z" fill="currentColor"/><path d="M3.5 7.5v6M7 7.5v6M11 7.5v6M14.5 7.5v6" stroke="currentColor" stroke-width="1.6"/><path d="M1.5 15h15v1.5h-15z" fill="currentColor"/></svg>Curia</a><nav>{{range .Jobs}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Title}}{{range .Badges}}{{$n := index $.Head.Badges .}}<b class="badge" data-badge="{{.}}"{{if not $n}} hidden{{end}}>{{if $n}}{{$n}}{{end}}</b>{{end}}</a>{{end}}</nav>{{if .Speak}}<a class="speak" href="/say">Quick speak<kbd>S</kbd></a>{{end}}<div class="foot"><span data-panel="header/bar">{{template "bar" .Head}}</span><button id="keyhint" type="button" title="Keyboard shortcuts">?</button></div></header>
+<div id="keys" class="keys" hidden>j/k move · Enter open · 1–7 jobs · s quick speak · Esc clear or back · ? close</div>
 <main>
-<h1>{{.Title}}</h1>
-{{if .Flash}}<p class="flash">{{.Flash}}</p>{{end}}
+<h1>{{if .Job}}{{.Job}}{{else}}{{.Title}}{{end}}</h1>
+{{if .Tabs}}<div class="subtabs">{{range .Tabs}}<a href="{{.Path}}"{{if eq .Path $.Active}} aria-current="page"{{end}}>{{.Title}}</a>{{end}}</div>{{end}}
+{{if .Flash}}<p class="flash">{{.Flash}}</p>{{if .FlashDetail}}<details><summary>details</summary><pre>{{.FlashDetail}}</pre></details>{{end}}{{end}}
 {{template "body" .}}
 </main>
 </body>
 </html>
 {{end}}
+{{define "panel-bar"}}{{template "bar" .Data}}{{end}}
+{{define "bar"}}{{if .Spend}}<a class="spend" href="/charts">{{.Spend}}</a>{{end}}<span hidden data-needs="{{.Needs}}" data-title="{{.Title}}" data-path="{{.Path}}">{{range $p, $n := .Badges}}<i data-badge-for="{{$p}}">{{$n}}</i>{{end}}</span>{{end}}

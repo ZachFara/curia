@@ -134,6 +134,10 @@ func (unreachableTmux) KillPane(context.Context, string) error { return errTmuxU
 
 func (unreachableTmux) SendKeys(context.Context, string, string) error { return errTmuxUnreachable }
 
+func (unreachableTmux) Press(context.Context, string, ...string) error { return errTmuxUnreachable }
+
+func (unreachableTmux) Paste(context.Context, string, string) error { return errTmuxUnreachable }
+
 func (unreachableTmux) CapturePane(context.Context, string) (tmux.Capture, error) {
 	return tmux.Capture{}, errTmuxUnreachable
 }

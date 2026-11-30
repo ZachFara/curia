@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -29,8 +30,9 @@ const (
 	// cairnLimit bounds the whole import, and cairnCallLimit one CLI call.
 	cairnLimit     = 2 * time.Minute
 	cairnCallLimit = 20 * time.Second
-	// cairnImportStatuses are the Cairn statuses that are imported: work not started.
-	cairnImportStatuses = "Backlog,Todo"
+	// cairnImportStatuses are the Cairn statuses that are imported: work not started, and work Cairn shows underway.
+	// Done, Canceled and Duplicate are not listed; cairnClose reads them one by one.
+	cairnImportStatuses = "Backlog,Inbox,Someday,Todo,Next,In Progress,Delegated,In Review"
 )
 
 // --cairn and --project; tests reset them.
@@ -97,15 +99,7 @@ func cairnImportCmd(cmd *cobra.Command) error {
 	defer func() { _ = st.Close() }()
 	ctx, cancel := context.WithTimeout(cmd.Context(), cairnLimit)
 	defer cancel()
-	issues, skipped, err := cairnFetch(ctx, cfg.Cairn.CLI, cairnProjectFlag)
-	if err != nil {
-		return err
-	}
-	blocks, err := cairnBlocks(ctx, cfg.Cairn.CLI, issues)
-	if err != nil {
-		return err
-	}
-	res, err := cairnStore(ctx, st, issues, blocks, skipped, repo, branch, clock())
+	res, err := cairnSync(ctx, st, cfg.Cairn.CLI, cairnProjectFlag, repo, branch, clock())
 	if err != nil {
 		return err
 	}
@@ -198,8 +192,8 @@ func cairnStoreOne(ctx context.Context, st *store.Store, is task.CairnIssue, bef
 	row = linearRow{ref: is.Key, outcome: linearSkipped}
 	f, reason := task.CairnMap(is)
 	t, ps := taskCheck(model.Task{
-		Title: f.Title, Body: f.Body, Tags: f.Tags, Priority: f.Priority, Repo: repo, BaseBranch: base,
-		Status: model.TaskBacklog, Source: model.SourceCairn, SourceRef: is.Key, CreatedAt: now,
+		Title: f.Title, Body: f.Body, Tags: f.Tags, Priority: f.Priority, Points: f.Points, Repo: repo, BaseBranch: base,
+		Status: cmp.Or(is.Stored(), model.TaskBacklog), Source: model.SourceCairn, SourceRef: is.Key, CreatedAt: now,
 	}, nil)
 	if reason == "" && len(ps) > 0 {
 		reason = sanitize.Line(ps[0].Field+" "+ps[0].Problem, 200)
@@ -212,16 +206,31 @@ func cairnStoreOne(ctx context.Context, st *store.Store, is task.CairnIssue, bef
 	if err != nil {
 		return row, s, false, err
 	}
+	if !created {
+		if s, err = cairnFollowStatus(ctx, st, s, is.Stored()); err != nil {
+			return row, s, false, err
+		}
+	}
 	switch {
 	case created:
 		row.outcome = linearImported
-	case before.ID != "" && before.Title == s.Title && before.Body == s.Body && slices.Equal(before.Tags, s.Tags):
+	case before.ID != "" && before.Title == s.Title && before.Body == s.Body && slices.Equal(before.Tags, s.Tags) && ptrEq(before.Points, s.Points):
 		row.outcome = linearUnchanged
 	default:
 		row.outcome = linearUpdated
 	}
 	row.note = s.ID + " " + s.Title
 	return row, s, true, nil
+}
+
+// cairnFollowStatus moves a stored task to the status Cairn maps to (want, "" for none). A dropped task
+// stays dropped (Curia's own call, or Cairn closed it), and Cairn Backlog never takes a task back from ready:
+// the owner readied it here.
+func cairnFollowStatus(ctx context.Context, st *store.Store, s model.Task, want model.TaskStatus) (model.Task, error) {
+	if want == "" || want == s.Status || s.Status == model.TaskDropped || (want == model.TaskBacklog && s.Status == model.TaskReady) {
+		return s, nil
+	}
+	return st.UpdateTask(ctx, s.ID, func(t model.Task) (model.Task, error) { t.Status = want; return t, nil })
 }
 
 // cairnSetNeeds sets each stored task's needs to the tasks of the blocking keys, plus the old needs that
@@ -277,3 +286,5 @@ func cairnPrint(w io.Writer, res linearResult) error {
 	_, err := fmt.Fprintf(w, "imported %d, updated %d, unchanged %d, skipped %d\n", res.imported, res.updated, res.unchanged, res.skipped)
 	return err
 }
+
+func ptrEq(a, b *float64) bool { return a == b || (a != nil && b != nil && *a == *b) }

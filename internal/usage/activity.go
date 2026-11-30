@@ -19,19 +19,20 @@ import (
 
 // Activity classes (spec F27).
 const (
-	ClassWaitingMe = "waiting on me"
-	ClassCoding    = "coding"
-	ClassReading   = "reading"
-	ClassTesting   = "testing"
-	ClassBuilding  = "building"
-	ClassCI        = "waiting on CI"
-	ClassGit       = "git"
-	ClassThinking  = "thinking"
-	ClassOther     = "other"
+	ClassWaitingMe   = "waiting on me"
+	ClassCoding      = "coding"
+	ClassReading     = "reading"
+	ClassTesting     = "testing"
+	ClassBuilding    = "building"
+	ClassCI          = "waiting on CI"
+	ClassWaitingTask = "waiting on a task"
+	ClassGit         = "git"
+	ClassThinking    = "thinking"
+	ClassOther       = "other"
 )
 
 // ActivityClasses lists the classes in report order.
-var ActivityClasses = []string{ClassCoding, ClassReading, ClassTesting, ClassBuilding, ClassCI, ClassGit, ClassThinking, ClassWaitingMe, ClassOther}
+var ActivityClasses = []string{ClassCoding, ClassReading, ClassTesting, ClassBuilding, ClassCI, ClassGit, ClassThinking, ClassWaitingMe, ClassWaitingTask, ClassOther}
 
 const (
 	maxActivityRules   = 64  // user rules
@@ -54,6 +55,7 @@ type ActivityRules struct{ rules []activityRule }
 // message cannot make it testing), testing before building (make test), and
 // git after a shell separator last.
 var defaultActivityRules = []config.ActivityRule{
+	{Class: ClassWaitingTask, Tool: `^(Agent|Task)$`}, // the parent waits for its sub-agent
 	{Class: ClassCoding, Tool: `^(Edit|Write|MultiEdit|NotebookEdit)$`},
 	{Class: ClassReading, Tool: `^(Read|Grep|Glob|LS|WebFetch|WebSearch)$`},
 	{Class: ClassCI, Match: `\bgh (run watch|pr checks\b.*--watch)`},
@@ -153,6 +155,9 @@ type ActivityEvent struct {
 	Kind          model.EventKind
 	At            time.Time
 	Tool, Command string
+	// Agent is the agent_id a sub-agent's own event carries; "" for the
+	// session's own events. Sub-agent events never move the parent's state.
+	Agent string
 	// Background commands (probe, Claude Code 2.1.329). On a PreToolUse:
 	// Background is tool_input.run_in_background and ToolUseID the call's
 	// id. On the PostToolUse (fired at once): ToolUseID and TaskID, the
@@ -167,6 +172,9 @@ type ActivityEvent struct {
 	Listed     []string
 	HasList    bool
 	Prompt     string
+	// Interrupted marks a failure: a PostToolUse whose tool_response says the
+	// call was interrupted, a PostToolUseFailure, or a StopFailure (MIT-437).
+	Interrupted bool
 }
 
 // ActivityOpts bounds one session's classification. Since and Now clip the
@@ -176,12 +184,17 @@ type ActivityOpts struct {
 	IdleCap    time.Duration
 	Since, Now time.Time
 	Live       bool
+	// Tasks are the session's sub-agent runs (start, end; a zero end is
+	// still running, until Now). A capped wait that one of them covers is
+	// waiting on a task, not waiting on me.
+	Tasks []Span
 }
 
 // Span is a closed stretch of agent time.
 type Span struct {
 	Start, End time.Time
 	Class      string // the activity class of the stretch
+	Bash       bool   // a Bash call was in flight: the timeline draws a long one as a command
 }
 
 // ActivityTime is one session's time per class and the spans it came from.
@@ -193,6 +206,8 @@ type ActivityTime struct {
 	// count in full); Unfinished is how many had no completion seen.
 	Background map[string]time.Duration
 	Unfinished int
+	// Failed are the times of interrupted tool calls in the window.
+	Failed []time.Time
 }
 
 // ClassifyActivity turns one session's events (in order) into time per
@@ -206,8 +221,7 @@ type ActivityTime struct {
 // Background commands (see backgroundCommands) overlap like this: while the
 // agent works (a tool, thinking) its time is that work's class and the
 // command adds nothing (agent time counts once); after a turn end, time
-// while a command runs is that command's class (the first started, when
-// several run) and not waiting on me, and it does not use up the idle cap:
+// while a command runs is waiting on a task, not waiting on me, and it does not use up the idle cap:
 // the user is not blamed for the agent waiting on its own command.
 // A task notification or agent message is a system turn, not the user: it
 // wakes the agent (thinking) but does not restart the idle cap.
@@ -215,9 +229,26 @@ type ActivityTime struct {
 // shortcut: the first event after the window start has no known earlier
 // state, so the interval before it is dropped, and a command that started
 // before the window is not seen; revisit if retention gets long.
-func ClassifyActivity(evs []ActivityEvent, rules *ActivityRules, o ActivityOpts) ActivityTime {
+func ClassifyActivity(all []ActivityEvent, rules *ActivityRules, o ActivityOpts) ActivityTime {
+	var evs []ActivityEvent
+	for _, e := range all {
+		if e.Agent == "" {
+			evs = append(evs, e)
+		}
+	}
+	return classifyStream(evs, rules, o)
+}
+
+// classifyStream is ClassifyActivity for one agent's events (in order).
+func classifyStream(evs []ActivityEvent, rules *ActivityRules, o ActivityOpts) ActivityTime {
 	r := &activityRun{o: o, out: ActivityTime{ByClass: map[string]time.Duration{}, Background: map[string]time.Duration{}}}
 	r.bg = backgroundCommands(evs, rules, o)
+	for _, t := range o.Tasks {
+		if t.End.IsZero() {
+			t.End = o.Now
+		}
+		r.tasks = append(r.tasks, t)
+	}
 	for _, c := range r.bg {
 		a, b := laterOf(c.start, o.Since), earlierOf(c.end, o.Now)
 		if b.After(a) {
@@ -235,6 +266,23 @@ func ClassifyActivity(evs []ActivityEvent, rules *ActivityRules, o ActivityOpts)
 		r.flush(o.Now)
 	}
 	return r.out
+}
+
+// ClassifyAgents gives each sub-agent's own spans (its tool calls and the
+// gaps between them, classified as the session's are), by agent id. The
+// sub-agent's time is its own work, not the parent's.
+func ClassifyAgents(evs []ActivityEvent, rules *ActivityRules, o ActivityOpts) map[string][]Span {
+	by := map[string][]ActivityEvent{}
+	for _, e := range evs {
+		if e.Agent != "" {
+			by[e.Agent] = append(by[e.Agent], e)
+		}
+	}
+	out := make(map[string][]Span, len(by))
+	for id, es := range by {
+		out[id] = classifyStream(es, rules, ActivityOpts{IdleCap: o.IdleCap, Since: o.Since, Now: o.Now}).Spans
+	}
+	return out
 }
 
 func laterOf(a, b time.Time) time.Time {
@@ -271,12 +319,14 @@ type bgCommand struct {
 // session's end, else now (live), else the last Stop that listed it (or the
 // last event). A notification or Stop naming no known command is ignored.
 func backgroundCommands(evs []ActivityEvent, rules *ActivityRules, o ActivityOpts) []*bgCommand {
-	t := &bgTracker{seen: map[*bgCommand]time.Time{}}
+	t := &bgTracker{seen: map[*bgCommand]time.Time{}, fg: map[string]string{}}
 	for _, e := range evs {
 		t.last = e.At
 		switch {
 		case e.Kind == model.PreToolUse && e.Background:
 			t.cmds = append(t.cmds, &bgCommand{use: e.ToolUseID, class: rules.Class(e.Tool, e.Command), start: e.At})
+		case e.Kind == model.PreToolUse && e.ToolUseID != "":
+			t.fg[e.ToolUseID] = rules.Class(e.Tool, e.Command)
 		case e.Kind == model.PostToolUse:
 			t.named(e)
 		case e.Kind == model.UserPromptSubmit && message.AgentBuilt(e.Prompt):
@@ -299,6 +349,7 @@ func backgroundCommands(evs []ActivityEvent, rules *ActivityRules, o ActivityOpt
 // listed each, the session's end and its last event.
 type bgTracker struct {
 	cmds          []*bgCommand
+	fg            map[string]string // tool_use_id to class of a call that was not started in the background
 	seen          map[*bgCommand]time.Time
 	sessEnd, last time.Time
 }
@@ -312,13 +363,18 @@ func (t *bgTracker) find(pred func(*bgCommand) bool) *bgCommand {
 	return nil
 }
 
-// named gives the command whose PostToolUse this is its task id.
+// named gives the command whose PostToolUse this is its task id. A call
+// that began in the foreground and got a task id when it came back is one
+// Claude Code moved to the background when its timeout passed
+// (timedOutAfterMs): it is a command from that Post on.
 func (t *bgTracker) named(e ActivityEvent) {
 	if e.TaskID == "" || len(e.TaskID) > maxTaskID {
 		return
 	}
 	if c := t.find(func(c *bgCommand) bool { return c.id == "" && c.use == e.ToolUseID }); c != nil {
 		c.id = e.TaskID
+	} else if class, ok := t.fg[e.ToolUseID]; ok {
+		t.cmds = append(t.cmds, &bgCommand{use: e.ToolUseID, id: e.TaskID, class: class, start: e.At})
 	}
 }
 
@@ -379,9 +435,11 @@ type activityRun struct {
 	o              ActivityOpts
 	out            ActivityTime
 	bg             []*bgCommand
+	tasks          []Span
 	cur, toolClass string
 	t              time.Time
 	depth          int
+	bash           bool // a Bash call is open
 	capped         bool
 	wake           bool // a system turn woke the capped wait: the cap is not restarted
 	capLeft        time.Duration
@@ -392,13 +450,14 @@ func (r *activityRun) add(class string, a, b time.Time) {
 	a, b = laterOf(a, r.o.Since), earlierOf(b, r.o.Now)
 	if b.After(a) {
 		r.out.ByClass[class] += b.Sub(a)
-		r.out.Spans = append(r.out.Spans, Span{a, b, class})
+		r.out.Spans = append(r.out.Spans, Span{a, b, class, r.depth > 0 && r.bash})
 	}
 }
 
 // flush closes the open interval at to. A capped wait (after a turn end) is
-// cut at the background commands' edges: where one runs it is that
-// command's class and free of the cap; the rest is waiting on me, up to the cap.
+// cut at the background commands' and sub-agents' edges: where either runs
+// it is waiting on a task, free of the cap; the rest is waiting on me, up
+// to the cap.
 func (r *activityRun) flush(to time.Time) {
 	defer func() { r.t = to }()
 	if r.cur == "" || !to.After(r.t) {
@@ -409,8 +468,8 @@ func (r *activityRun) flush(to time.Time) {
 		return
 	}
 	cuts := []time.Time{r.t, to}
-	for _, c := range r.bg {
-		for _, p := range []time.Time{c.start, c.end} {
+	for _, s := range append(r.bgSpans(), r.tasks...) {
+		for _, p := range []time.Time{s.Start, s.End} {
 			if p.After(r.t) && p.Before(to) {
 				cuts = append(cuts, p)
 			}
@@ -419,14 +478,24 @@ func (r *activityRun) flush(to time.Time) {
 	slices.SortFunc(cuts, time.Time.Compare)
 	for i := 1; i < len(cuts); i++ {
 		a, b := cuts[i-1], cuts[i]
-		if c := slices.IndexFunc(r.bg, func(c *bgCommand) bool { return !c.start.After(a) && !c.end.Before(b) }); c >= 0 {
-			r.add(r.bg[c].class, a, b)
+		covers := func(s Span) bool { return !s.Start.After(a) && !s.End.Before(b) }
+		if slices.ContainsFunc(r.bgSpans(), covers) || slices.ContainsFunc(r.tasks, covers) {
+			r.add(ClassWaitingTask, a, b)
 			continue
 		}
 		end := a.Add(min(b.Sub(a), r.capLeft))
 		r.capLeft -= end.Sub(a)
 		r.add(ClassWaitingMe, a, end)
 	}
+}
+
+// bgSpans are the background commands as spans, for the cut points.
+func (r *activityRun) bgSpans() []Span {
+	out := make([]Span, 0, len(r.bg))
+	for _, c := range r.bg {
+		out = append(out, Span{Start: c.start, End: c.end})
+	}
+	return out
 }
 
 // prompt is a UserPromptSubmit: the user typing, or a system turn (a task
@@ -450,11 +519,13 @@ func (r *activityRun) step(e ActivityEvent, rules *ActivityRules) {
 	case model.PreToolUse:
 		if r.depth == 0 {
 			r.toolClass = rules.Class(e.Tool, e.Command)
-			r.cur = r.toolClass
+			r.cur, r.bash = r.toolClass, false
 		}
+		r.bash = r.bash || e.Tool == "Bash"
 		r.capped = false
 		r.depth++
-	case model.PostToolUse:
+	case model.PostToolUse, model.PostToolUseFailure: // a failed call still ends its interval
+		r.noteFailed(e)
 		switch {
 		case r.depth == 0: // a Post with no open Pre
 		case r.depth > 1:
@@ -468,13 +539,21 @@ func (r *activityRun) step(e ActivityEvent, rules *ActivityRules) {
 		if r.cur != ClassWaitingMe || !r.capped {
 			r.cur, r.capped = ClassWaitingMe, false
 		}
-	case model.Stop, model.SessionStart:
+	case model.Stop, model.StopFailure, model.SessionStart:
+		r.noteFailed(e)
 		if !r.wake || e.Kind == model.SessionStart {
 			r.capLeft, r.wake = r.o.IdleCap, false
 		}
 		r.cur, r.capped, r.depth = ClassWaitingMe, true, 0
 	case model.SessionEnd:
 		r.cur, r.depth = "", 0
+	}
+}
+
+// noteFailed records an interrupted PostToolUse inside the window.
+func (r *activityRun) noteFailed(e ActivityEvent) {
+	if e.Interrupted && !e.At.Before(r.o.Since) {
+		r.out.Failed = append(r.out.Failed, e.At)
 	}
 }
 

@@ -56,7 +56,12 @@ type Task struct {
 	AutoSpawnedAt time.Time
 	// CairnStatus is the Cairn status last written back for a cairn task ("" when none).
 	CairnStatus string
+	// Points is the story-point estimate (Cairn allows one decimal); nil when none.
+	Points *float64
 }
 
 // MaxBudgetUSD bounds a task budget and cost.task_budget_default, in dollars.
 const MaxBudgetUSD = 1_000_000
+
+// MaxPoints bounds a task estimate.
+const MaxPoints = 1000

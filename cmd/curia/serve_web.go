@@ -68,6 +68,7 @@ type servewebOpts struct {
 	PublicURL string          // serve.public_url, or the listener's own URL
 	Tmux      tmux.Client     // delivers a confirmed message
 	Write     bool            // serve.web_write
+	Code      bool            // serve.web_code: the Code screen
 	Activity  config.Activity // the timeline classifies time as `curia time` does
 }
 
@@ -75,6 +76,7 @@ type servewebSession struct {
 	device, hash string // the device and its token hash when the session began
 	csrf         string // 256 random bits, made with the session (so rotated on every login)
 	flash        string // the last result of a write, shown for a minute
+	flashDetail  string // the raw error behind a failed write, under details
 	flashUntil   time.Time
 	exp          time.Time
 }
@@ -299,7 +301,7 @@ func (w *serveWeb) startSession(rw http.ResponseWriter, r *http.Request, dev, ha
 	}
 	ck.Secure = w.secure || r.TLS != nil // plain HTTP only when the public URL is plain HTTP
 	http.SetCookie(rw, ck)
-	rw.Header().Set("Location", "/")
+	rw.Header().Set("Location", "/sessions") // Overview is the home page (MIT-397)
 	w.reply(rw, r, "/login", http.StatusSeeOther, "", nil)
 }
 

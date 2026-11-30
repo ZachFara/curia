@@ -30,11 +30,11 @@ type webHeldAction struct {
 
 var webHeldTmpl = template.Must(template.Must(webLayout.Clone()).Parse(webTmpl("held")))
 
-func (w *serveWeb) setFlash(key [32]byte, msg string, now time.Time) {
+func (w *serveWeb) setFlash(key [32]byte, msg, detail string, now time.Time) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if s, ok := w.sessions[key]; ok {
-		s.flash, s.flashUntil = msg, now.Add(time.Minute)
+		s.flash, s.flashDetail, s.flashUntil = msg, detail, now.Add(time.Minute)
 		w.sessions[key] = s
 	}
 }
@@ -108,7 +108,7 @@ func (w *serveWeb) heldRoute(rw http.ResponseWriter, r *http.Request, route stri
 	}
 	text, err := wr.Prepare(w, c, r.PostForm)
 	if err != nil { // the reason goes back on the page, not into a text reply
-		w.setFlash(key, servewebText("not held: "+err.Error(), 300), now)
+		w.setFlash(key, servewebText("not held: "+err.Error(), 300), "", now) // Prepare's reasons are Curia's own words
 		rw.Header().Set("Location", back)
 		w.reply(rw, r, route, http.StatusSeeOther, "", nil)
 		return
@@ -119,7 +119,7 @@ func (w *serveWeb) heldRoute(rw http.ResponseWriter, r *http.Request, route stri
 		return
 	}
 	v := w.view(s, c, struct{ ID, Text, Back string }{id, servewebText(text, 400), back})
-	v.Title = "Confirm"
+	v.Title, v.Head = "Confirm", w.head(c)
 	var buf bytes.Buffer
 	if err = webHeldTmpl.ExecuteTemplate(&buf, "layout", v); err != nil {
 		w.Log.Error("serve: web page failed", "path", route, "err", sanitize.Line(err.Error(), 200))
@@ -131,18 +131,18 @@ func (w *serveWeb) heldRoute(rw http.ResponseWriter, r *http.Request, route stri
 
 func (w *serveWeb) confirmHeld(rw http.ResponseWriter, r *http.Request, route string, key [32]byte, c *webCtx) {
 	h, ok := w.release(key, r.PostForm.Get("id"), c.Now)
-	back, result := "/", "that action is not waiting for a confirmation"
+	back, result, detail := "/", "that action is not waiting for a confirmation", ""
 	if ok {
 		back = h.Back
 		wr := w.reg.byName(h.Screen).Writes[h.Action]
 		out, err := wr.Run(w, c, h.Form)
 		result = servewebText(out, 300)
 		if err != nil {
-			result = servewebText(h.Screen+"/"+h.Action+" failed: "+err.Error(), 300)
+			result, detail = webPlainError("That action failed", err)
 		}
 		w.record(c.Ctx, c.Device, "", h.Screen+"/"+h.Action+" confirmed", c.Now)
 	}
-	w.setFlash(key, result, c.Now)
+	w.setFlash(key, result, detail, c.Now)
 	rw.Header().Set("Location", back)
 	w.reply(rw, r, route, http.StatusSeeOther, "", nil)
 }

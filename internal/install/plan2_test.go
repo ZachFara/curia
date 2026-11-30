@@ -554,7 +554,7 @@ func TestMCPAddCommandQuotesBin(t *testing.T) {
 var wantToolRules = []string{
 	"mcp__curia__search_decisions", "mcp__curia__request_decision",
 	"mcp__curia__check_decision", "mcp__curia__withdraw_decision",
-	"mcp__curia__check_messages", "mcp__curia__complete_task", "mcp__curia__file_task",
+	"mcp__curia__check_messages", "mcp__curia__complete_task", "mcp__curia__file_task", "mcp__curia__submit_review",
 	"mcp__curia__mark_ready", "mcp__curia__spawn_task", "mcp__curia__pause_task", "mcp__curia__resume_task",
 	"mcp__curia__clean_task", "mcp__curia__approve_review", "mcp__curia__push_branch", "mcp__curia__answer_decision",
 }
@@ -590,7 +590,7 @@ func TestAllowToolsAddsMissingToAPlan2Install(t *testing.T) {
 	want := []string{
 		"Bash(ls:*)", "mcp__curia__check_decision",
 		"mcp__curia__search_decisions", "mcp__curia__request_decision", "mcp__curia__withdraw_decision",
-		"mcp__curia__check_messages", "mcp__curia__complete_task", "mcp__curia__file_task",
+		"mcp__curia__check_messages", "mcp__curia__complete_task", "mcp__curia__file_task", "mcp__curia__submit_review",
 		"mcp__curia__mark_ready", "mcp__curia__spawn_task", "mcp__curia__pause_task", "mcp__curia__resume_task",
 		"mcp__curia__clean_task", "mcp__curia__approve_review", "mcp__curia__push_branch", "mcp__curia__answer_decision",
 	}

@@ -211,6 +211,7 @@ By default agents may file tasks and edit tasks, and nothing else. Every other a
 | Switch | Default | Lets an agent |
 | --- | --- | --- |
 | `create_task`, `edit_task` | on | file a backlog task, edit a task's title or brief |
+| `submit_review` | on | put the session's own branch in the review queue before a pull request (`submit_review`) |
 | `mark_ready` | off | move a task to ready |
 | `spawn`, `pause`, `resume`, `clean` | off | start, pause, resume or clean a task's worktree |
 | `approve_merge` | off | approve a review and run the merge |

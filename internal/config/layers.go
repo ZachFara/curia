@@ -211,7 +211,7 @@ func number(c Config, l leaf) float64 {
 // zeroIsOff are the keys whose 0 means off (or no limit): shown as "off", and
 // for a repository file 0 is the loosest value.
 var zeroIsOff = map[string]bool{
-	"resources.max_containers_per_session": true, "resources.max_containers_total": true,
+	"cairn.sync_every": true, "resources.max_containers_per_session": true, "resources.max_containers_total": true,
 	"resources.docker_memory_refuse_pct": true, "resources.container_memory_mb": true, "resources.container_cpus": true,
 }
 

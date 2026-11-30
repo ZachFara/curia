@@ -29,6 +29,9 @@ const (
 	Stop             EventKind = "Stop"
 	SubagentStop     EventKind = "SubagentStop"
 	SessionEnd       EventKind = "SessionEnd"
+	// A tool call that failed (non-zero exit, interrupt) and a turn that ended on an API error (MIT-437).
+	PostToolUseFailure EventKind = "PostToolUseFailure"
+	StopFailure        EventKind = "StopFailure"
 )
 
 // Session is one row of the store: an agent session and its latest state.
@@ -123,12 +126,28 @@ type Event struct {
 	// subagent_type and description; AgentID and SubagentType are a
 	// SubagentStop's agent_id and agent_type.
 	ToolUseID, AgentID, SubagentType, SubagentDesc string
+	// AgentTranscript is a SubagentStop's agent_transcript_path (untrusted).
+	AgentTranscript string
 }
 
 // Subagent is one row of a session's sub-agents (S3): an Agent or Task call
 // the hook saw start, shown under the session while it is expanded.
 type Subagent struct {
 	Key, AgentType, Description string
-	Running                     bool
-	StartedAt, EndedAt          time.Time
+	// AgentID is the id the sub-agent's own hook events carry ('' until its stop or a background list names it).
+	AgentID            string
+	Running            bool
+	StartedAt, EndedAt time.Time
+	SubagentStats
+	// Outcome is "" while running, then "done", "failed" or "ended" (no stop seen).
+	Outcome string
+}
+
+// SubagentStats is what a stopped sub-agent's transcript says (MIT-433):
+// counts and names only. Failed is the last tool call erroring.
+type SubagentStats struct {
+	Model, LastTool     string
+	TokensIn, TokensOut int64
+	ToolCalls           int
+	Failed              bool
 }

@@ -12,6 +12,7 @@ import (
 type Agent struct {
 	CreateTask   bool `toml:"create_task"`
 	EditTask     bool `toml:"edit_task"`
+	SubmitReview bool `toml:"submit_review"`
 	MarkReady    bool `toml:"mark_ready"`
 	Spawn        bool `toml:"spawn"`
 	Pause        bool `toml:"pause"`
@@ -28,13 +29,13 @@ type Agent struct {
 }
 
 func defaultAgent() Agent {
-	return Agent{CreateTask: true, EditTask: true, Repos: map[string]map[string]bool{}}
+	return Agent{CreateTask: true, EditTask: true, SubmitReview: true, Repos: map[string]map[string]bool{}}
 }
 
 // field returns the action's switch, or nil for an unknown name.
 func (a *Agent) field(action string) *bool {
 	return map[string]*bool{
-		"create_task": &a.CreateTask, "edit_task": &a.EditTask, "mark_ready": &a.MarkReady,
+		"create_task": &a.CreateTask, "edit_task": &a.EditTask, "submit_review": &a.SubmitReview, "mark_ready": &a.MarkReady,
 		"spawn": &a.Spawn, "pause": &a.Pause, "resume": &a.Resume, "clean": &a.Clean,
 		"approve_merge": &a.ApproveMerge, "push": &a.Push, "answer_ticket": &a.AnswerTicket,
 	}[action]

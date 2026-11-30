@@ -12,6 +12,7 @@ import (
 	"github.com/ZachFara/curia/internal/config"
 	"github.com/ZachFara/curia/internal/deliver"
 	"github.com/ZachFara/curia/internal/gitops"
+	"github.com/ZachFara/curia/internal/lifecycle"
 	"github.com/ZachFara/curia/internal/model"
 	"github.com/ZachFara/curia/internal/sanitize"
 	"github.com/ZachFara/curia/internal/store"
@@ -72,6 +73,8 @@ type Approval struct {
 	Seen     string
 	Via      model.AnsweredVia
 	Now      time.Time
+	Tmux     tmux.Client  // sends the message of a review of a session Curia did not start
+	Logger   *slog.Logger // likewise
 }
 
 // Approve approves pending review reviewID as how says ("" takes review.approve): a merge, or a pull
@@ -95,6 +98,9 @@ func Approve(ctx context.Context, p Approval) (string, error) {
 	}
 	if how != model.ApproveMerge && how != model.ApprovePR {
 		return "", fmt.Errorf("unknown approve method %q: want merge or pr", sanitize.Line(string(how), 20))
+	}
+	if foreignWorktree(t) {
+		return approveForeign(ctx, p, r, t, how)
 	}
 	if line, done, ferr := reviewFoundDone(ctx, st, r, t, seen, via, now); done {
 		return line, ferr
@@ -122,6 +128,64 @@ func Approve(ctx context.Context, p Approval) (string, error) {
 		return approveMerge(ctx, claimed)
 	}
 	return approvePR(ctx, claimed)
+}
+
+// foreignWorktree reports whether t's worktree is one Curia did not spawn (a session the user started by hand
+// and submitted with submit_review): its recorded worktree is not Curia's spawn path.
+func foreignWorktree(t model.Task) bool {
+	path, err := lifecycle.SpawnWorktreePath(t.Repo, t.ID)
+	return err == nil && t.Worktree != "" && t.Worktree != path
+}
+
+// approveForeign approves a review of a branch Curia did not spawn: nothing is merged or pushed, and no
+// worktree check is loosened. The review closes approved and the agent's session is told to push the branch and
+// open the pull request itself, with the reviewed title and description.
+func approveForeign(ctx context.Context, p Approval, r model.Review, t model.Task, how model.ApproveHow) (string, error) {
+	st := p.Store
+	if how != model.ApprovePR {
+		return "", fmt.Errorf("%s is a session Curia did not start: Curia cannot merge it. Approve it as a pull request (--pr)", t.ID)
+	}
+	head, err := gitops.BranchHead(ctx, t)
+	switch {
+	case err != nil:
+		return "", err
+	case head == "":
+		return "", fmt.Errorf("branch %s does not exist in %s", t.Branch, sanitize.Line(t.Repo, 300))
+	case p.Seen != head: // the approval binds to the commit the user looked at, as on the merge path
+		if p.Via == model.AnsweredCLI {
+			return "", fmt.Errorf("approve %s with --head %s after looking at it (curia review %s)", r.ID, head, r.ID)
+		}
+		return "", gitops.ErrBranchChanged
+	}
+	target, err := reviewTarget(ctx, st, r)
+	if err != nil {
+		return "", err
+	}
+	_, expired, err := st.CloseReview(ctx, r.ID, store.ReviewClose{
+		Status: model.ReviewApproved, How: model.ApprovePR, Head: head, Via: p.Via, IntentHold: IntentHold,
+	}, p.Now)
+	if err != nil {
+		return "", reviewBusyNow(ctx, st, r, err, "approve")
+	}
+	if target == "" {
+		return r.ID + " approved; " + t.ID + " has no agent session to tell to open the pull request." + reviewExpired(expired), nil
+	}
+	text := fmt.Sprintf("Review %s of %s was approved at commit %s. Push exactly that commit and open the pull request yourself now "+
+		"(nothing was pushed): git push origin %s:refs/heads/%s. Do not add commits first; if something must change, submit it for review again. "+
+		"Title %s. Description %s", r.ID, t.ID, head, head, t.Branch, sanitize.Line(t.Title, 120), sanitize.Text(r.Summary, 1500))
+	m, err := st.CreateMessage(ctx, model.Message{
+		Text: text, Kind: model.KindInstruction, Sender: model.SenderUser, TargetSession: target, TargetTask: t.ID,
+		TargetRepo: t.Repo, RoutedBy: model.RoutedAddress, Status: model.MsgQueued, CreatedAt: p.Now,
+	})
+	var out model.MessageOutcome
+	if err == nil {
+		out, err = deliver.Message(ctx, st, p.Tmux, p.Logger, m.ID, p.Now)
+	}
+	done := r.ID + " approved: nothing was merged or pushed; the agent was told to push " + t.Branch + " and open the pull request itself. "
+	if err != nil {
+		return "", fmt.Errorf("%sthe message could not be sent: %s", done, sanitize.Line(err.Error(), gitops.ErrMax))
+	}
+	return done + OutcomeLine(out) + reviewExpired(expired), nil
 }
 
 // reviewApproveReady runs an approval's refusals that come before its claim, so that a refusal touches no
