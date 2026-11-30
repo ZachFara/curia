@@ -29,7 +29,7 @@ func TestServewebPRsListsPullRequestsAndPrePR(t *testing.T) {
 	webPRsCache.Clear()
 	cookie := f.login(f.device("phone"))
 	body := f.do(http.MethodGet, "/prs", cookie, nil).body
-	for _, want := range []string{"Add &lt;b&gt;login", `href="https://github.com/o/api/pull/7"`, "checks: 1 failure", "approved", "Old fix", "Before the PR", "the task", "17 characters", "2 lines", "passed", r.TaskID} {
+	for _, want := range []string{"Add &lt;b&gt;login", `href="https://github.com/o/api/pull/7"`, "checks: 1 failure", "approved", "Old fix", "Before the PR", "the task", "8 characters", "17 characters", "2 lines", "passed", r.TaskID} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q: %s", want, body)
 		}
@@ -114,5 +114,15 @@ func TestServewebPRAndReviewRowsShowCost(t *testing.T) {
 	body := f.do(http.MethodGet, "/prs", cookie, nil).body
 	if strings.Count(body, want) != 1 || !strings.Contains(body, "no task linked") || !strings.Contains(body, other.TaskID) {
 		t.Errorf("prs page cost cells wrong: %s", body)
+	}
+}
+
+func TestWebPRsPreFlagsALongTitle(t *testing.T) {
+	r := model.Review{Summary: "abc"}
+	for n, want := range map[int]bool{72: false, 73: true} {
+		p := webPRsPre(t.Context(), model.Task{Title: strings.Repeat("é", n)}, r)
+		if p.TitleChars != n || p.TitleLong != want || p.Chars != 3 {
+			t.Errorf("title of %d: got %+v", n, p)
+		}
 	}
 }

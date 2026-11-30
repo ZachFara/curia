@@ -14,6 +14,7 @@ var webSettingLabels = map[string]webSettingLabel{
 	"agent.approve_merge":                  {"Agents may approve a review", "Lets agents approve a pending review, which merges it or opens a pull request. Off by default."},
 	"agent.clean":                          {"Agents may clean up finished tasks", "Lets agents remove a finished task's worktree and branch. Off by default."},
 	"agent.create_task":                    {"Agents may create tasks", "Lets agents create tasks. On by default."},
+	"agent.submit_review":                  {"Agents may submit work for review", "Lets any agent session put its branch in the review queue before a pull request, with a title, a description and the tests it ran. You still approve or send it back. On by default."},
 	"agent.edit_task":                      {"Agents may edit tasks", "Lets agents edit tasks. On by default."},
 	"agent.mark_ready":                     {"Agents may mark tasks ready", "Lets agents mark a backlog task ready to start. Off by default."},
 	"agent.pause":                          {"Agents may pause tasks", "Lets agents pause a task's agent. Off by default."},

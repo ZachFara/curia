@@ -590,3 +590,29 @@ func (s *Store) TaskRun(ctx context.Context, taskID string) (TaskRun, error) {
 	run.CostKnown = costs > 0
 	return run, nil
 }
+
+// SubmitReview opens (or updates) a pending review for a session Curia did
+// not start: in one transaction it stores t as a launched task, links
+// session sessionID to it, and records r (whose TaskID is filled here) as
+// CompleteTask does. Call it only for a session with no task.
+func (s *Store) SubmitReview(ctx context.Context, t model.Task, r model.Review) (stored model.Review, err error) {
+	tx, err := s.begin(ctx)
+	if err != nil {
+		return model.Review{}, failReview("submit", r.SessionID, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if r.TaskID, err = insertTask(ctx, tx, t); err == nil {
+		_, err = tx.ExecContext(ctx, `UPDATE sessions SET task_id = ? WHERE id = ?`, r.TaskID, r.SessionID)
+	}
+	var id string
+	if err == nil {
+		id, _, err = completeIn(ctx, tx, r)
+	}
+	if err == nil {
+		stored, err = commitReview(ctx, tx, id)
+	}
+	if err != nil {
+		return model.Review{}, failReview("submit", r.SessionID, err)
+	}
+	return stored, nil
+}

@@ -64,9 +64,13 @@ type webPRCached struct {
 // webPRsCache holds each repository's last gh answer, by repository path.
 var webPRsCache sync.Map
 
+// webTitleLimit is the usual longest pull request title, in characters.
+const webTitleLimit = 72
+
 type webPRPre struct {
 	Task, Title, Branch, Tests, TestsDetail, Review string
-	Chars, Lines, Commits                           int
+	Chars, Lines, Commits, TitleChars               int
+	TitleLong                                       bool   // the title runs over webTitleLimit
 	Changes, Note                                   string // the diff stat's last line: counts only
 	Cost                                            string
 }
@@ -128,8 +132,9 @@ func webPRsPre(ctx context.Context, t model.Task, r model.Review) webPRPre {
 	p := webPRPre{
 		Task: servewebText(t.ID, 20), Title: servewebText(t.Title, servewebTextLimit), Branch: servewebText(t.Branch, 100), Review: servewebText(r.ID, 20),
 		Tests: servewebText(reviewsTestsText(r), 30), TestsDetail: servewebText(r.TestsDetail, servewebTextLimit),
-		Chars: utf8.RuneCountInString(r.Summary),
+		Chars: utf8.RuneCountInString(r.Summary), TitleChars: utf8.RuneCountInString(t.Title),
 	}
+	p.TitleLong = p.TitleChars > webTitleLimit
 	if s := strings.TrimSpace(r.Summary); s != "" {
 		p.Lines = strings.Count(s, "\n") + 1
 	}

@@ -51,7 +51,7 @@ func init() {
 	rootCmd.AddCommand(&cobra.Command{
 		Use:   "mcp",
 		Short: "Serve the decision and message tools over stdio (run by Claude Code)",
-		Long: "A stdio MCP server, one per agent session, with " + mcpToolSummary() + ". The first seven never answer a ticket, send a message or approve a\n" +
+		Long: "A stdio MCP server, one per agent session, with " + mcpToolSummary() + ". The first eight never answer a ticket, send a message or approve a\n" +
 			"review; the last eight act only when you switched the action on ([agent] in the config). With [ntfy] configured it also sends the queued phone pushes. Stdout\n" +
 			"carries protocol messages only; errors go to the log file.",
 		Args: cobra.NoArgs,
@@ -143,7 +143,7 @@ func mcpCaller(st *store.Store, logPath string, logger *slog.Logger) func(contex
 			mcpRefreshTeams(ctx, st, logPath, logger)
 			sess, id = mcpSession(ctx, st, logger)
 		}
-		c := mcp.Caller{SessionID: id, TaskID: sess.TaskID, Repo: sess.Repo, Pane: sess.Pane, TeamRole: sess.TeamRole}
+		c := mcp.Caller{SessionID: id, TaskID: sess.TaskID, Repo: sess.Repo, Pane: sess.Pane, TeamRole: sess.TeamRole, Branch: sess.Branch, Cwd: sess.Cwd}
 		if c.Repo == "" {
 			c.Repo = mcpRepo()
 		}
