@@ -30,6 +30,7 @@
           var down = el.querySelector('.chat') && innerHeight + scrollY >= document.body.scrollHeight - 40;
           el.innerHTML = t;
           header(el);
+          keep();
           // The big status pill lives outside the panel so its colours can ease; copy the new state onto it.
           var pill = document.getElementById('pill'), n = el.querySelector('[data-pill]');
           if (pill && n) {
@@ -72,6 +73,45 @@
   // Code pickers: choosing an option sends it.
   document.querySelectorAll('select[data-submit]').forEach(function (sel) {
     sel.addEventListener('change', function () { if (sel.value) sel.form.requestSubmit(); });
+  });
+  // Keyboard: j/k move a selection over table rows, Enter follows the row's first link, 1-9 follow the nav,
+  // Esc clears the selection (or goes back), ? toggles the key list. Fields and modified keys are never taken.
+  var picked = null, keys = document.getElementById('keys');
+  function rows() {
+    return Array.prototype.filter.call(document.querySelectorAll('table tr'), function (r) { return r.querySelector('td'); });
+  }
+  function select(r) {
+    document.querySelectorAll('tr.kbd').forEach(function (x) { x.classList.remove('kbd'); });
+    picked = null;
+    if (!r) return;
+    r.classList.add('kbd'); picked = r.id || null;
+    r.scrollIntoView({ block: 'nearest' });
+  }
+  function keep() {
+    var r = picked && document.getElementById(picked);
+    if (r) r.classList.add('kbd');
+  }
+  function toggleKeys() { if (keys) keys.hidden = !keys.hidden; }
+  var hint = document.getElementById('keyhint');
+  if (hint) hint.addEventListener('click', toggleKeys);
+  document.addEventListener('keydown', function (e) {
+    var t = e.target;
+    if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable) return;
+    var cur = document.querySelector('tr.kbd'), list = rows(), i = list.indexOf(cur);
+    if (e.key === 'j' || e.key === 'k') {
+      if (!list.length) return;
+      var n = e.key === 'j' ? (i < 0 ? 0 : i + 1) : (i < 0 ? list.length - 1 : i - 1);
+      select(list[Math.max(0, Math.min(n, list.length - 1))]);
+    } else if (e.key === 'Enter') {
+      var a = cur && cur.querySelector('a');
+      if (!a || /^(BUTTON|A|SUMMARY)$/.test(t.tagName)) return;
+      a.click();
+    } else if (e.key === 'Escape') {
+      if (keys && !keys.hidden) toggleKeys(); else if (cur) select(null); else history.back();
+    } else if (e.key === '?') toggleKeys();
+    else if (/^[1-9]$/.test(e.key)) { var l = document.querySelectorAll('nav a')[+e.key - 1]; if (l) l.click(); }
+    else return;
+    e.preventDefault();
   });
   needs(document.body.dataset.needs, document.body.dataset.needsTitle);
   if (!document.querySelector('[data-panel]')) return;

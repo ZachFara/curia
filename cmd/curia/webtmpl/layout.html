@@ -12,7 +12,8 @@
 {{range .JS}}<script src="/static/{{.}}" defer></script>
 {{end}}</head>
 <body data-needs="{{.Head.Needs}}" data-needs-title="{{.Head.Title}}">
-<header class="top"><span class="brand">Curia</span><nav>{{range .Nav}}{{$n := index $.Head.Badges .Path}}<a href="{{.Path}}"{{if eq .Path $.Active}} aria-current="page"{{end}}>{{.Title}}<b class="badge" data-badge="{{.Path}}"{{if not $n}} hidden{{end}}>{{if $n}}{{$n}}{{end}}</b></a>{{end}}</nav><span data-panel="header/bar">{{template "bar" .Head}}</span></header>
+<header class="top"><span class="brand">Curia</span><nav>{{range .Nav}}{{$n := index $.Head.Badges .Path}}<a href="{{.Path}}"{{if eq .Path $.Active}} aria-current="page"{{end}}>{{.Title}}<b class="badge" data-badge="{{.Path}}"{{if not $n}} hidden{{end}}>{{if $n}}{{$n}}{{end}}</b></a>{{end}}</nav><button id="keyhint" type="button" title="Keyboard shortcuts">?</button><span data-panel="header/bar">{{template "bar" .Head}}</span></header>
+<div id="keys" class="keys" hidden>j/k move · Enter open · 1–9 tabs · Esc clear or back · ? close</div>
 <main>
 <h1>{{.Title}}</h1>
 {{if .Flash}}<p class="flash">{{.Flash}}</p>{{end}}
