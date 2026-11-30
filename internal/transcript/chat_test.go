@@ -83,3 +83,21 @@ func TestChatKeepsIndentation(t *testing.T) {
 		t.Errorf("text = %q, want %q", w.Entries[0].Text, want)
 	}
 }
+
+func TestChatNoteIsOneLine(t *testing.T) {
+	src := `{"type":"user","message":{"content":"<task-notification>\n<task-id>x</task-id>\n<summary>Background command \"make &amp; test\" completed (exit code 0)</summary>\n</task-notification>"}}
+{"type":"user","message":{"content":"<task-notification>no summary"}}
+`
+	c, err := transcript.Chat(tempFile(t, []byte(src)), 0, 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range c.Entries {
+		got = append(got, e.Kind+"|"+e.Text)
+	}
+	want := []string{`note|Background command "make & test" completed (exit code 0)`, "note|A background task finished"}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("notes = %q", got)
+	}
+}

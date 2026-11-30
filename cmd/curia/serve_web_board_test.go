@@ -123,7 +123,7 @@ func TestServewebBoardMoveSelect(t *testing.T) {
 	f.addTask(model.TaskBacklog, "idea")
 	cookie := f.login(f.device("phone"))
 	for _, b := range []string{servewebGet(t, f, cookie, "/board"), servewebGet(t, f, cookie, "/board?view=table")} {
-		if !strings.Contains(b, `<select name="to"><option value="ready">ready</option><option value="dropped">dropped</option></select>`) || !strings.Contains(b, `>Move</button>`) {
+		if !strings.Contains(b, `<option value="" selected disabled>Move to…</option><option value="ready">ready</option><option value="dropped">dropped</option></select>`) || !strings.Contains(b, `>Move</button>`) {
 			t.Error("a card lacks the move select with its Move button")
 		}
 		if strings.Contains(b, `<button type="submit" name="to"`) {

@@ -240,7 +240,7 @@ func codeSubPath(s model.Session, key string) string {
 func codeEntry(e transcript.Entry) webCodeEntry {
 	out := webCodeEntry{Kind: e.Kind, Tool: servewebText(e.Tool, 40), Answer: servewebText(e.Answer, 120)}
 	switch e.Kind {
-	case "tool":
+	case "tool", "note":
 		out.Line = servewebText(e.Text, 120)
 	default:
 		out.Toks = transcript.Markdown(e.Text)

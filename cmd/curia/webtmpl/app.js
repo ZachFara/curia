@@ -37,6 +37,8 @@
             pill.dataset.state = n.dataset.pill;
             pill.querySelector('.lbl').textContent = n.dataset.label;
             pill.querySelector('small').textContent = n.dataset.elapsed;
+            var stop = document.querySelector('.bar form.work');
+            if (stop) stop.hidden = n.dataset.pill !== 'working';
           }
           if (down) scrollTo(0, document.body.scrollHeight);
         });

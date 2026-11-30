@@ -198,9 +198,12 @@ func TestCodeStop(t *testing.T) {
 	if got := sent(f); !slices.Equal(got, []string{"Press %1 Escape"}) {
 		t.Errorf("calls = %q", got)
 	}
+	if strings.Contains(body, `action="/code/stop" hidden`) {
+		t.Error("Stop hidden while working")
+	}
 	codeState(t, f, model.StateIdle)
-	if strings.Contains(f.do(http.MethodGet, "/code/s1", cookie, nil).body, `action="/code/stop"`) {
-		t.Error("Stop shown while idle")
+	if !strings.Contains(f.do(http.MethodGet, "/code/s1", cookie, nil).body, `action="/code/stop" hidden`) {
+		t.Error("Stop shown while idle") // rendered hidden so the live refresh can show it
 	}
 	f.post("/code/stop", cookie, csrf, url.Values{"session": {"s1"}})
 	if len(sent(f)) != 1 {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"html"
 	"io"
 	"io/fs"
 	"os"
@@ -162,6 +163,8 @@ func chatLine(data []byte, answer func(id, text string), ask func(id string, i i
 
 func chatBlockEntry(b chatBlock, lineType string, answer func(id, text string)) (Entry, bool) {
 	switch {
+	case b.Type == "text" && lineType == "user" && strings.HasPrefix(b.Text, "<task-notification>"):
+		return Entry{Kind: "note", Text: chatNote(b.Text)}, true
 	case b.Type == "text":
 		t := chatText(b.Text)
 		return Entry{Kind: lineType, Text: t}, t != ""
@@ -173,6 +176,17 @@ func chatBlockEntry(b chatBlock, lineType string, answer func(id, text string)) 
 		answer(b.ToolUseID, sanitize.Line(FirstLine(resultText(b.Content)), chatArgRunes))
 	}
 	return Entry{}, false
+}
+
+// chatNote is a background-task notification as one line: its <summary>, or a
+// generic line when it has none. Claude Code sends these as user messages.
+func chatNote(s string) string {
+	_, rest, ok := strings.Cut(s, "<summary>")
+	sum, _, _ := strings.Cut(rest, "</summary>")
+	if !ok || strings.TrimSpace(sum) == "" {
+		return "A background task finished"
+	}
+	return sanitize.Line(html.UnescapeString(sum), chatArgRunes)
 }
 
 // chatText is sanitize.Text that keeps each line's indentation (a tab is four
