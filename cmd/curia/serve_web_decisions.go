@@ -1,11 +1,17 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"net/url"
+	"slices"
 	"time"
 
 	"github.com/ZachFara/curia/internal/decision"
+	"github.com/ZachFara/curia/internal/deliver"
 	"github.com/ZachFara/curia/internal/model"
+	"github.com/ZachFara/curia/internal/precedent"
 	"github.com/ZachFara/curia/internal/sanitize"
 	"github.com/ZachFara/curia/internal/store"
 	"github.com/ZachFara/curia/internal/ui"
@@ -20,7 +26,10 @@ func init() {
 		Page: webDecisions, Panels: map[string]webData{"main": webDecisions},
 	})
 	// No nav entry: one decision, reached from the decisions list.
-	registerWebScreen(webScreen{Name: "decision", Path: "/decisions/{id}", Title: "Decision", Tmpl: webTmpl("decision"), Page: webDecisionOne})
+	registerWebScreen(webScreen{
+		Name: "decision", Path: "/decisions/{id}", Title: "Decision", Tmpl: webTmpl("decision"), Page: webDecisionOne,
+		Writes: map[string]webWrite{"same": {Prepare: webDecisionSamePrepare, Run: webDecisionSameRun}},
+	})
 }
 
 type servewebDecision struct{ ID, Status, Scope, Date, Reuse, Asked, Question, Answer string }
@@ -61,7 +70,12 @@ type webDecisionPage struct {
 	SupersededBy, Precedent                  string
 	DiffersFrom, DiffersWhy, Reuse           string
 	Assumption                               string
+	Open                                     bool
+	Related                                  []webDecisionRelated
 }
+
+// webDecisionRelated is a past decision on a similar question and its answer.
+type webDecisionRelated struct{ ID, Question, Answer string }
 
 func webDecisionOne(w *serveWeb, c *webCtx) (any, error) {
 	if !decision.ValidID(c.Param) {
@@ -80,10 +94,89 @@ func webDecisionOne(w *serveWeb, c *webCtx) (any, error) {
 	}
 	p := webDecisionView(d, reuse, last, asked, c.Now)
 	p.SessionName = shortSessionID(d.SessionID)
-	if s, ok, err := w.Store.GetSession(c.Ctx, d.SessionID); err == nil && ok { // a failed read keeps the id
+	if s, ok, gerr := w.Store.GetSession(c.Ctx, d.SessionID); gerr == nil && ok { // a failed read keeps the id
 		p.SessionName = sessionLabel(s)
 	}
-	return p, nil
+	p.Open = d.Status == model.StatusOpen
+	rel, err := relatedDecisions(c.Ctx, w.Store, d)
+	for _, r := range rel {
+		p.Related = append(p.Related, webDecisionRelated{servewebText(r.ID, 20), servewebText(r.Question, servewebTextLimit), servewebText(r.Answer, servewebTextLimit)})
+	}
+	return p, err
+}
+
+// relatedDecisions is up to three past decisions on a question like d's, in
+// d's scope, best first (precedent.Related). The owner reads them; they are
+// never applied unseen.
+func relatedDecisions(ctx context.Context, st *store.Store, d model.Decision) ([]model.Decision, error) {
+	ds, err := st.SearchDecisions(ctx, store.PrecedentQuery{
+		Text: d.Question, Repo: d.Repo, TaskID: d.TaskID, SessionID: d.SessionID, ExcludeID: d.ID, Limit: 10,
+	})
+	return precedent.Related(d.Question, ds), err
+}
+
+// webDecisionSameAnswer is open's answer "the same way" as past: the same
+// option when open offers that key with that label, else the past answer's
+// words as free text.
+func webDecisionSameAnswer(open, past model.Decision) model.Answer {
+	a := model.Answer{Reasoning: "Same answer as " + past.ID, Via: model.AnsweredSSH}
+	same := func(o model.Option) bool { return o.Key == past.AnswerKey }
+	i, j := slices.IndexFunc(open.Options, same), slices.IndexFunc(past.Options, same)
+	if past.AnswerKey != "" && i >= 0 && j >= 0 && open.Options[i].Label == past.Options[j].Label {
+		a.Key = past.AnswerKey
+	} else {
+		a.Text = past.Answer
+	}
+	return a
+}
+
+// webDecisionSameTickets are the open decision and the decided one the form names.
+func webDecisionSameTickets(w *serveWeb, c *webCtx, f url.Values) (open, past model.Decision, err error) {
+	open, found, err := w.Store.GetDecision(c.Ctx, f.Get("id"))
+	if err == nil && (!found || open.Status != model.StatusOpen) {
+		err = errors.New("that decision is not open")
+	}
+	if err != nil {
+		return open, past, err
+	}
+	past, found, err = w.Store.GetDecision(c.Ctx, f.Get("from"))
+	if err == nil && (!found || !decision.IsDecided(past.Status)) {
+		err = errors.New("that past decision has no answer")
+	}
+	if err != nil {
+		return open, past, err
+	}
+	// Only a decision the page offered: one of open's related decisions, in its scope.
+	rel, err := relatedDecisions(c.Ctx, w.Store, open)
+	if err == nil && !slices.ContainsFunc(rel, func(r model.Decision) bool { return r.ID == past.ID }) {
+		err = errors.New("that past decision is not related to this one")
+	}
+	return open, past, err
+}
+
+func webDecisionSamePrepare(w *serveWeb, c *webCtx, f url.Values) (string, error) {
+	open, past, err := webDecisionSameTickets(w, c, f)
+	if err != nil {
+		return "", err
+	}
+	how := "as your words"
+	if a := webDecisionSameAnswer(open, past); a.Key != "" {
+		how = "as option " + servewebText(a.Key, 20)
+	}
+	return "Answer " + servewebText(open.ID, 20) + " with " + servewebText(past.Answer, servewebTextLimit) + ", the same as " + servewebText(past.ID, 20) +
+		". The agent gets it " + how + ".", nil
+}
+
+func webDecisionSameRun(w *serveWeb, c *webCtx, f url.Values) (string, error) {
+	open, past, err := webDecisionSameTickets(w, c, f)
+	if err != nil {
+		return "", err
+	}
+	out, err := deliver.Answer(c.Ctx, w.Store, w.Tmux, w.Log, open.ID, webDecisionSameAnswer(open, past), c.Now)
+	if err != nil {
+		return "", err
+	}
+	return servewebText(open.ID+" answered: "+out.Decision.Answer, 300), nil
 }
 
 func webDecisionView(d model.Decision, reuse int, last time.Time, asked int, now time.Time) webDecisionPage {

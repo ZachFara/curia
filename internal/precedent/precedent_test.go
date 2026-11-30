@@ -180,3 +180,22 @@ func TestMatchExprHugeWordIsEmpty(t *testing.T) {
 		t.Errorf("got %d bytes, want empty", len(got))
 	}
 }
+
+// TestRelatedBelowStrongBar: a pair below the 0.6 Jaccard bar but with enough
+// shared words is related (measured on the owner's store: D-3/D-11, D-1/D-12).
+func TestRelatedBelowStrongBar(t *testing.T) {
+	q := "aa bb cc dd ee ff gg hh"
+	cands := []model.Decision{
+		dec("1", "aa bb cc xx yy zz ww"),          // 3 shared, 0.25: related, not strong
+		dec("2", "aa bb xx yy"),                   // 2 shared: neither
+		dec("3", "aa bb cc dd ee ff gg hh ii"),    // strong
+		dec("4", "aa bb cc dd ee ff xx yy zz ww"), // 6 shared, 0.43
+		dec("5", "aa bb cc xx"),                   // 3 shared, 0.33
+	}
+	if ids := idsOf(Related(q, cands)); !reflect.DeepEqual(ids, []string{"3", "4", "5"}) {
+		t.Errorf("related = %v, want [3 4 5]", ids)
+	}
+	if ids := idsOf(Strong(q, cands)); !reflect.DeepEqual(ids, []string{"3"}) {
+		t.Errorf("strong = %v, want [3]", ids)
+	}
+}

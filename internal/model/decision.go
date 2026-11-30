@@ -122,7 +122,8 @@ type Ticket struct {
 	ContextUsed                           int
 	CacheExpiresAt                        time.Time // zero: unknown
 	CacheRebuildUSD                       float64
-	CacheRecacheTokens                    int64 // tokens a cold-cache rebuild writes; 0: unknown
+	CacheRecacheTokens                    int64      // tokens a cold-cache rebuild writes; 0: unknown
+	Related                               []Decision // past decisions on a like question, best first, at most three
 }
 
 // Answer is what curia decide writes. Exactly one of Key and Text is set.

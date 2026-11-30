@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/ZachFara/curia/internal/fleet"
 	"github.com/ZachFara/curia/internal/model"
@@ -29,6 +30,7 @@ type servewebSub struct{ Glyph, Label, Type, Desc, Age, Detail string }
 type servewebSessionRow struct {
 	ID, Glyph, State, Repo, Task, Model, Context, Cost, Age, Dir, Tmux string
 	Href, Wait, LastUpdate, CtxClass, CtxWord                          string
+	CSRF                                                               string // set on live rows when writes are on: the Jump form
 	Decisions                                                          int
 	Subs                                                               []servewebSub
 }
@@ -103,6 +105,10 @@ func btoi(b bool) int {
 
 // webSessions lists the sessions: live ones in servewebOrder, ended ones in a folded group.
 func webSessions(w *serveWeb, c *webCtx) (any, error) {
+	jumpCSRF := "" // live rows carry the token only when writes are on
+	if c.Write {
+		jumpCSRF = c.CSRF
+	}
 	sessions, err := w.Store.ListSessions(c.Ctx, store.ListFilter{})
 	if err != nil {
 		return servewebSessions{}, err
@@ -145,21 +151,29 @@ func webSessions(w *serveWeb, c *webCtx) (any, error) {
 		if servewebNeedsYou(s) {
 			row.Wait = "waiting " + ui.Age(s.UpdatedAt, c.Now)
 		}
-		for _, sub := range subs[s.ID] {
-			g, l := "✓", "done"
-			if sub.Running {
-				g, l = "◐", "running"
-			}
-			row.Subs = append(row.Subs, servewebSub{g, l, servewebText(sub.AgentType, 40), servewebText(sub.Description, servewebTextLimit), servewebSubAge(sub, c.Now), servewebSubDetail(sub)})
-		}
+		row.Subs = servewebSubRows(subs[s.ID], c.Now)
 		if servewebEnded(s) {
 			out.Ended = append(out.Ended, row)
 		} else {
+			row.CSRF = jumpCSRF
 			out.Rows = append(out.Rows, row)
 		}
 	}
 	out.Total = len(out.Rows) + len(out.Ended)
 	return out, err
+}
+
+// servewebSubRows are a session's sub-agents as rows of its expanded list.
+func servewebSubRows(subs []model.Subagent, now time.Time) []servewebSub {
+	var out []servewebSub
+	for _, sub := range subs {
+		g, l := "✓", "done"
+		if sub.Running {
+			g, l = "◐", "running"
+		}
+		out = append(out, servewebSub{g, l, servewebText(sub.AgentType, 40), servewebText(sub.Description, servewebTextLimit), servewebSubAge(sub, now), servewebSubDetail(sub)})
+	}
+	return out
 }
 
 // openDecisionCounts counts the open decision tickets per session; a failed
