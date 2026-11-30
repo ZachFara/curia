@@ -26,7 +26,7 @@
 {{if and .Working (not .Sub)}}{{if $.Write}}<form class="work" method="post" action="/code/stop"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="session" value="{{.ID}}"><button type="submit">Stop</button></form>{{end}}{{end}}
 </div>
 {{if .ID}}<aside class="side">
-<section><h3>Environment</h3><p>{{.Label}}</p><p class="dim">{{.Dir}}</p><p class="dim">tmux {{.Tmux}}</p></section>
+<section><h3>Environment</h3><p>{{.Label}}</p><p class="dim">{{.Dir}}</p><p class="dim">tmux {{.Tmux}}</p>{{if and $.Write .Live}}<form class="jump" method="post" action="/w/jump/switch"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="session" value="{{.ID}}"><button type="submit">Jump</button></form>{{end}}</section>
 <section><h3>Context</h3>{{if ge .Context 0}}<p>{{.Context}}%</p><div class="gauge"><i style="width:{{.Context}}%"></i></div>{{else}}<p class="dim">unknown</p>{{end}}</section>
 <section><h3>Background tasks</h3>{{range .Running}}<p><a href="{{.Link}}">{{.Type}}</a> <span class="dim">{{.Desc}} &middot; {{.Age}} &middot; {{.State}}</span></p>{{else}}<p class="dim">none running</p>{{end}}
 {{if .Finished}}<details{{if .Sub}} open{{end}}><summary class="dim">{{len .Finished}} finished</summary>{{range .Finished}}<p><a href="{{.Link}}">{{.Type}}</a> <span class="dim">{{.Desc}} &middot; {{.State}}</span></p>{{end}}</details>{{end}}</section>
