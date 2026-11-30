@@ -1,22 +1,33 @@
 import AppKit
+import Carbon.HIToolbox
+import UserNotifications
 import WebKit
 
 struct LaunchError: Error { let message: String }
 
 // A thin window around `curia serve`'s web UI. Every screen is the web app's own;
 // this file only starts it, loads the one-time login URL and keeps other links out.
-final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, UNUserNotificationCenterDelegate {
     private let window = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
         styleMask: [.titled, .closable, .miniaturizable, .resizable],
         backing: .buffered, defer: false)
     private let webView = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
     private var origin: URL?  // the Curia UI's login URL; scheme, host and port decide "same origin"
+    private var needs: Int?  // the last count the web page posted; nil until the first one, so launch never notifies
+    private var quickPanel: NSPanel?
+    private var quickView: WKWebView?
+    private var keyMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMenu()
         webView.navigationDelegate = self
         webView.uiDelegate = self
+        webView.configuration.userContentController.add(self, name: "curia")  // {needs, title} from app.js
+        UserDefaults.standard.register(defaults: ["notifications": true])
+        UNUserNotificationCenter.current().delegate = self
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        registerQuickSpeakHotKey()
         window.title = "Curia"
         window.isReleasedWhenClosed = false
         window.contentView = webView
@@ -78,6 +89,93 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         return .success(url)
     }
 
+    // The web page posts {needs: Int, title: String[, path: String]} after each refresh: badge the Dock,
+    // and notify when the count rises (the first post only sets the baseline).
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let body = message.body as? [String: Any], let n = body["needs"] as? Int else { return }
+        NSApp.dockTile.badgeLabel = n > 0 ? String(n) : nil
+        let before = needs
+        needs = n
+        guard let before, n > before, UserDefaults.standard.bool(forKey: "notifications") else { return }
+        let content = UNMutableNotificationContent()
+        content.title = n == 1 ? "Curia: 1 item needs you" : "Curia: \(n) items need you"
+        content.body = body["title"] as? String ?? ""
+        content.sound = .default
+        content.userInfo = ["path": body["path"] as? String ?? "/sessions"]
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler handler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        handler([.banner, .sound])
+    }
+
+    // A click brings the window forward and opens the item's path (same origin only).
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler handler: @escaping () -> Void) {
+        let path = response.notification.request.content.userInfo["path"] as? String ?? "/sessions"
+        if let origin, path.hasPrefix("/"), !path.hasPrefix("//"), let url = URL(string: path, relativeTo: origin) {
+            webView.load(URLRequest(url: url))
+        }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        handler()
+    }
+
+    // Quick-speak: Control-Option-Space (Option-Space is taken by Alfred and Raycast for many people) opens a
+    // small floating panel with /say?compact=1. Carbon's RegisterEventHotKey needs no accessibility permission.
+    private func registerQuickSpeakHotKey() {
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, ref in
+            let me = Unmanaged<AppDelegate>.fromOpaque(ref!).takeUnretainedValue()
+            DispatchQueue.main.async { me.toggleQuickPanel() }
+            return noErr
+        }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), nil)
+        var hotKey: EventHotKeyRef?
+        RegisterEventHotKey(UInt32(kVK_Space), UInt32(controlKey | optionKey), EventHotKeyID(signature: 0x43555249, id: 1),
+                            GetApplicationEventTarget(), 0, &hotKey)
+    }
+
+    private func toggleQuickPanel() {
+        if let panel = quickPanel, panel.isVisible { closeQuickPanel(); return }
+        guard let origin, var parts = URLComponents(url: origin, resolvingAgainstBaseURL: false) else { return }
+        parts.path = "/say"
+        parts.query = "compact=1"
+        parts.fragment = nil
+                let view = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())  // the default data store is shared, so the login cookie is too
+        view.navigationDelegate = self
+        view.load(URLRequest(url: parts.url!))
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 460, height: 360),
+                            styleMask: [.titled, .closable, .utilityWindow], backing: .buffered, defer: false)
+        panel.title = "Say something"
+        panel.level = .floating
+        panel.isReleasedWhenClosed = false
+        panel.contentView = view
+        panel.center()
+        quickPanel = panel
+        quickView = view
+        panel.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if event.keyCode == UInt16(kVK_Escape), self?.quickPanel?.isKeyWindow == true { self?.closeQuickPanel(); return nil }
+            return event
+        }
+    }
+
+    private func closeQuickPanel() {
+        if let m = keyMonitor { NSEvent.removeMonitor(m); keyMonitor = nil }
+        quickPanel?.orderOut(nil)
+        quickPanel = nil
+        quickView = nil
+    }
+
+    // The panel closes once the held message is sent (the web's confirm POST finished loading).
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if webView === quickView, sentInPanel, webView.url?.path == "/say" { sentInPanel = false; closeQuickPanel() }
+    }
+
+    private var sentInPanel = false
+
     // A plain page in the window (the status and the failure text).
     private func show(_ text: String) {
         let escaped = text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
@@ -90,6 +188,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if webView === quickView, let url = action.request.url {
+            if action.request.httpMethod == "POST", url.path == "/say/confirm" { sentInPanel = true }
+            // The web's redirects go to plain /say; keep the panel compact.
+            if url.path == "/say", url.query == nil, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+                parts.query = "compact=1"
+                decisionHandler(.cancel)
+                webView.load(URLRequest(url: parts.url!))
+                return
+            }
+        }
         decisionHandler(route(action.request.url) ? .allow : .cancel)
     }
 

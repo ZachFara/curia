@@ -1,0 +1,3 @@
+/* Quick-speak panel (Curia.app, /say?compact=1): just the message box and the confirm step. */
+body:has(.say-compact) header.top, body:has(.say-compact) h1 { display: none; }
+.say-compact { display: none; }

@@ -23,8 +23,12 @@ import (
 // serve.web_write off too, its forms disabled.
 func init() {
 	registerWebScreen(webScreen{
-		Name: "say", Path: "/say", Title: "Talk", Order: 15, Tmpl: webTmpl("say"),
-		Page: func(w *serveWeb, c *webCtx) (any, error) { return w.sayPage(c.Ctx, c.Now) },
+		Name: "say", Path: "/say", Title: "Talk", Order: 15, Tmpl: webTmpl("say"), Assets: []string{"say.css"},
+		Page: func(w *serveWeb, c *webCtx) (any, error) {
+			p, err := w.sayPage(c.Ctx, c.Now)
+			p.Compact = c.Query.Get("compact") == "1"
+			return p, err
+		},
 	})
 }
 
@@ -33,6 +37,7 @@ type servewebSayHeld struct{ ID, Ref, Target, Text, Why string }
 type servewebSay struct {
 	Targets []servewebTarget // every session, task and repository the target select offers
 	Held    []servewebSayHeld
+	Compact bool // ?compact=1: the Mac app's quick-speak panel; say.css hides the header
 }
 
 // sayHeldRef is the candidate ref of held message m's target.

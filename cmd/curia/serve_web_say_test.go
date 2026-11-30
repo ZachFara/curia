@@ -111,3 +111,16 @@ func TestTalkChangeTargetStartsANewSession(t *testing.T) {
 		t.Errorf("no window was opened: %q", z.tm.Calls)
 	}
 }
+
+// ?compact=1 marks the page for the quick-speak panel; the stylesheet (say.css) hides the nav for that marker only.
+func TestTalkCompactMarker(t *testing.T) {
+	f := servewebNewFix(t, true, "http")
+	cookie := f.login(f.device("phone"))
+	const marker = `class="say-compact"`
+	if r := f.do(http.MethodGet, "/say", cookie, nil); strings.Contains(r.body, marker) || !strings.Contains(r.body, "/static/say.css") {
+		t.Errorf("plain /say must load say.css without the compact marker")
+	}
+	if r := f.do(http.MethodGet, "/say?compact=1", cookie, nil); !strings.Contains(r.body, marker) {
+		t.Errorf("/say?compact=1 lacks the compact marker")
+	}
+}
