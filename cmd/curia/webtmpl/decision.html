@@ -1,0 +1,16 @@
+{{define "body"}}{{with .Data}}{{if .Missing}}<p class="empty">{{.Missing}}</p>{{else}}
+<p class="hint"><a href="/decisions">All decisions</a></p>
+<section class="panel"><header><h2>{{.ID}}</h2><span class="count">{{.Status}}</span></header><div class="body">
+<p class="pre">{{.Question}}</p>
+<p>Asked by session <a href="/session/{{.Session}}">{{.Session}}</a> in {{.Repo}}. Mode {{.Mode}}, scope {{.Scope}}, reversibility {{.Reversibility}}.</p>
+<p>Created {{.Created}}{{if .Answered}}. Answered {{.Answered}}{{end}}{{if .Confirmed}}. Confirmed {{.Confirmed}}{{end}}{{if .Superseded}}. Superseded {{.Superseded}}{{if .SupersededBy}} by {{.SupersededBy}}{{end}}{{end}}.</p>
+</div></section>
+{{if .Context}}<section class="panel"><header><h2>Context</h2></header><div class="body"><p class="pre">{{.Context}}</p></div></section>{{end}}
+{{if .Assumption}}<section class="panel"><header><h2>Assumption</h2></header><div class="body"><p class="pre">{{.Assumption}}</p></div></section>{{end}}
+<section class="panel"><header><h2>Options</h2><span class="count">{{len .Options}}</span></header><div class="body"><ul>
+{{range .Options}}<li><strong>{{.Key}}: {{.Label}}</strong>{{if .Recommended}} (recommended){{end}}{{if .Tradeoffs}}. Tradeoffs: {{.Tradeoffs}}{{end}}</li>{{end}}</ul>
+{{if .Recommendation}}<p>Recommendation: {{.Recommendation}}.</p>{{end}}{{if .Rationale}}<p class="pre">{{.Rationale}}</p>{{end}}</div></section>
+<section class="panel"><header><h2>Answer</h2></header><div class="body">{{if .Answer}}<p>{{.Answer}}{{if .AnsweredVia}} (via {{.AnsweredVia}}){{end}}.</p>{{if .AnswerReasoning}}<p class="pre">{{.AnswerReasoning}}</p>{{end}}{{else}}<p class="empty">Not answered yet.</p>{{end}}</div></section>
+<section class="panel"><header><h2>Precedent</h2></header><div class="body"><p>{{.Reuse}}.</p>
+{{if .Precedent}}<p>Reused precedent: {{.Precedent}}.</p>{{end}}{{if .DiffersFrom}}<p>Differs from {{.DiffersFrom}}{{if .DiffersWhy}}: <span class="pre">{{.DiffersWhy}}</span>{{end}}</p>{{end}}</div></section>
+{{end}}{{end}}{{end}}
