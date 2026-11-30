@@ -114,7 +114,10 @@ func boardCard(w *serveWeb, c *webCtx, k task.Card, cfg config.WebBoard) servewe
 	if pri == 0 {
 		pri = model.PriorityNormal
 	}
-	card := servewebCard{ID: k.Task.ID, Title: servewebText(k.Task.Title, servewebTextLimit), Repo: servewebText(filepath.Base(k.Task.Repo), 40), Priority: fmt.Sprint(pri), BlockedBy: servewebText(strings.Join(k.WaitingOn, " "), 80)}
+	card := servewebCard{ID: k.Task.ID, Title: servewebText(k.Task.Title, servewebTextLimit), Repo: servewebText(filepath.Base(k.Task.Repo), 40), Priority: fmt.Sprint(pri)}
+	if len(k.WaitingOn) > 0 { // servewebText turns "" into a dash
+		card.BlockedBy = servewebText(strings.Join(k.WaitingOn, " "), 80)
+	}
 	for _, s := range k.Sessions {
 		card.Agent = append(card.Agent, servewebAgent{servewebText(s.ID, 40), servewebText(string(s.State), 20)})
 	}

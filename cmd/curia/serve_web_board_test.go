@@ -51,6 +51,9 @@ func TestServewebBoardKanbanTableAndRepoFilter(t *testing.T) {
 	if strings.Contains(only, "apiwork") || !strings.Contains(only, "webwork") {
 		t.Error("?repo=web does not filter")
 	}
+	if strings.Contains(kan, "blocked by") {
+		t.Error("an unblocked task says blocked by")
+	}
 	if strings.Contains(kan, "$0.00") || strings.Contains(kan, "review:") {
 		t.Error("a metadata toggle that is off by default shows")
 	}
