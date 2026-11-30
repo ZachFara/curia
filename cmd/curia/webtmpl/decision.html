@@ -4,6 +4,13 @@
 <section class="lead"><p class="q pre">{{.Question}}</p>
 <p class="dim">Asked by <a href="/code/{{.Session}}" title="{{.Session}}">{{.SessionName}}</a> in {{.Repo}} · mode {{.Mode}} · scope {{.Scope}} · {{.Reversibility}} to undo</p>
 <p class="dim">Created {{.Created}}{{if .Answered}} · answered {{.Answered}}{{end}}{{if .Confirmed}} · confirmed {{.Confirmed}}{{end}}{{if .Superseded}} · superseded {{.Superseded}}{{if .SupersededBy}} by {{.SupersededBy}}{{end}}{{end}}</p></section>
+{{if and $.Write .Open}}<section class="yours"><h2>Your answer</h2>
+<form class="ans-form" method="post" action="/w/decision/answer"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}">
+<div class="picks">{{range .Options}}<label class="pick"><input type="radio" name="key" value="{{.Key}}"{{if .Recommended}} checked{{end}}><b class="key">{{.Key}}</b><span><strong>{{.Label}}</strong>{{if .Recommended}} <span class="tag">Recommended</span>{{end}}{{if .Tradeoffs}}<span class="dim">{{.Tradeoffs}}</span>{{end}}</span></label>{{end}}</div>
+<details><summary>Answer in your own words</summary><textarea name="text" rows="3" maxlength="4000" aria-label="Your answer in your own words"></textarea><p class="dim">Words you write here are sent instead of the option above.</p></details>
+<label class="why"><span class="dim">Why (optional)</span><input type="text" name="why" maxlength="500" autocomplete="off"></label>
+<p class="go"><button type="submit" class="primary" data-rec="{{.Recommendation}}"{{if and .Assumption (eq .Mode "assume")}} data-assume="Confirm the assumption"{{end}}>{{if and .Assumption (eq .Mode "assume")}}Confirm the assumption{{else}}Answer{{end}}</button></p>
+</form></section>{{end}}
 {{if .Context}}<section><h2>Context</h2><p class="pre">{{.Context}}</p></section>{{end}}
 {{if .Assumption}}<section><h2>Assumption</h2><p class="pre">{{.Assumption}}</p></section>{{end}}
 <section><h2>Options <span class="count">{{len .Options}}</span></h2><ul class="opts">

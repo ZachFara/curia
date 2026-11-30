@@ -220,3 +220,19 @@ td.nw{white-space:nowrap}
 .scroll>h3+table{table-layout:fixed}
 .scroll>h3+table th:nth-child(2){width:300px}
 .scroll>h3+table th:nth-child(3){width:150px}
+.dsheet .picks{display:grid;gap:8px}
+.dsheet .pick{position:relative;display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px;align-items:start;padding:12px 14px;border:1px solid var(--border);border-radius:8px;cursor:pointer}
+.dsheet .pick:has(input:checked){border:1.5px solid var(--accent);padding:11.5px 13.5px;background:var(--hover)}
+.dsheet .pick:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:1px}
+.dsheet .pick input{position:absolute;opacity:0;pointer-events:none}
+.dsheet .pick .key{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:var(--rc);background:var(--raised);font-size:12px}
+.dsheet .pick strong{font-size:14px;font-weight:600}
+.dsheet .pick .dim{display:block;margin-top:2px;font-size:13px;color:var(--muted)}
+.dsheet .ans-form details{margin:12px 0 0}
+.dsheet .ans-form summary{cursor:pointer}
+.dsheet .ans-form details textarea{margin-top:8px}
+.dsheet .ans-form details .dim{margin:4px 0 0;font-size:12px}
+.dsheet .why{display:grid;gap:4px;margin-top:12px}
+.dsheet .why input{width:100%}
+.dsheet .go{margin:14px 0 0}
+.wait{color:var(--warning);font-weight:500}

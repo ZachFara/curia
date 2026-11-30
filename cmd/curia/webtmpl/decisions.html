@@ -1,5 +1,8 @@
 {{define "body"}}<div data-panel="decisions/main">{{template "panel-main" .}}</div>{{end}}
 {{define "panel-main"}}<p class="hint">{{.Data.Summary}}</p>
+{{if .Data.Waiting}}<section class="panel"><header><h2>Waiting on you</h2><span class="count">{{len .Data.Waiting}}</span></header><div class="scroll"><table><thead><tr><th>ID</th><th>Mode</th><th class="n">Age</th><th>Question</th></tr></thead>
+{{range .Data.Waiting}}<tr><td><a href="/decisions/{{.ID}}">{{.ID}}</a></td><td>{{if .Blocking}}<span class="wait">agent waiting</span>{{else}}{{.Mode}}{{end}}</td><td class="n nw">{{.Age}}</td><td>{{.Question}}</td></tr>
+{{end}}</table></div></section>{{end}}
 <section class="panel"><header><h2>Decisions</h2><span class="count">{{len .Data.Rows}}</span></header><div class="scroll"><table><thead><tr><th>ID</th><th>Status</th><th>Scope</th><th>Date</th><th class="n">Reuse</th><th class="n">Asked</th><th>Question</th><th>Answer</th></tr></thead>
 {{range .Data.Rows}}<tr><td><a href="/decisions/{{.ID}}">{{.ID}}</a></td><td><span class="st g" data-s="{{.Status}}">{{.Status}}</span></td><td>{{.Scope}}</td><td class="nw">{{.Date}}</td><td class="n">{{.Reuse}}</td><td class="n">{{.Asked}}</td><td>{{.Question}}</td><td>{{.Answer}}</td></tr>
 {{end}}</table></div></section>{{end}}
