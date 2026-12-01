@@ -2,14 +2,20 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"net/url"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
+	"github.com/ZachFara/curia/internal/config"
 	"github.com/ZachFara/curia/internal/model"
 	"github.com/ZachFara/curia/internal/store"
 	"github.com/ZachFara/curia/internal/task"
+	"github.com/ZachFara/curia/internal/transcript"
+	"github.com/ZachFara/curia/internal/ui"
 	"github.com/ZachFara/curia/internal/usage"
 )
 
@@ -25,21 +31,24 @@ type servewebEvent struct{ At, Who, Kind, Line string }
 
 // The drawing's geometry, in SVG units (the page scales it).
 const (
-	tlLabelW, tlPlotW = 150, 650
-	tlRowH, tlHeadH   = 22, 20
+	tlLabelW, tlPlotW = 290, 850
+	tlLabelMax        = 44     // characters of a lane label; the tooltip and the table keep the full text
+	tlRowH, tlHeadH   = 29, 20 // a row is the 14px bar and the 7px event rail under it
 )
 
 // tlWindows are the windows the links offer; the first is the default.
-var tlWindows = []struct {
+var tlWindows = []tlWindow{{"6h", 6 * time.Hour}, {"24h", 24 * time.Hour}, {"7d", 7 * 24 * time.Hour}}
+
+type tlWindow struct {
 	Label string
 	Span  time.Duration
-}{{"6h", 6 * time.Hour}, {"24h", 24 * time.Hour}, {"7d", 7 * 24 * time.Hour}}
+}
 
 // tlStep is the tick spacing and label layout per window.
 var tlStep = map[time.Duration]struct {
 	Every  time.Duration
 	Layout string
-}{6 * time.Hour: {time.Hour, "15:04"}, 24 * time.Hour: {4 * time.Hour, "15:04"}, 7 * 24 * time.Hour: {24 * time.Hour, "Mon 02"}}
+}{6 * time.Hour: {time.Hour, "15:04"}, 24 * time.Hour: {4 * time.Hour, "Mon 15:04"}, 7 * 24 * time.Hour: {24 * time.Hour, "Mon 02"}}
 
 const tlAxisH = 18
 
@@ -76,7 +85,36 @@ func tlTicks(now time.Time, span time.Duration) []servewebTick {
 // tlSections are the lane groups in the order shown, each with its lanes; the
 // lanes of sessions without a task are split into one section per project
 // (their lanes are already sorted by project, and a sub-agent lane follows its session's).
-func tlSections(lanes []*servewebLane) []servewebGroup {
+// tlLayout stacks the sections down the drawing: each group's header, its note
+// when it has quiet lanes, then its rows (drawn and given their bars). It returns
+// the groups, the drawn lanes in order, and the y below the last row.
+func tlLayout(sections []servewebGroup, since time.Time, span time.Duration, view tlView) ([]servewebGroup, []*servewebLane, int) {
+	var groups []servewebGroup
+	var lanes []*servewebLane
+	y := 0
+	for _, g := range sections {
+		grp := servewebGroup{Name: g.Name, Y: y + 14, Quiet: g.Quiet, Note: g.Note}
+		y += tlHeadH
+		if g.Note != "" {
+			grp.NoteY = y + 14
+			y += tlHeadH
+		}
+		for _, l := range g.Rows {
+			l.Y = y
+			tlDraw(l, since, span)
+			tlBuckets(l, view)
+			y += tlRowH
+		}
+		grp.Rows = g.Rows
+		groups = append(groups, grp)
+		lanes = append(lanes, g.Rows...)
+	}
+	return groups, lanes, y
+}
+
+// tlSections are the lane groups in the order shown, each with its lanes and its
+// quiet lanes; a group with only quiet lanes still gets a section, with its note.
+func tlSections(lanes, quiet []*servewebLane) []servewebGroup {
 	var out []servewebGroup
 	for _, g := range tlGroups {
 		for _, l := range lanes {
@@ -84,7 +122,7 @@ func tlSections(lanes []*servewebLane) []servewebGroup {
 				continue
 			}
 			name := g
-			if l.Project != "" {
+			if l.Project != "" && l.Project != "/" {
 				name += " · " + l.Project
 			}
 			if n := len(out); n == 0 || out[n-1].Name != name {
@@ -92,8 +130,33 @@ func tlSections(lanes []*servewebLane) []servewebGroup {
 			}
 			out[len(out)-1].Rows = append(out[len(out)-1].Rows, l)
 		}
+		out = tlAddQuiet(out, quiet, g)
 	}
 	return out
+}
+
+// tlAddQuiet gives group g its quiet lanes and note, making its section if it has none.
+func tlAddQuiet(out []servewebGroup, quiet []*servewebLane, g string) []servewebGroup {
+	q := slices.DeleteFunc(slices.Clone(quiet), func(l *servewebLane) bool { return l.Group != g })
+	if len(q) == 0 {
+		return out
+	}
+	i := slices.IndexFunc(out, func(x servewebGroup) bool { return x.Name == g })
+	if i < 0 {
+		out = append(out, servewebGroup{Name: g})
+		i = len(out) - 1
+	}
+	out[i].Quiet, out[i].Note = q, tlNote(g, len(q))
+	return out
+}
+
+// tlNote is the muted line under a group's header: how many of its tasks had no activity here.
+func tlNote(group string, n int) string {
+	s := strconv.Itoa(n) + " " + strings.ToLower(group)
+	if !strings.Contains(s, "task") {
+		s += " tasks"
+	}
+	return s + " with no activity here"
 }
 
 // tlGroups are the lane groups in the order shown.
@@ -101,12 +164,27 @@ var tlGroups = []string{"Running", "Needs decision", "Review", "Blocked", "Done"
 
 type servewebBar struct {
 	X, W, Y int
-	Class   string // working, cmd, ci, waiting or idle
+	Class   string // working, cmd, ci, waiting, task or idle
+	Kind    string // the state (usage.FineStates, or a rule-made class)
+	Bucket  string // what the view draws it as (tlBuckets)
+}
+
+// tlEvents are the point events drawn on a lane's rail, one shape and token color each (see timeline.css).
+var tlEvents = []struct{ Class, Label string }{
+	{"ticket", "decision raised"},
+	{"answered", "decision answered"},
+	{"confirmed", "decision confirmed"},
+	{"overridden", "decision overridden"},
+	{"review", "review opened"},
+	{"failed", "failed"},
 }
 
 type servewebMark struct {
 	X, Y  int
-	Class string // ticket, answer, review or failed
+	Class string // a tlEvents class
+	N     int    // marks merged into this one
+	Title string // its tooltip: the kind and the times
+	Times string // the merged marks' times, comma-joined
 }
 
 type servewebLane struct {
@@ -114,11 +192,13 @@ type servewebLane struct {
 	Title                     string // the tooltip: a session's short id
 	key                       string // sorts a session lane: project, then branch
 	Project                   string // a session-without-a-task lane: its project (repository, else directory)
+	Repo                      string // the project the filter matches: a task's repository, a session's project
 	Y                         int
 	Group                     string
 	Bars                      []servewebBar
 	Marks                     []servewebMark
 	Working, Waiting, Idle    time.Duration
+	Fine                      map[string]time.Duration // time by state
 	Cmd, CI, Task             time.Duration
 	Sub                       bool   // a sub-agent's lane: its own work, drawn as working
 	Href                      string // a sub-agent's lane links to its conversation
@@ -130,9 +210,12 @@ type servewebLane struct {
 }
 
 type servewebGroup struct {
-	Name string
-	Y    int
-	Rows []*servewebLane
+	Name  string
+	Y     int
+	Rows  []*servewebLane
+	Quiet []*servewebLane // lanes not drawn: no activity in the window
+	Note  string          // the muted line for Quiet
+	NoteY int
 }
 
 type servewebWindowLink struct {
@@ -141,17 +224,26 @@ type servewebWindowLink struct {
 }
 
 type servewebLanes struct {
-	Links  []servewebWindowLink
-	Query  string // "" or "?since=...", so a refetch of the panel keeps the window
-	Height int
-	AxisY  int
-	Ticks  []servewebTick
-	Width  int
-	LabelW int
-	NowX   int
-	Groups []servewebGroup
-	Lanes  []*servewebLane // the table fallback, in drawing order
-	Events []servewebEvent
+	Links    []servewebWindowLink
+	Query    string   // "" or "?since=...&project=...", so a refetch of the panel keeps both
+	Since    string   // the window's label, for the project form
+	Project  string   // the project filter, "" for all
+	Projects []string // every project with a lane in the window
+	Pie      tlPie    // the donut of the view; no slices when there is no time
+	Legend   []legendItem
+	Menu     servewebViewMenu
+	Height   int
+	AxisY    int
+	Ticks    []servewebTick
+	Width    int
+	LabelW   int
+	NowX     int
+	Groups   []servewebGroup
+	Lanes    []*servewebLane // the table fallback, in drawing order
+	Heads    []string        // the lane table's columns that have a figure in some lane
+	Cols     int             // the lane table's column count
+	Table    []tlTableGroup
+	Events   []servewebEvent
 }
 
 func webTimeline(w *serveWeb, c *webCtx) (any, error) {
@@ -161,64 +253,66 @@ func webTimeline(w *serveWeb, c *webCtx) (any, error) {
 			win = o
 		}
 	}
-	out := servewebLanes{Width: tlLabelW + tlPlotW, LabelW: tlLabelW, NowX: tlLabelW + tlPlotW}
-	if win != tlWindows[0] {
-		out.Query = "?since=" + win.Label
-	}
-	for _, o := range tlWindows {
-		out.Links = append(out.Links, servewebWindowLink{o.Label, "/timeline?since=" + o.Label, o == win})
-	}
-	lanes, err := tlBuild(w, c, win.Span)
+	out := servewebLanes{Width: tlLabelW + tlPlotW, LabelW: tlLabelW, NowX: tlLabelW + tlPlotW, Since: win.Label}
+	view := loadView(c.Query.Get("view"), w.Activity)
+	out.Menu = viewMenuOf(c, view, "/timeline")
+	out.Menu.Events = tlEvents
+	lanes, quiet, err := tlBuild(c.Ctx, w.Store, w.Activity, c.Now, win.Span)
 	if err != nil {
 		return out, err
 	}
-	y := 0
-	for _, g := range tlSections(lanes) {
-		rows := g.Rows
-		grp := servewebGroup{Name: g.Name, Y: y + 14}
-		y += tlHeadH
-		for _, l := range rows {
-			l.Y = y
-			tlDraw(l, c.Now.Add(-win.Span), win.Span)
-			y += tlRowH
-		}
-		grp.Rows = rows
-		out.Groups = append(out.Groups, grp)
-		out.Lanes = append(out.Lanes, rows...)
+	out.Projects = tlProjects(lanes)
+	if p := c.Query.Get("project"); slices.Contains(out.Projects, p) {
+		out.Project = p
+		lanes = tlFilter(lanes, p)
+		quiet = tlFilter(quiet, p)
 	}
+	tlLinks(&out, win)
+	var y int
+	out.Groups, out.Lanes, y = tlLayout(tlSections(lanes, quiet), c.Now.Add(-win.Span), win.Span, view)
 	out.AxisY, out.Height = y, y+tlAxisH
+	out.Pie = tlPieOf(out.Lanes, view)
+	out.Legend = tlLegend(out.Pie, view)
+	out.Heads, out.Table = tlTable(out.Groups)
+	out.Cols = len(out.Heads) + 1
 	out.Ticks = tlTicks(c.Now, win.Span)
 	evs, err := w.Store.Timeline(c.Ctx, store.TimelineQuery{Since: c.Now.Add(-servewebSince), Limit: servewebRowCap})
+	out.Events = tlEventRows(evs)
+	return out, err
+}
+
+// tlEventRows are the rows of the events table.
+func tlEventRows(evs []model.TimelineEvent) (out []servewebEvent) {
 	for _, e := range evs {
 		line := servewebText(e.Line, servewebTextLimit)
 		if e.Kind == "turn_end" { // the agent's last words come from its transcript
 			line = "turn ended"
 		}
-		out.Events = append(out.Events, servewebEvent{e.At.UTC().Format("01-02 15:04:05"), servewebText(timelineWho(e), 12), servewebText(e.Kind, 30), line})
+		out = append(out, servewebEvent{e.At.UTC().Format("01-02 15:04:05"), servewebText(timelineWho(e), 12), servewebText(e.Kind, 30), line})
 	}
-	return out, err
+	return out
 }
 
 // tlBuild makes one lane per task and per session without a task: the spans
 // come from `curia time`'s own classifier, the markers from the timeline's
 // events, the group from the task's derived status.
-func tlBuild(w *serveWeb, c *webCtx, span time.Duration) ([]*servewebLane, error) {
-	cards, err := taskCards(c.Ctx, w.Store, c.Now)
+func tlBuild(ctx context.Context, st *store.Store, act config.Activity, now time.Time, span time.Duration) (drawn, quiet []*servewebLane, err error) {
+	cards, err := taskCards(ctx, st, now)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	since := c.Now.Add(-span)
-	items, err := activityItems(c.Ctx, w.Store, c.Now, since, activityRulesFor(w.Activity.Rules), max(cmp.Or(w.Activity.IdleCap, 30*time.Minute), time.Minute), w.Activity.TaskTypes, activityOpts{})
+	since := now.Add(-span)
+	items, err := activityItems(ctx, st, now, since, activityRulesFor(act.Rules), max(cmp.Or(act.IdleCap, 30*time.Minute), time.Minute), act.TaskTypes, activityOpts{})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	evs, err := w.Store.Timeline(c.Ctx, store.TimelineQuery{Since: since, Limit: 1000})
+	evs, err := st.Timeline(ctx, store.TimelineQuery{Since: since, Limit: 1000})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	agents, err := w.Store.ListSubagents(c.Ctx)
+	agents, err := st.ListSubagents(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	byKey, lanes := tlLanes(cards, items, agents)
 	for _, e := range evs {
@@ -230,10 +324,21 @@ func tlBuild(w *serveWeb, c *webCtx, span time.Duration) ([]*servewebLane, error
 			tlMark(l, e, since, span)
 		}
 	}
-	// A task with nothing in the window is shown only while it needs attention.
-	return slices.DeleteFunc(lanes, func(l *servewebLane) bool {
-		return len(l.spans) == 0 && len(l.fails) == 0 && len(l.Marks) == 0 && !slices.Contains(tlGroups[:4], l.Group)
-	}), nil
+	drawn, quiet = tlSplitQuiet(lanes)
+	return drawn, quiet, nil
+}
+
+// tlSplitQuiet splits off the lanes with nothing in the window (no span, failure or
+// marked event): they are not drawn, and their group's note counts them.
+func tlSplitQuiet(lanes []*servewebLane) (drawn, quiet []*servewebLane) {
+	for _, l := range lanes {
+		if len(l.spans) == 0 && len(l.fails) == 0 && len(l.Marks) == 0 {
+			quiet = append(quiet, l)
+		} else {
+			drawn = append(drawn, l)
+		}
+	}
+	return drawn, quiet
 }
 
 // tlLanes makes the task lanes, then a lane per session without a task and
@@ -244,7 +349,7 @@ func tlLanes(cards []task.Card, items []activityItem, agents map[string][]model.
 	var lanes, loose []*servewebLane
 	for _, k := range cards {
 		g := tlGroupOf(k.Status, len(k.WaitingOn) > 0)
-		l := &servewebLane{Group: g, Label: servewebText(k.Task.ID+" "+k.Task.Title, 40)}
+		l := &servewebLane{Group: g, Label: servewebText(k.Task.ID+" "+k.Task.Title, tlLabelMax), Title: servewebText(k.Task.ID+" "+k.Task.Title+" ("+string(k.Status)+")", servewebTextLimit), Repo: ui.RepoName(k.Task.Repo)}
 		byKey[k.Task.ID] = l
 		lanes = append(lanes, l)
 	}
@@ -253,7 +358,7 @@ func tlLanes(cards []task.Card, items []activityItem, agents map[string][]model.
 		if byKey[key] == nil || key == "" {
 			key = it.s.ID
 			if byKey[key] == nil {
-				byKey[key] = &servewebLane{Group: tlGroups[6], Label: sessionLabel(it.s), Title: shortSessionID(it.s.ID), Project: servewebProject(it.s), key: servewebProject(it.s) + "\x00" + it.s.Branch}
+				byKey[key] = &servewebLane{Group: tlGroups[6], Label: sessionLabel(it.s), Title: shortSessionID(it.s.ID), Project: servewebProject(it.s), Repo: servewebProject(it.s), key: servewebProject(it.s) + "\x00" + it.s.Branch}
 				loose = append(loose, byKey[key])
 			}
 		}
@@ -268,9 +373,9 @@ func tlLanes(cards []task.Card, items []activityItem, agents map[string][]model.
 
 // tlAddSubLanes gives a session's lane one lane per sub-agent that ran in the window.
 func tlAddSubLanes(kids map[*servewebLane][]*servewebLane, parent *servewebLane, it activityItem, rows []model.Subagent) {
-	for id, sp := range it.agents {
-		if len(sp) > 0 {
-			kids[parent] = append(kids[parent], tlSubLane(it.s, id, sp, rows))
+	for id, at := range it.agents {
+		if len(at.Spans) > 0 {
+			kids[parent] = append(kids[parent], tlSubLane(it.s, id, at, rows))
 		}
 	}
 }
@@ -283,7 +388,7 @@ func tlWithSubLanes(lanes []*servewebLane, kids map[*servewebLane][]*servewebLan
 		out = append(out, l)
 		slices.SortFunc(kids[l], func(a, b *servewebLane) int { return a.spans[0].Start.Compare(b.spans[0].Start) })
 		for _, k := range kids[l] {
-			k.Group, k.Project = l.Group, l.Project
+			k.Group, k.Project, k.Repo = l.Group, l.Project, l.Repo
 			out = append(out, k)
 		}
 	}
@@ -293,17 +398,20 @@ func tlWithSubLanes(lanes []*servewebLane, kids map[*servewebLane][]*servewebLan
 // tlSubLane is one sub-agent's lane under its session's: its label is the
 // description it was given, else its type, else its id; the lane links to its
 // conversation on the Code panel.
-func tlSubLane(s model.Session, id string, spans []usage.Span, rows []model.Subagent) *servewebLane {
-	l := &servewebLane{Sub: true, Title: id, spans: spans, Href: "/code/" + url.PathEscape(s.ID) + "?agent=" + url.QueryEscape(id)}
-	label := shortSessionID(id)
+func tlSubLane(s model.Session, id string, at usage.ActivityTime, rows []model.Subagent) *servewebLane {
+	l := &servewebLane{Sub: true, Title: id, spans: at.Spans, fails: at.Failed, Href: "/code/" + url.PathEscape(s.ID) + "?agent=" + url.QueryEscape(id)}
+	var desc, kind string
 	for _, r := range rows {
 		if r.AgentID == id {
-			label = cmp.Or(r.Description, r.AgentType, label)
+			desc, kind = r.Description, r.AgentType
 			l.Tokens = r.TokensIn + r.TokensOut
 			break
 		}
 	}
-	l.Label = servewebText(label, 40)
+	if desc == "" { // an old sub-agent has no linked row; Claude Code's meta file still names it
+		desc = transcript.SubagentDescription(s.TranscriptPath, id)
+	}
+	l.Label = servewebText(cmp.Or(desc, kind, shortSessionID(id)), tlLabelMax)
 	return l
 }
 
@@ -328,14 +436,22 @@ func tlGroupOf(st model.TaskStatus, blocked bool) string {
 // sessionLabel names a session by its repository, branch and tmux window; a
 // session with no repository is named by its short id (filepath.Base("") is ".").
 func sessionLabel(s model.Session) string {
-	name := shortSessionID(s.ID)
+	name := "session " + shortSessionID(s.ID)
 	if s.Repo != "" {
 		name = filepath.Base(s.Repo) + branchAt(s.Branch)
 	}
 	if s.TmuxWindow != "" {
 		name += " · " + s.TmuxWindow
 	}
-	return servewebText(name, 40)
+	return servewebText(name, tlLabelMax)
+}
+
+// sessionLabelAt tells same-named sessions apart by their start.
+func sessionLabelAt(s model.Session) string {
+	if s.StartedAt.IsZero() {
+		return sessionLabel(s)
+	}
+	return sessionLabel(s) + " · " + s.StartedAt.Local().Format("Jan 2 15:04")
 }
 
 func shortSessionID(id string) string { return id[:min(8, len(id))] }
@@ -351,7 +467,7 @@ func tlMark(l *servewebLane, e model.TimelineEvent, since time.Time, span time.D
 	case "ticket_raised":
 		class, l.Tickets = "ticket", l.Tickets+1
 	case string(model.StatusAnswered), string(model.StatusConfirmed), string(model.StatusOverridden):
-		class, l.Answers = "answer", l.Answers+1
+		class, l.Answers = e.Kind, l.Answers+1
 	case "review_opened":
 		class, l.Reviews = "review", l.Reviews+1
 	case "action_denied":
@@ -359,8 +475,10 @@ func tlMark(l *servewebLane, e model.TimelineEvent, since time.Time, span time.D
 	default:
 		return
 	}
-	l.Marks = append(l.Marks, servewebMark{X: tlX(e.At, since, span), Class: class})
+	l.Marks = append(l.Marks, servewebMark{X: tlX(e.At, since, span), Class: class, Times: tlClock(e.At)})
 }
+
+func tlClock(t time.Time) string { return t.Local().Format("15:04:05") }
 
 // tlLongCmd and tlLongBash are how long a tool call runs before its bar says
 // it is a command; a Bash call is one sooner.
@@ -369,12 +487,13 @@ const (
 	tlLongBash = 30 * time.Second
 )
 
-// tlClass is a span's bar class: a CI wait is ci; a Bash call in flight for
-// tlLongBash or more (whatever its class), or a test, build, git or other
-// tool call for tlLongCmd or more, is cmd; waiting on me is waiting.
+// tlClass is a span's bar class: a CI wait is ci; an unclassified Bash call of
+// tlLongBash or more, or another unclassified tool call of tlLongCmd or more,
+// is cmd; a test, build or version-control call keeps its class at every
+// length (D-46); waiting on me is waiting.
 // shortcut: a long MCP call also reads as a command; revisit if that misleads.
 func tlClass(s usage.Span) string {
-	if s.Bash && s.Class != usage.ClassCI && s.Class != usage.ClassWaitingTask && s.End.Sub(s.Start) >= tlLongBash {
+	if s.Bash && s.Class == usage.ClassOther && s.End.Sub(s.Start) >= tlLongBash {
 		return "cmd"
 	}
 	switch s.Class {
@@ -382,7 +501,7 @@ func tlClass(s usage.Span) string {
 		return "waiting"
 	case usage.ClassCI:
 		return "ci"
-	case usage.ClassTesting, usage.ClassBuilding, usage.ClassGit, usage.ClassOther:
+	case usage.ClassOther:
 		if s.End.Sub(s.Start) >= tlLongCmd {
 			return "cmd"
 		}
@@ -397,16 +516,15 @@ func tlClass(s usage.Span) string {
 func tlDraw(l *servewebLane, since time.Time, span time.Duration) {
 	slices.SortFunc(l.spans, func(a, b usage.Span) int { return a.Start.Compare(b.Start) })
 	var end time.Time
-	bar := func(a, b time.Time, class string) {
+	bar := func(a, b time.Time, class, kind string) {
 		if x0, x1 := tlX(a, since, span), tlX(b, since, span); x1 > x0 {
-			l.Bars = append(l.Bars, servewebBar{X: x0, W: x1 - x0, Y: l.Y + 4, Class: class})
+			l.Bars = append(l.Bars, servewebBar{X: x0, W: x1 - x0, Y: l.Y + 4, Class: class, Kind: kind})
 		}
 	}
 	for _, s := range l.spans {
 		class, d := tlClass(s), s.End.Sub(s.Start)
-		if l.Sub {
-			class = "working"
-		}
+		kind := tlFine(class, s)
+		l.addFine(kind, d)
 		switch class {
 		case "waiting":
 			l.Waiting += d
@@ -420,22 +538,90 @@ func tlDraw(l *servewebLane, since time.Time, span time.Duration) {
 			l.Working += d
 		}
 		if !end.IsZero() && s.Start.After(end) {
-			bar(end, s.Start, "idle")
+			bar(end, s.Start, "idle", "idle")
 			l.Idle += s.Start.Sub(end)
+			l.addFine("idle", s.Start.Sub(end))
 		}
-		bar(s.Start, s.End, class)
+		bar(s.Start, s.End, class, kind)
 		if s.End.After(end) {
 			end = s.End
 		}
 	}
 	for _, at := range l.fails {
 		l.Failed++
-		l.Marks = append(l.Marks, servewebMark{X: tlX(at, since, span), Class: "failed"})
+		l.Marks = append(l.Marks, servewebMark{X: tlX(at, since, span), Class: "failed", Times: tlClock(at)})
 	}
+	l.Marks = tlMergeMarks(l.Marks)
 	for i := range l.Marks {
-		l.Marks[i].Y = l.Y
+		l.Marks[i].X, l.Marks[i].Y = l.Marks[i].X-3, l.Y+19 // the 7px shape centered on its time, under the bar
 	}
 }
+
+func (l *servewebLane) addFine(kind string, d time.Duration) {
+	if l.Fine == nil {
+		l.Fine = map[string]time.Duration{}
+	}
+	l.Fine[kind] += d
+}
+
+// tlBuckets names each bar by what the view draws it as; a hidden state's bars are not drawn.
+func tlBuckets(l *servewebLane, t tlView) {
+	l.Bars = slices.DeleteFunc(l.Bars, func(b servewebBar) bool { _, shown := t.bucket(b.Kind); return !shown })
+	for i := range l.Bars {
+		l.Bars[i].Bucket, _ = t.bucket(l.Bars[i].Kind)
+	}
+}
+
+// tlMergeGap is how close, in pixels, two events of one kind draw as one (the shape is 7 wide).
+const tlMergeGap = 6
+
+// tlTitleTimes is how many times a merged mark's tooltip lists.
+const tlTitleTimes = 8
+
+// tlMergeMarks folds events of one kind closer than tlMergeGap into the first
+// of them; every mark gets a tooltip with its kind and the times, and a merged
+// one a count (MIT-539, MIT-544).
+func tlMergeMarks(marks []servewebMark) []servewebMark {
+	slices.SortStableFunc(marks, func(a, b servewebMark) int { return cmp.Or(cmp.Compare(a.Class, b.Class), cmp.Compare(a.X, b.X)) })
+	var out []servewebMark
+	for _, m := range marks {
+		if n := len(out); n > 0 && out[n-1].Class == m.Class && m.X-out[n-1].X < tlMergeGap {
+			out[n-1].N++
+			if out[n-1].N <= tlTitleTimes {
+				out[n-1].Times += ", " + m.Times
+			}
+			continue
+		}
+		m.N = 1
+		out = append(out, m)
+	}
+	for i := range out {
+		label := tlEventLabel(out[i].Class)
+		out[i].Title = label + " " + out[i].Times
+		if out[i].N > 1 {
+			out[i].Title = strconv.Itoa(out[i].N) + "x " + label + ": " + out[i].Times
+			if out[i].N > tlTitleTimes {
+				out[i].Title += " ..."
+			}
+		}
+	}
+	return out
+}
+
+func tlEventLabel(class string) string {
+	for _, e := range tlEvents {
+		if e.Class == class {
+			return e.Label
+		}
+	}
+	return class
+}
+
+// RailY is the y of the thin line the lane's events sit on.
+func (l *servewebLane) RailY() int { return l.Y + 22 }
+
+// PlotW is the width of the plot area.
+func (servewebLanes) PlotW() int { return tlPlotW }
 
 // WorkingT, WaitingT and IdleT are the lane's durations as `curia time` prints them.
 func (l *servewebLane) WorkingT() string { return usage.ActivityDuration(l.Working) }
@@ -452,3 +638,184 @@ func (l *servewebLane) TokensT() string {
 	}
 	return usage.TokensCell(int(min(l.Tokens, 1<<31-1)), true)
 }
+
+// tlLinks sets the panel's query and the window links; both keep the project.
+func tlLinks(out *servewebLanes, win tlWindow) {
+	q := url.Values{}
+	if win != tlWindows[0] {
+		q.Set("since", win.Label)
+	}
+	if out.Project != "" {
+		q.Set("project", out.Project)
+	}
+	if len(q) > 0 {
+		out.Query = "?" + q.Encode()
+	}
+	for _, o := range tlWindows {
+		q.Set("since", o.Label)
+		out.Links = append(out.Links, servewebWindowLink{o.Label, "/timeline?" + q.Encode(), o == win})
+	}
+}
+
+// tlProjects are the projects the filter offers, sorted; a task without a repository has none.
+func tlProjects(lanes []*servewebLane) []string {
+	var out []string
+	for _, l := range lanes {
+		if l.Repo != "" && !slices.Contains(out, l.Repo) {
+			out = append(out, l.Repo)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// tlFilter keeps the lanes of one project.
+func tlFilter(lanes []*servewebLane, project string) []*servewebLane {
+	return slices.DeleteFunc(slices.Clone(lanes), func(l *servewebLane) bool { return l.Repo != project })
+}
+
+// tlPieSlice is one bucket's share of the agents' time, in whole percent.
+type tlPieSlice struct {
+	ID, Label       string
+	Def             string // what the state means, shown beside the share
+	Pct, Gap, Start int    // Gap is 100-Pct, Start the percent where the slice begins
+	Zero            bool   // no time: listed last and muted
+}
+
+// tlPie is the share of agent time per bucket; Slices is empty when there is none.
+type tlPie struct{ Slices []tlPieSlice }
+
+// tlPieOf shares the time of the shown lanes among the view's buckets, in whole
+// percents that add up to 100 (largest remainder), largest first, ties by
+// name; a bucket with no time comes last.
+func tlPieOf(lanes []*servewebLane, t tlView) tlPie {
+	dur := map[string]int64{}
+	var total int64
+	for _, l := range lanes {
+		if l.Sub {
+			continue
+		}
+		for fine, d := range l.Fine {
+			if id, shown := t.bucket(fine); shown {
+				dur[id] += int64(d)
+				total += int64(d)
+			}
+		}
+	}
+	if total <= 0 {
+		return tlPie{}
+	}
+	parts := make([]tlPieSlice, 0, len(t.Res.Buckets))
+	for _, it := range legendOf(t, dur) {
+		parts = append(parts, tlPieSlice{ID: it.ID, Label: it.Label, Def: it.Def, Zero: it.Zero})
+	}
+	rem := make([]int64, len(parts))
+	sum := 0
+	for i := range parts {
+		d := dur[parts[i].ID]
+		parts[i].Pct, rem[i] = int(d*100/total), d*100%total
+		sum += parts[i].Pct
+	}
+	for ; sum < 100; sum++ {
+		best := 0
+		for i := range rem {
+			if rem[i] > rem[best] {
+				best = i
+			}
+		}
+		parts[best].Pct++
+		rem[best] = -1
+	}
+	at := 0
+	for i := range parts {
+		parts[i].Start, parts[i].Gap, at = at, 100-parts[i].Pct, at+parts[i].Pct
+	}
+	return tlPie{Slices: parts}
+}
+
+// tlLegend is the key under the title: the pie's order, or the tree's when there is no time.
+func tlLegend(p tlPie, t tlView) []legendItem {
+	if len(p.Slices) == 0 {
+		out := make([]legendItem, len(t.Res.Buckets))
+		for i, b := range t.Res.Buckets {
+			out[i] = legendItem{ID: b.ID, Label: b.Label, Def: b.Def}
+		}
+		return out
+	}
+	out := make([]legendItem, len(p.Slices))
+	for i, s := range p.Slices {
+		out[i] = legendItem{s.ID, s.Label, s.Def, s.Zero}
+	}
+	return out
+}
+
+// tlCols are the lane table's figure columns, in order.
+var tlCols = []struct {
+	Head string
+	Val  func(*servewebLane) string
+}{
+	{"Working", (*servewebLane).WorkingT},
+	{"Running a command", (*servewebLane).CmdT},
+	{"Waiting on CI", (*servewebLane).CIT},
+	{"Waiting on you", (*servewebLane).WaitingT},
+	{"Waiting on a task", (*servewebLane).TaskT},
+	{"Idle", (*servewebLane).IdleT},
+	{"Failed", func(l *servewebLane) string { return strconv.Itoa(l.Failed) }},
+	{"Sub-agent tokens", (*servewebLane).TokensT},
+	{"Tickets", func(l *servewebLane) string { return strconv.Itoa(l.Tickets) }},
+	{"Answers", func(l *servewebLane) string { return strconv.Itoa(l.Answers) }},
+	{"Reviews", func(l *servewebLane) string { return strconv.Itoa(l.Reviews) }},
+}
+
+type tlCell struct {
+	V    string
+	Zero bool // shown as a dash
+}
+
+type tlRow struct {
+	Label, Title string
+	Sub          bool
+	Cells        []tlCell
+}
+
+type tlTableGroup struct {
+	Name  string
+	Rows  []tlRow
+	Quiet []string // the lanes not drawn, "id title"
+}
+
+// tlTable is the lane table: one section per group, a dash for nothing, and no
+// column that is nothing in every lane.
+func tlTable(groups []servewebGroup) ([]string, []tlTableGroup) {
+	var keep []int
+	for i, c := range tlCols {
+		if slices.ContainsFunc(groups, func(g servewebGroup) bool {
+			return slices.ContainsFunc(g.Rows, func(l *servewebLane) bool { return !tlZero(c.Val(l)) })
+		}) {
+			keep = append(keep, i)
+		}
+	}
+	heads := make([]string, len(keep))
+	for j, i := range keep {
+		heads[j] = tlCols[i].Head
+	}
+	out := make([]tlTableGroup, 0, len(groups))
+	for _, g := range groups {
+		tg := tlTableGroup{Name: g.Name}
+		for _, l := range g.Quiet {
+			tg.Quiet = append(tg.Quiet, cmp.Or(l.Title, l.Label))
+		}
+		for _, l := range g.Rows {
+			r := tlRow{Label: l.Label, Title: cmp.Or(l.Title, l.Label), Sub: l.Sub}
+			for _, i := range keep {
+				v := tlCols[i].Val(l)
+				r.Cells = append(r.Cells, tlCell{V: v, Zero: tlZero(v)})
+			}
+			tg.Rows = append(tg.Rows, r)
+		}
+		out = append(out, tg)
+	}
+	return heads, out
+}
+
+func tlZero(v string) bool { return v == "" || v == "0" || v == "0m" || v == "0 tok" }

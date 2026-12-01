@@ -84,8 +84,24 @@ func TestSendQueuesAndDelivers(t *testing.T) {
 	}
 }
 
+// readDialogScreen is a pane that must refuse typed lines (a dialog is open).
+var readDialogScreen = strings.Replace(decideIdleScreen, "auto mode on", "Esc to cancel", 1)
+
+// A working agent whose pane shows an empty input box takes the owner's line mid-turn.
+func TestSendToWorkingSessionTypesAtAnEmptyBox(t *testing.T) {
+	db, fake := readHome(t, []string{"%1"}, readSession("t1", model.StateWorking, "%1"))
+	out, err := readRun(t, "", "send", "%1", "hello")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := sendOne(t, db); m.Status != model.MsgDelivered || len(sendTyped(fake)) != 1 || out != "M-1 delivered (send_keys)\n" {
+		t.Errorf("status %s typed %q stdout %q, want delivered", m.Status, sendTyped(fake), out)
+	}
+}
+
 func TestSendToWorkingSessionQueues(t *testing.T) {
 	db, fake := readHome(t, []string{"%1"}, readSession("t1", model.StateWorking, "%1"))
+	fake.Screen = readDialogScreen // a dialog on screen: typing would answer it, so the line waits
 	out, err := readRun(t, "", "send", "%1", "hello")
 	if err != nil {
 		t.Fatal(err)
@@ -96,7 +112,7 @@ func TestSendToWorkingSessionQueues(t *testing.T) {
 	if typed := sendTyped(fake); len(typed) != 0 {
 		t.Errorf("typed %q, want nothing", typed)
 	}
-	if !strings.HasPrefix(out, "M-1 queued: agent is working") || !strings.Contains(out, "check_messages") {
+	if !strings.HasPrefix(out, "M-1 queued: a dialog or menu is open") || !strings.Contains(out, "check_messages") {
 		t.Errorf("stdout = %q, want the queued note", out)
 	}
 }

@@ -144,8 +144,8 @@ func (s *Store) migrate(ctx context.Context) error {
 		return err
 	}
 
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
+	tx, err := s.beginMigration(ctx, names)
+	if err != nil || tx == nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
@@ -171,6 +171,29 @@ func (s *Store) migrate(ctx context.Context) error {
 		}
 	}
 	return tx.Commit()
+}
+
+// migrationWait bounds how long an opener waits for another's migration. A
+// fresh file's migration reparses the schema after every ALTER and takes
+// about a second of CPU (several under -race or load), longer than the
+// busyTimeout a single write may wait; so the wait is renewed while the
+// holder is still migrating.
+const migrationWait = time.Minute
+
+// beginMigration begins the migration transaction. When the writer lock is
+// busy past busyTimeout it checks whether the holder has finished the work
+// (then it returns a nil Tx) and otherwise waits again, until migrationWait.
+func (s *Store) beginMigration(ctx context.Context, names []string) (*sql.Tx, error) {
+	deadline := time.Now().Add(migrationWait)
+	for {
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err == nil || (!errors.Is(err, errWriterLockTimeout) && !isBusy(err)) || time.Now().After(deadline) {
+			return tx, err
+		}
+		if todo, perr := pending(ctx, s.db, names); perr != nil || len(todo) == 0 {
+			return nil, perr
+		}
+	}
 }
 
 // dbtx is satisfied by both *sql.DB and *sql.Tx.
@@ -312,7 +335,7 @@ SELECT COALESCE(id, ''), COALESCE(agent, ''), COALESCE(tmux_pane, ''), COALESCE(
   started_at, updated_at, transcript_offset, COALESCE(task_id, ''), COALESCE(worktree, ''),
   COALESCE(team_id, ''), COALESCE(team_role, ''), COALESCE(team_member, ''), COALESCE(tmux_socket, ''),
   COALESCE(end_reason, ''), cost_usd, cache_expires_at, COALESCE(cache_rebuild_usd, 0),
-  COALESCE(recache_tokens, 0), COALESCE(checked_cwd, ''), COALESCE(mode, ''), mode_until, COALESCE(rc, ''), COALESCE(rc_how, ''), rc_checked_at, COALESCE(mode_root, '')
+  COALESCE(recache_tokens, 0), COALESCE(checked_cwd, ''), COALESCE(mode, ''), mode_until, COALESCE(rc, ''), COALESCE(rc_how, ''), rc_checked_at, COALESCE(mode_root, ''), CASE WHEN kind = 'app' THEN kind ELSE '' END
 FROM sessions`
 
 // GetSession returns the session with the given id, and false if there is none.
@@ -374,7 +397,7 @@ func scanSession(sc scanner) (model.Session, error) {
 		&sess.Repo, &sess.Branch, &sess.State, &sess.Model, &sess.ContextUsed, &sess.ContextMax,
 		&sess.SubagentsActive, &sess.LastUpdate, &seen, &sess.TranscriptPath, &started, &updated,
 		&sess.TranscriptOffset, &sess.TaskID, &sess.Worktree, &sess.TeamID, &sess.TeamRole, &sess.TeamMember,
-		&sess.Socket, &sess.EndReason, &cost, &cache, &sess.CacheRebuildUSD, &sess.CacheRecacheTokens, &sess.CheckedCwd, &sess.Mode, &modeUntil, &sess.RC, &sess.RCHow, &rcAt, &sess.ModeRoot)
+		&sess.Socket, &sess.EndReason, &cost, &cache, &sess.CacheRebuildUSD, &sess.CacheRecacheTokens, &sess.CheckedCwd, &sess.Mode, &modeUntil, &sess.RC, &sess.RCHow, &rcAt, &sess.ModeRoot, &sess.Kind)
 	if err != nil {
 		return model.Session{}, err
 	}

@@ -3,13 +3,16 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -24,6 +27,7 @@ import (
 const (
 	webLinkTTL   = 60 * time.Second // how long a login link works
 	webServeWait = 5 * time.Second  // how long to wait for a started serve to answer
+	webStopWait  = 10 * time.Second // how long a stopped serve may take to go (serve's own shutdown limit is 5 s)
 	// serveDetachedEnv tells `curia serve` it was started by `curia web`, which passed the user guard
 	// itself; setsid leaves the child with no terminal for serve's own check.
 	serveDetachedEnv = "CURIA_SERVE_DETACHED"
@@ -111,10 +115,19 @@ func runWeb(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
-// webEnsureServe returns once something answers on addr, starting curia serve if nothing does.
+// webEnsureServe returns once a curia serve of this build answers on addr: it starts curia serve if nothing
+// answers, and restarts one that answers with another build (a serve older than this binary, or one that
+// predates /buildinfo), so a reinstall is not served by a stale process.
 func webEnsureServe(ctx context.Context, cfg config.Config, addr string) error {
 	if webAnswers(ctx, addr) {
-		return nil
+		if build, ok := webServeBuild(ctx, addr); ok && build == buildStamp {
+			_, _ = fmt.Fprintf(os.Stderr, "curia web: curia serve on %s is this build; reusing it\n", addr)
+			return nil
+		}
+		_, _ = fmt.Fprintf(os.Stderr, "curia web: curia serve on %s is another build; restarting it\n", addr)
+		if err := webStopServe(addr); err != nil {
+			return fmt.Errorf("curia web: could not stop the old curia serve: %w", err)
+		}
 	}
 	logPath := filepath.Join(filepath.Dir(cfg.DBPath), "serve.log")
 	if err := webSpawn(logPath); err != nil {
@@ -126,6 +139,67 @@ func webEnsureServe(ctx context.Context, cfg config.Config, addr string) error {
 		}
 	}
 	return fmt.Errorf("curia web: curia serve did not answer on %s within %s (see %s)", addr, webServeWait, logPath)
+}
+
+// webServeBuild is the build stamp the serve on addr reports, and whether it reports one (a serve older
+// than /buildinfo does not); tests replace it.
+var webServeBuild = webServeBuildFetch
+
+func webServeBuildFetch(ctx context.Context, addr string) (string, bool) {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/buildinfo", nil)
+	if err != nil {
+		return "", false
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "", false
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var v struct {
+		Build string `json:"build"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 1<<10)).Decode(&v) != nil {
+		return "", false
+	}
+	return v.Build, true
+}
+
+// webStopServe stops the curia serve on addr the way serve stops on SIGTERM and waits until it no longer
+// answers. shortcut: the pid is the one lsof names as listening on addr; it is not checked beyond that,
+// and this process is never signaled.
+var webStopServe = func(addr string) error {
+	pid, err := webListenerPID(addr)
+	if err != nil {
+		return err
+	}
+	if err = syscall.Kill(pid, syscall.SIGTERM); err != nil {
+		return err
+	}
+	for deadline := time.Now().Add(webStopWait); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		if !webAnswers(context.Background(), addr) {
+			return nil
+		}
+	}
+	return fmt.Errorf("process %d did not stop within %s; stop it by hand: kill %d", pid, webStopWait, pid)
+}
+
+// webListenerPID is the pid of the process listening on addr.
+func webListenerPID(addr string) (int, error) {
+	out, err := exec.Command("/usr/sbin/lsof", "-nP", "-t", "-sTCP:LISTEN", "-iTCP@"+addr).Output()
+	if err != nil {
+		return 0, fmt.Errorf("could not find the process on %s: %w", addr, err)
+	}
+	fields := strings.Fields(string(out))
+	if len(fields) == 0 {
+		return 0, fmt.Errorf("nothing is listening on %s", addr)
+	}
+	pid, err := strconv.Atoi(fields[0])
+	if err != nil || pid <= 1 || pid == os.Getpid() {
+		return 0, fmt.Errorf("refusing to signal pid %q on %s", fields[0], addr)
+	}
+	return pid, nil
 }
 
 func webAnswers(ctx context.Context, addr string) bool {

@@ -4,13 +4,12 @@ import (
 	"errors"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/ZachFara/curia/internal/fleet"
 	"github.com/ZachFara/curia/internal/model"
-	"github.com/ZachFara/curia/internal/store"
 	"github.com/ZachFara/curia/internal/task"
 	"github.com/ZachFara/curia/internal/ui"
 )
@@ -31,6 +30,7 @@ type servewebTodaySection struct {
 	Count   int // all the section's items; Rows may be capped
 	More    int // items left out of Rows, shown as a link to the board
 	Note    string
+	Solo    string // the repo every row shares: its column is hidden
 }
 
 // servewebTodayNext caps Up next: Today is a glance, the board holds the rest.
@@ -52,7 +52,7 @@ var (
 )
 
 // servewebTodayCard is the "While you were away" card: the text `curia back` prints.
-type servewebTodayCard struct{ ID, Text string }
+type servewebTodayCard = todayCard
 
 type servewebToday struct {
 	Card     *servewebTodayCard
@@ -67,9 +67,9 @@ type servewebToday struct {
 // in the store, so they are not shown.
 func webToday(w *serveWeb, c *webCtx) (any, error) {
 	card, cerr := webTodayCard(w, c)
-	cards, err := taskCards(c.Ctx, w.Store, c.Now)
-	l := taskTodayOf(cards, c.Now.Add(-servewebSince))
-	agents, aerr := webTodayAgents(w, c)
+	info, err := todayData(c.Ctx, w.Store, c.Now)
+	l := info.Lists
+	agents := webTodayAgents(info, c.Now)
 	out := []servewebTodaySection{agents[0]} // what is running comes first
 	for _, s := range []struct {
 		head  string
@@ -94,62 +94,45 @@ func webToday(w *serveWeb, c *webCtx) (any, error) {
 		}
 		out = append(out, sec)
 	}
-	return servewebToday{card, append(out, agents[1])}, errors.Join(err, aerr, cerr)
+	out = append(out, agents[1])
+	for i := range out {
+		out[i].Solo = webSoloRepo(out[i].Rows)
+	}
+	return servewebToday{card, out}, errors.Join(err, cerr)
 }
 
 // webTodayAgents lists the agents working now and those that ended since yesterday.
-func webTodayAgents(w *serveWeb, c *webCtx) ([]servewebTodaySection, error) {
-	ss, err := w.Store.ListSessions(c.Ctx, store.ListFilter{IncludeEnded: true})
-	now, done := servewebTodaySection{Heading: "Agents now"}, servewebTodaySection{Heading: "Agents finished since yesterday"}
-	var longest *model.Session // the owner's item waiting longest (MIT-462)
-	for i := range ss {
-		if servewebNeedsYou(ss[i]) && (longest == nil || ss[i].UpdatedAt.Before(longest.UpdatedAt)) {
-			longest = &ss[i]
-		}
+func webTodayAgents(info todayInfo, now time.Time) []servewebTodaySection {
+	cur, done := servewebTodaySection{Heading: "Agents now"}, servewebTodaySection{Heading: "Agents finished since yesterday"}
+	if info.Longest != nil {
+		cur.Note = servewebText("Longest wait: "+sessionLabel(*info.Longest)+", waiting "+ui.Age(info.Longest.UpdatedAt, now), 160)
 	}
-	if longest != nil {
-		now.Note = servewebText("Longest wait: "+sessionLabel(*longest)+", waiting "+ui.Age(longest.UpdatedAt, c.Now), 160)
-	}
-	for _, s := range fleet.RecentFirst(ss) {
-		sec := &now
-		switch {
-		case s.State == model.StateEnded && !s.UpdatedAt.Before(c.Now.Add(-servewebSince)):
-			sec = &done
-		case s.State != model.StateWorking && s.State != model.StateWaiting && s.State != model.StateNeedsDecision:
-			continue
-		}
-		if len(sec.Rows) < servewebColumnCap {
+	for _, g := range []struct {
+		sec *servewebTodaySection
+		ss  []model.Session
+	}{{&cur, info.Working}, {&done, info.Ended}} {
+		for _, s := range g.ss[:min(len(g.ss), servewebColumnCap)] {
 			_, label := ui.SessionGlyph(s)
 			title := s.TaskID
 			if title == "" { // no Curia task: the session's own last update says what it does
 				title = s.LastUpdate
 			}
-			sec.Rows = append(sec.Rows, servewebTodayRow{
+			g.sec.Rows = append(g.sec.Rows, servewebTodayRow{
 				sessionLabel(s), servewebText(title, servewebTextLimit), servewebText(ui.RepoName(s.Repo)+branchAt(s.Branch), 80), label,
 				"/session/" + url.PathEscape(s.ID),
 			})
 		}
+		g.sec.Count = len(g.sec.Rows)
 	}
-	now.Count, done.Count = len(now.Rows), len(done.Rows)
-	return []servewebTodaySection{now, done}, err
+	return []servewebTodaySection{cur, done}
 }
 
 // webTodayCard is the card to show: the ended away period the user has not
-// seen (the text `curia back` prints, from the same awaySummary), else, after
-// a gap of servewebAwayGap since the device's last visit, the same summary of
-// the gap. It marks nothing seen; dismissing does.
+// seen, else, after a gap of servewebAwayGap since the device's last visit,
+// the summary of the gap. It marks nothing seen; dismissing does.
 func webTodayCard(w *serveWeb, c *webCtx) (*servewebTodayCard, error) {
-	run, ok, err := w.Store.UnshownAway(c.Ctx)
-	if err != nil {
-		return nil, err
-	}
-	if ok {
-		if run.Summary == "" {
-			if err = awayFinish(c.Ctx, w.Store, &run); err != nil {
-				return nil, err
-			}
-		}
-		return &servewebTodayCard{"away", run.Summary}, nil
+	if card, err := todayAwayCard(c.Ctx, w.Store); err != nil || card != nil {
+		return card, err
 	}
 	servewebVisitsMu.Lock()
 	v := servewebVisits[c.Device]
@@ -162,13 +145,7 @@ func webTodayCard(w *serveWeb, c *webCtx) (*servewebTodayCard, error) {
 	if v.from.IsZero() || !c.Now.Before(v.until) {
 		return nil, nil
 	}
-	text, err := awaySummary(c.Ctx, w.Store, store.AwayRun{StartedAt: v.from, EndedAt: c.Now, EndsAt: c.Now.Add(time.Nanosecond)})
-	if err != nil {
-		return nil, err
-	}
-	lines := strings.Split(strings.TrimSpace(text), "\n")
-	// The first line names an away period and the last says how modes were restored: neither fits a plain gap.
-	return &servewebTodayCard{"gap", "Since your last visit, " + v.from.Local().Format("2006-01-02 15:04") + ".\n" + strings.Join(lines[1:len(lines)-1], "\n") + "\n"}, nil
+	return todayGapCard(c.Ctx, w.Store, v.from, c.Now)
 }
 
 func webTodayPrepareDismiss(_ *serveWeb, _ *webCtx, f url.Values) (string, error) {
@@ -193,4 +170,12 @@ func webTodayRunDismiss(w *serveWeb, c *webCtx, f url.Values) (string, error) {
 		err = w.Store.MarkAwayShown(c.Ctx, run.ID, c.Now)
 	}
 	return "Card hidden", err
+}
+
+// webSoloRepo is the repo all rows share, or "" when they differ or there are none.
+func webSoloRepo(rows []servewebTodayRow) string {
+	if len(rows) == 0 || slices.ContainsFunc(rows, func(r servewebTodayRow) bool { return r.Repo != rows[0].Repo }) {
+		return ""
+	}
+	return rows[0].Repo
 }

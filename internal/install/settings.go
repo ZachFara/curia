@@ -99,7 +99,7 @@ func withCurrent(entries []any, bin, ev string) ([]any, bool) {
 var toolRules = []string{
 	"mcp__curia__search_decisions", "mcp__curia__request_decision",
 	"mcp__curia__check_decision", "mcp__curia__withdraw_decision",
-	"mcp__curia__check_messages", "mcp__curia__complete_task", "mcp__curia__file_task", "mcp__curia__submit_review",
+	"mcp__curia__check_messages", "mcp__curia__complete_task", "mcp__curia__file_task", "mcp__curia__submit_review", "mcp__curia__update_task", "mcp__curia__file_tasks", "mcp__curia__save_project_description", "mcp__curia__review_checklist",
 	"mcp__curia__mark_ready", "mcp__curia__spawn_task", "mcp__curia__pause_task", "mcp__curia__resume_task",
 	"mcp__curia__clean_task", "mcp__curia__approve_review", "mcp__curia__push_branch", "mcp__curia__answer_decision",
 }

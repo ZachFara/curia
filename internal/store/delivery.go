@@ -50,17 +50,22 @@ const (
 // TypingClaimed when it may: sess has a pane, is idle or needs_decision
 // (never working or waiting, where typing could answer a permission prompt,
 // nor stale or ended) and has no subagent running.
-func typingRefusal(sess model.Session) TypingRefusal {
+//
+// midTurn (the user's own message, which Claude Code takes while it works)
+// lets a working session pass, and an idle one with subagents running: the
+// pane capture then decides whether anything is open on screen.
+func typingRefusal(sess model.Session, midTurn bool) TypingRefusal {
+	working := midTurn && sess.State == model.StateWorking
 	switch {
-	case sess.State == model.StateWorking:
+	case sess.State == model.StateWorking && !working:
 		return TypingWorking
 	case sess.State == model.StateWaiting:
 		return TypingWaiting
 	case sess.State == model.StateEnded:
 		return TypingEnded
-	case sess.Pane == "" || (sess.State != model.StateIdle && sess.State != model.StateNeedsDecision):
+	case sess.Pane == "" || (sess.State != model.StateIdle && sess.State != model.StateNeedsDecision && !working):
 		return TypingNoPane
-	case sess.SubagentsActive != 0:
+	case sess.SubagentsActive != 0 && !midTurn:
 		return TypingSubagents
 	}
 	return TypingClaimed
@@ -156,7 +161,7 @@ func (s *Store) ClaimTyping(ctx context.Context, id string, now time.Time) (Typi
 // longer be typed into (state, subagents, pane binding, a shared pane), or
 // TypingClaimed. A hook event that landed since the claim is seen. A row
 // gone, or bound to another pane now, is TypingNoPane.
-func (s *Store) StillTypable(ctx context.Context, sessionID, pane string) (TypingRefusal, error) {
+func (s *Store) StillTypable(ctx context.Context, sessionID, pane string, midTurn bool) (TypingRefusal, error) {
 	sess, found, err := getSession(ctx, s.db, sessionID)
 	switch {
 	case err != nil:
@@ -164,7 +169,7 @@ func (s *Store) StillTypable(ctx context.Context, sessionID, pane string) (Typin
 	case !found || sess.Pane != pane:
 		return TypingNoPane, nil
 	}
-	if why := typingRefusal(sess); why != TypingClaimed {
+	if why := typingRefusal(sess, midTurn); why != TypingClaimed {
 		return why, nil
 	}
 	shared, err := sharesPane(ctx, s.db, sess)
@@ -195,15 +200,15 @@ func claimRefusal(ctx context.Context, tx *sql.Tx, d model.Decision, sess model.
 	if d.Delivery != model.DeliveryQueued {
 		return TypingNotQueued, "", nil
 	}
-	return sessionRefusal(ctx, tx, sess)
+	return sessionRefusal(ctx, tx, sess, false)
 }
 
 // sessionRefusal is why nothing may be typed into sess now, inside tx, in
 // the typing path's order (typingRefusal, a shared pane, an unconfirmed
 // typed line), or TypingClaimed, and the id of the unconfirmed typed line
 // behind TypingUnsubmitted. Both ClaimTyping and ClaimMessageTyping use it.
-func sessionRefusal(ctx context.Context, tx *sql.Tx, sess model.Session) (TypingRefusal, string, error) {
-	if why := typingRefusal(sess); why != TypingClaimed {
+func sessionRefusal(ctx context.Context, tx *sql.Tx, sess model.Session, midTurn bool) (TypingRefusal, string, error) {
+	if why := typingRefusal(sess, midTurn); why != TypingClaimed {
 		return why, "", nil
 	}
 	if shared, err := sharesPane(ctx, tx, sess); err != nil || shared {

@@ -39,7 +39,7 @@ func (s *Store) ClaimRC(ctx context.Context, id string, now time.Time) (RCClaim,
 		c.Refusal, c.Blocker = TypingUnsubmitted, "/rc"
 		return c, nil
 	}
-	if c.Refusal, c.Blocker, err = sessionRefusal(ctx, tx, c.Session); err != nil {
+	if c.Refusal, c.Blocker, err = sessionRefusal(ctx, tx, c.Session, false); err != nil {
 		return RCClaim{}, fail("claim /rc for", id, err)
 	}
 	if c.Refusal != TypingClaimed {

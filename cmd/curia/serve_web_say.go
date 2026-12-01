@@ -156,6 +156,19 @@ func (w *serveWeb) spawnHeldSession(ctx context.Context, m model.Message, now ti
 	return servewebText(m.ID+" started an agent in a new window ("+pane.ID+")", 200)
 }
 
+// sayHeldMessages is the user's messages still held for a decision, as the Say page and the
+// dashboard's held view list them.
+func sayHeldMessages(ctx context.Context, st *store.Store, now time.Time) ([]model.Message, error) {
+	all, err := st.ListMessages(ctx, store.MessageFilter{Statuses: []model.MessageStatus{model.MsgHeld}})
+	var out []model.Message
+	for _, m := range all {
+		if m.Sender == model.SenderUser && now.Before(m.HoldUntil) {
+			out = append(out, m)
+		}
+	}
+	return out, err
+}
+
 // sayPage is the compose form and the held messages waiting for a decision.
 func (w *serveWeb) sayPage(ctx context.Context, now time.Time) (servewebSay, error) {
 	var p servewebSay
@@ -179,11 +192,8 @@ func (w *serveWeb) sayPage(ctx context.Context, now time.Time) (servewebSay, err
 		p.Targets = append(p.Targets, servewebTarget{c.Ref, l})
 		labels[c.Ref] = l
 	}
-	held, err := w.Store.ListMessages(ctx, store.MessageFilter{Statuses: []model.MessageStatus{model.MsgHeld}})
+	held, err := sayHeldMessages(ctx, w.Store, now)
 	for _, m := range held {
-		if m.Sender != model.SenderUser || !now.Before(m.HoldUntil) {
-			continue
-		}
 		ref := sayHeldRef(m)
 		p.Held = append(p.Held, servewebSayHeld{servewebText(m.ID, 20), ref, labels[ref], ui.Cell(sanitize.Line(m.Text, message.MaxText)), sayHeldWhy(m)})
 	}

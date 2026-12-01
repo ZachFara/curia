@@ -25,7 +25,7 @@ const (
 	// is hidden.
 	boardAllDone = "every task is done; D shows them"
 	// boardHelp is the status line when there is nothing else to say.
-	boardHelp = "h/l column  j/k move  enter jump  r ready/backlog  n spawn  D done  t back"
+	boardHelp = "h/l column  j/k move  enter jump  r ready/backlog  n spawn  D done  v table  t back"
 )
 
 // boardHeadings are the columns' headings, in boardStatuses order.
@@ -72,6 +72,9 @@ func (m BoardModel) textWidth() int {
 // wide reports whether the board is drawn as columns: five from
 // boardWideMin, six, done included, from boardDoneMin.
 func (m BoardModel) wide() bool {
+	if m.table {
+		return false
+	}
 	if m.showDone {
 		return m.textWidth() >= boardDoneMin
 	}
@@ -175,7 +178,7 @@ func (m BoardModel) listView(w int) []string {
 			if selected {
 				sel = len(lines)
 			}
-			text := cardMark(selected) + fit(cardID(c), idW, false) + "  " + fit(cardRepo(c), repoW, false) + "  " + cardBudget(c) + cardTitle(c) + cardFiledWhy(c)
+			text := cardMark(selected) + fit(cardID(c), idW, false) + "  " + fit(cardRepo(c), repoW, false) + "  " + cardBudget(c) + cardTitle(c) + cardFiledWhy(c) + m.cardAgents(c)
 			lines = append(lines, markCard(truncate(text, w), selected))
 		}
 	}
@@ -184,6 +187,14 @@ func (m BoardModel) listView(w int) []string {
 		lines = lines[first : first+room]
 	}
 	return lines
+}
+
+// cardAgents is "  2 agents" in the table (v), "" otherwise or with none.
+func (m BoardModel) cardAgents(c task.Card) string {
+	if !m.table || len(c.Sessions) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("  %d agents", len(c.Sessions))
 }
 
 // cardMark is the selection mark before a card.

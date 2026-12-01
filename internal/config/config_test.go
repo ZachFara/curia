@@ -352,7 +352,7 @@ max_age = "2h"
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Review != (config.Review{Approve: "pr", Remote: "up.stream_1", DiffTool: "delta"}) {
+	if c.Review.Approve != "pr" || c.Review.Remote != "up.stream_1" || c.Review.DiffTool != "delta" {
 		t.Errorf("review = %+v", c.Review)
 	}
 	if c.Ntfy.URL != "https://ntfy.sh" || c.Ntfy.Quiet != "22:00-07:00" ||
@@ -669,5 +669,12 @@ func TestWebWriteDefaultsOnAndFalseTurnsItOff(t *testing.T) {
 	off, _, err := config.Resolve(config.Options{UserPath: writeConfig(t, "[serve]\nweb_write = false\n")})
 	if err != nil || off.Serve.WebWrite {
 		t.Errorf("web_write = false: WebWrite = %v, err %v, want false", off.Serve.WebWrite, err)
+	}
+}
+
+func TestPinnedSkillsDefault(t *testing.T) {
+	got := config.Default().Review.PinnedSkills
+	if len(got) != 3 || got[0] != "code-review" || got[1] != "security-review" || got[2] != "simplify" {
+		t.Errorf("review.pinned_skills default = %v", got)
 	}
 }

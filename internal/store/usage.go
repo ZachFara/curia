@@ -263,6 +263,20 @@ func floatOrNull(v *float64) any {
 	return *v
 }
 
+// NewestCost is session id's newest cost sample, 0 when it has none.
+func (s *Store) NewestCost(ctx context.Context, id string) (float64, error) {
+	var cost float64
+	var at sql.NullString
+	err := s.db.QueryRowContext(ctx, newestCost, id).Scan(&cost, &at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fail("read newest cost", id, err)
+	}
+	return cost, nil
+}
+
 // addCost stores a cost sample unless it repeats the session's newest.
 func addCost(ctx context.Context, tx *sql.Tx, id string, at time.Time, cost float64) (int, error) {
 	var last float64

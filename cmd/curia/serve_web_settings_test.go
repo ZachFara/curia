@@ -23,14 +23,14 @@ func TestServewebSettingsBoolRowHasToggle(t *testing.T) {
 	cookie := f.login(f.device("phone"))
 	b := servewebGet(t, f, cookie, "/settings")
 	row := regexp.MustCompile(`(?s)<b>Show cost and tokens on board cards</b>.*?</tr>`).FindString(b)
-	if row == "" || webSettingsSelect.MatchString(row) || !strings.Contains(row, `<input type="checkbox" name="value"`) {
-		t.Errorf("web.board.cost row lacks a checkbox toggle: %q", row)
+	if row == "" || webSettingsSelect.MatchString(row) || !strings.Contains(row, `role="switch"`) {
+		t.Errorf("web.board.cost row lacks a switch: %q", row)
 	}
 	num := regexp.MustCompile(`(?s)<small>agent_retry\.backoff</small>.*?</tr>`).FindString(b)
 	if !strings.Contains(num, `<input type="text" name="value"`) {
 		t.Errorf("a duration row has no input: %q", num)
 	}
-	if !strings.Contains(b, "<h3>Web board</h3>") {
+	if !strings.Contains(b, "<h2>Web board</h2>") {
 		t.Error("settings are not grouped by plain section name")
 	}
 }
@@ -55,7 +55,7 @@ func TestServewebSettingsLabelAndHelpShown(t *testing.T) {
 	if !strings.Contains(b, "<b>Agents may answer decision tickets</b>") || !strings.Contains(b, "Off by default.") {
 		t.Error("agent.answer_ticket shows no plain label and help")
 	}
-	if !strings.Contains(b, "<h3>Retries</h3>") || !strings.Contains(b, "<h3>Agent permissions</h3>") {
+	if !strings.Contains(b, "<h2>Retries</h2>") || !strings.Contains(b, "<h2>Agent permissions</h2>") {
 		t.Error("groups have no plain headings")
 	}
 }

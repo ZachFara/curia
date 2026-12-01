@@ -869,6 +869,7 @@ func TestSayQueuedOutcomeSaysWhy(t *testing.T) {
 	s := saySession("S1", "%1", sayRepo, "main")
 	s.State = model.StateWorking
 	db, fake, _ := sayWorld(t, s)
+	fake.Screen = readDialogScreen
 	sayUseRouter(t, sayRouterNever(t))
 	out, _, err := sayRun(t, strings.NewReader(""), "@api-server", "use", "pnpm")
 	if err != nil {

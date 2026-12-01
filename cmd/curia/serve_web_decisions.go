@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -48,6 +49,8 @@ type servewebDecisions struct {
 	Summary string
 	Waiting []servewebWaiting
 	Rows    []servewebDecision
+	// Reused and AskedAny hide a column that is nothing on every row.
+	Reused, AskedAny bool
 }
 
 func webDecisions(w *serveWeb, c *webCtx) (any, error) {
@@ -56,8 +59,12 @@ func webDecisions(w *serveWeb, c *webCtx) (any, error) {
 	for _, r := range rows[:min(len(rows), servewebRowCap)] {
 		p.Rows = append(p.Rows, servewebDecision{
 			servewebText(r.ID, 20), servewebText(ui.DecisionLogStatus(r), 30), servewebText(r.Scope, 10), r.CreatedAt.UTC().Format("2006-01-02"),
-			ui.DecisionLogReuse(r, c.Now), fmt.Sprint(r.AskedAgain), servewebText(r.Question, servewebTextLimit), servewebText(r.Answer, 60),
+			ui.DecisionLogReuse(r, c.Now), fmt.Sprint(r.AskedAgain), servewebText(r.Question, servewebTextLimit), servewebText(r.Answer, servewebTextLimit),
 		})
+	}
+	slices.SortStableFunc(p.Rows, func(a, b servewebDecision) int { return cmp.Compare(b2i(b.Status == "open"), b2i(a.Status == "open")) })
+	for _, r := range p.Rows {
+		p.Reused, p.AskedAny = p.Reused || r.Reuse != "0", p.AskedAny || r.Asked != "0"
 	}
 	if err != nil {
 		return p, err
@@ -82,7 +89,7 @@ type webDecisionOption struct {
 type webDecisionPage struct {
 	Missing                                  string // why there is nothing to show
 	ID, Status, Mode, Reversibility, Scope   string
-	Repo, Session, SessionName               string
+	Repo, RepoShort, Session, SessionName    string // RepoShort is Repo cut in the middle; Repo shows on hover
 	Question, Context                        string
 	Options                                  []webDecisionOption
 	Recommendation, Rationale                string
@@ -256,7 +263,7 @@ func webDecisionView(d model.Decision, reuse int, last time.Time, asked int, now
 		Reversibility: string(d.Reversibility), Scope: string(d.Scope), Repo: servewebText(d.Repo, servewebTextLimit),
 		Session: servewebText(d.SessionID, 20), Question: sanitize.Block(d.Question, webDecisionBytes),
 		Context: sanitize.Block(d.Context, webDecisionBytes), Recommendation: servewebText(d.Recommendation, 40),
-		Rationale: sanitize.Block(d.Rationale, webDecisionBytes), Answer: servewebText(d.Answer, servewebTextLimit),
+		Rationale: sanitize.Block(d.Rationale, webDecisionBytes), Answer: sanitize.Block(d.Answer, webDecisionBytes),
 		AnswerReasoning: sanitize.Block(d.AnswerReasoning, webDecisionBytes), AnsweredVia: string(d.AnsweredVia),
 		Created: webWhen(d.CreatedAt), Answered: webWhen(d.AnsweredAt), Confirmed: webWhen(d.ConfirmedAt),
 		Superseded: webWhen(d.SupersededAt), SupersededBy: servewebText(d.SupersededBy, 20),
@@ -264,6 +271,7 @@ func webDecisionView(d model.Decision, reuse int, last time.Time, asked int, now
 		DiffersWhy: sanitize.Block(d.DiffersWhy, webDecisionBytes), Assumption: sanitize.Block(d.Assumption, webDecisionBytes),
 		Reuse: fmt.Sprintf("reused %d", reuse),
 	}
+	p.RepoShort = servewebMiddle(p.Repo, 20)
 	if reuse > 0 {
 		p.Reuse += " (last " + ui.Age(last, now) + " ago)"
 	}
@@ -277,10 +285,27 @@ func webDecisionView(d model.Decision, reuse int, last time.Time, asked int, now
 	return p
 }
 
+// servewebMiddle keeps the first and last keep runes of s around an ellipsis,
+// so a long project path shows its start and its end.
+func servewebMiddle(s string, keep int) string {
+	r := []rune(s)
+	if len(r) <= 2*keep+1 {
+		return s
+	}
+	return string(r[:keep]) + "…" + string(r[len(r)-keep:])
+}
+
 // webWhen is a timestamp for a page, empty when unset.
 func webWhen(t time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
 	return t.UTC().Format("2006-01-02 15:04")
+}
+
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }

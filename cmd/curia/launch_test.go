@@ -261,7 +261,7 @@ func TestLaunchRefusesTaskWithoutBranch(t *testing.T) {
 }
 
 func TestLaunchRejectsBadArguments(t *testing.T) {
-	db := testkit.HookHome(t)
+	db := testkit.HookHomeBare(t)
 	rec := launchRecord(t)
 	for _, args := range [][]string{
 		{"T-1;x"},

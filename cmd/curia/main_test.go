@@ -41,6 +41,10 @@ func TestMain(m *testing.M) {
 	if filepath.Base(os.Args[0]) == "docker" { // the test binary run as the docker wrapper (docker_test.go)
 		dockerWrapperMain(os.Args[1:])
 	}
+	if os.Getenv("CURIA_FAKE_CLAUDE") == "1" { // the test binary run as the claude an app session starts (serve_appsession_test.go)
+		fakeClaudeMain()
+		return
+	}
 	os.Exit(runGuarded(m))
 }
 

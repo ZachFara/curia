@@ -56,6 +56,9 @@ type Task struct {
 	AutoSpawnedAt time.Time
 	// CairnStatus is the Cairn status last written back for a cairn task ("" when none).
 	CairnStatus string
+	// Notes is the agents' log on the task (update_task); StartedAt is when an agent started a task it filed (zero when none).
+	Notes     string
+	StartedAt time.Time
 	// Points is the story-point estimate (Cairn allows one decimal); nil when none.
 	Points *float64
 }

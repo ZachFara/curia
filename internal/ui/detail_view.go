@@ -39,7 +39,7 @@ func (m DetailModel) View() string {
 	for m.height > 0 && len(out) < m.height-1 {
 		out = append(out, bodyLine{})
 	}
-	out = append(out, bodyLine{text: "enter pane · j/k scroll · esc back · read-only", kind: lineFaint})
+	out = append(out, bodyLine{text: "enter pane · a answer · A assign task · j/k scroll · esc back", kind: lineFaint})
 	clip := lipgloss.NewStyle().MaxWidth(w)
 	drawn := make([]string, len(out))
 	for i, l := range out {

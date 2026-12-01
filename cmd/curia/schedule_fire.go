@@ -92,6 +92,10 @@ func scheduleRecipients(sessions []model.Session, target string, aliases map[str
 			if s.Repo == "" || !strings.EqualFold(filepath.Base(s.Repo), sayUnalias(name, aliases)) {
 				continue
 			}
+		case "session":
+			if s.ID != name {
+				continue
+			}
 		case "task":
 			if s.TaskID != name {
 				continue

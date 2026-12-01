@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -31,6 +33,46 @@ const (
 // webTaskCosts is "$4.10 · 38m agent time" per task id over the last 24 hours, from the
 // queries the Charts page runs (cost samples are per session, sub-agents included).
 func webTaskCosts(ctx context.Context, st *store.Store, now time.Time) (map[string]string, error) {
+	if v, ok := webCostsCache.Load(st); ok {
+		e, _ := v.(webCostsEntry)
+		if time.Since(e.at) >= webCostsTTL {
+			webCostsRefresh(context.WithoutCancel(ctx), st, now)
+		}
+		return e.costs, nil
+	}
+	return webCostsLoad(ctx, st, now)
+}
+
+// MIT-570: the 24 hour cost query reads every recent event (about 200 ms on a busy store), so a
+// pages gets the last answer at once and an older one is recomputed in the background.
+const webCostsTTL = 30 * time.Second
+
+type webCostsEntry struct {
+	at    time.Time
+	costs map[string]string
+}
+
+var webCostsCache, webCostsRefreshing sync.Map // by *store.Store
+
+func webCostsLoad(ctx context.Context, st *store.Store, now time.Time) (map[string]string, error) {
+	costs, err := webTaskCostsRead(ctx, st, now)
+	if err == nil {
+		webCostsCache.Store(st, webCostsEntry{time.Now(), costs})
+	}
+	return costs, err
+}
+
+func webCostsRefresh(ctx context.Context, st *store.Store, now time.Time) {
+	if _, busy := webCostsRefreshing.LoadOrStore(st, true); busy {
+		return
+	}
+	go func() {
+		defer webCostsRefreshing.Delete(st)
+		_, _ = webCostsLoad(ctx, st, now)
+	}()
+}
+
+func webTaskCostsRead(ctx context.Context, st *store.Store, now time.Time) (map[string]string, error) {
 	cfg, err := loadConfig()
 	if err != nil {
 		return nil, err
@@ -67,7 +109,7 @@ func webTaskCosts(ctx context.Context, st *store.Store, now time.Time) (map[stri
 // webCostText is the cost cell of a row whose task is taskID.
 func webCostText(costs map[string]string, taskID string) string {
 	if taskID == "" {
-		return "no task linked"
+		return "" // no task: the table shows a dash
 	}
 	if s, ok := costs[taskID]; ok {
 		return s
@@ -133,8 +175,21 @@ type webReviewPage struct {
 	Assumptions, Blocking, Decided     []webReviewDecision
 	Pending                            bool
 	TitleChars, SummaryChars           int
-	TitleLong                          bool // the title runs over webTitleLimit
+	SummaryText                        string // SummaryChars with digit groups: "1,840"
+	TitleLong                          bool   // the title runs over webTitleLimit
 	Cost                               string
+	Evidence                           []webSkillEvidence
+	Skipped                            string // why the agent submitted without the skills the project requires
+	Skill                              *webSkillForm
+}
+
+// webCount writes n with a comma before every group of three digits.
+func webCount(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
 }
 
 func webReviewDecisions(ds []model.Decision) []webReviewDecision {
@@ -172,15 +227,20 @@ func webReviewOne(w *serveWeb, c *webCtx) (any, error) {
 		Cost: webCostText(costs, t.ID), ID: r.ID, Task: servewebText(t.ID, 20), Title: servewebText(t.Title, servewebTextLimit), Status: reviewsStatusText(r),
 		Tests: servewebText(reviewsTestsText(r), 30), TestsDetail: servewebText(r.TestsDetail, servewebTextLimit),
 		Summary: servewebText(r.Summary, webReviewSummaryLimit), PR: servewebText(r.PRURL, 200), Branch: servewebText(t.Branch, 100),
-		Pending:    r.Status == model.ReviewPending,
+		Pending: r.Status == model.ReviewPending, Skipped: servewebText(r.SkillsSkipped, 300),
 		TitleChars: utf8.RuneCountInString(t.Title), SummaryChars: utf8.RuneCountInString(r.Summary),
 	}
 	p.TitleLong = p.TitleChars > webTitleLimit
+	p.SummaryText = webCount(p.SummaryChars)
 	a, b, d := review.Split(ds, c.Now)
 	p.Assumptions, p.Blocking, p.Decided = webReviewDecisions(a), webReviewDecisions(b), webReviewDecisions(d)
 	stat, note, head := review.DiffStat(c.Ctx, t, gitops.StatWidth)
 	p.DiffStat, p.DiffNote, p.Head = stat, servewebText(note, 300), head
 	p.CI = webReviewFetchCI(c.Ctx, t, c.Now)
+	if p.Pending && r.SessionID != "" {
+		p.Evidence = skillEvidence(c, w.Store, t, r, head)
+		p.Skill = skillUI(c, w.skillChoices(c.Ctx), r.SessionID, true)
+	}
 	return p, nil
 }
 

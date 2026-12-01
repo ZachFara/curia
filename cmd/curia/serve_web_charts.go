@@ -4,9 +4,9 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"maps"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/ZachFara/curia/internal/model"
@@ -27,9 +27,11 @@ func init() {
 
 // webChart is one chart: a title and a bar per row.
 type webChart struct {
-	Title string
-	Bars  []webBar
-	Split []webSplitRow // set on the cost-split section, which is a table
+	Title     string
+	Note      string // one line under the title, e.g. what the figures leave out
+	Bars      []webBar
+	Split     []webSplitRow // set on the cost-split section, which is a table
+	SplitSubs bool          // some session had sub-agents: else their three columns are hidden
 }
 
 // webChartsView is the page: the bar charts, then the cost-per-day panel.
@@ -78,6 +80,7 @@ type webBar struct {
 	Label, Value string
 	Width        int
 	Title        string // the id behind a name, for the hover text
+	Note         string // a second, muted figure under the value
 }
 
 // webBarsOf scales the values so the largest fills 100 units; a positive
@@ -129,8 +132,61 @@ func webCharts(w *serveWeb, c *webCtx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	models, err := webModelChart(w, c)
+	if err != nil {
+		return nil, err
+	}
+	d.Charts = slices.Insert(d.Charts, 2, models) // after cost per session
 	d.Charts = append(d.Charts, split)
 	return d, nil
+}
+
+// webModelChart is the cost per model over the last day. A session's cost is
+// the statusline's whole-session figure and sub-agent dollars are not
+// recorded, so dollars go to the session's model and sub-agent tokens to the
+// sub-agent's own model (a model that only sub-agents used reads $0.00).
+func webModelChart(w *serveWeb, c *webCtx) (webChart, error) {
+	since := c.Now.Add(-24 * time.Hour)
+	cost, err := usageHistogram(c.Ctx, w.Store, c.Now, usageHistOpts{By: "session", Since: 24 * time.Hour})
+	if err != nil {
+		return webChart{}, err
+	}
+	sessions, err := w.Store.ListSessions(c.Ctx, store.ListFilter{IncludeEnded: true})
+	if err != nil {
+		return webChart{}, err
+	}
+	subs, err := w.Store.ListSubagents(c.Ctx)
+	if err != nil {
+		return webChart{}, err
+	}
+	return webModelBars(cost.Rows, sessions, subs, since), nil
+}
+
+func webModelBars(cost []usage.HistRow, sessions []model.Session, subs map[string][]model.Subagent, since time.Time) webChart {
+	names, usd, tok := usage.ModelSplit(cost, sessions, subs, since, webModelName)
+	vals := make([]float64, len(names))
+	for i, n := range names {
+		vals[i] = usd[n]
+	}
+	bars := webBarsOf(names, vals, func(v float64) string { return usage.CostCell(v, true) })
+	for i, n := range names {
+		if tok[n] > 0 && vals[i] == 0 {
+			bars[i].Value = "not priced"
+		}
+		if tok[n] > 0 {
+			bars[i].Note = usage.TokensCell(int(min(tok[n], 1<<31-1)), true) + " in sub-agents"
+		}
+	}
+	return webChart{Title: "Cost per model, last 24 hours", Note: "Sub-agent dollars count under their session's model; Curia records only their tokens.", Bars: bars}
+}
+
+// webModelName is a model id as a short name ("Opus 5.5"); no id reads "Unknown".
+func webModelName(id string) string {
+	if id == "" {
+		return "Unknown"
+	}
+	n := servewebModel(id)
+	return strings.ToUpper(n[:1]) + n[1:]
 }
 
 func webBarCharts(w *serveWeb, c *webCtx) (webChartsView, error) {
@@ -153,7 +209,7 @@ func webBarCharts(w *serveWeb, c *webCtx) (webChartsView, error) {
 	}
 	sessName := func(id string) string {
 		if s, ok := byID[id]; ok {
-			return sessionLabel(s)
+			return sessionLabelAt(s)
 		}
 		return shortSessionID(id)
 	}
@@ -177,10 +233,7 @@ func webBarCharts(w *serveWeb, c *webCtx) (webChartsView, error) {
 	for i, r := range act.Rows {
 		timeRows[i] = usage.HistRow{Key: r.Key, Value: r.AgentSecs}
 	}
-	dayLabels, dayVals := make([]string, len(daily.Buckets)), make([]float64, len(daily.Buckets))
-	for i, b := range daily.Buckets {
-		dayLabels[i], dayVals[i] = b.Start.Format("2006-01-02"), b.Value
-	}
+	dayLabels, dayVals := webSpendDays(daily.Buckets)
 	stack, err := webCostPerDay(w, c)
 	if err != nil {
 		return webChartsView{}, err
@@ -195,6 +248,16 @@ func webBarCharts(w *serveWeb, c *webCtx) (webChartsView, error) {
 	}, Stack: stack}, nil
 }
 
+// webSpendDays labels the days with spend; a day with none is not a bar.
+func webSpendDays(bs []usage.Bucket) (labels []string, vals []float64) {
+	for _, b := range bs {
+		if b.Value > 0 {
+			labels, vals = append(labels, b.Start.Format("2006-01-02")), append(vals, b.Value)
+		}
+	}
+	return labels, vals
+}
+
 // webCostPerDay builds the cost-per-day panel, split by the ?by= query.
 func webCostPerDay(w *serveWeb, c *webCtx) (webStack, error) {
 	by := "task"
@@ -207,27 +270,10 @@ func webCostPerDay(w *serveWeb, c *webCtx) (webStack, error) {
 // webCostStack builds the cost-per-day panel for the last stackDays days,
 // split by task or session (by).
 func webCostStack(ctx context.Context, st *store.Store, now time.Time, by string) (webStack, error) {
-	since := now.Add(-(stackDays - 1) * 24 * time.Hour) // today and the 13 days before it, the first partly
-	cost, err := st.CostSince(ctx, since)
+	total, per, keys, err := costStackData(ctx, st, now, by)
 	if err != nil {
 		return webStack{}, err
 	}
-	sessions, err := st.ListSessions(ctx, store.ListFilter{IncludeEnded: true})
-	if err != nil {
-		return webStack{}, err
-	}
-	taskOf := map[string]string{}
-	for _, s := range sessions {
-		taskOf[s.ID] = s.TaskID
-	}
-	total, per, err := usage.CostSplit(cost, taskOf, by, "day", since, now)
-	if err != nil {
-		return webStack{}, err
-	}
-	keys := slices.SortedFunc(maps.Keys(per), func(a, b string) int {
-		return cmp.Or(cmp.Compare(bucketSum(per[b]), bucketSum(per[a])), cmp.Compare(a, b))
-	})
-	keys = keys[:min(len(keys), stackTop)]
 	classes, legend := slices.Clone(stackClasses[:len(keys)]), make([]webSeg, 0, len(keys)+1)
 	for i, k := range keys {
 		legend = append(legend, webSeg{stackClasses[i], servewebText(k, servewebTextLimit)})
@@ -283,14 +329,6 @@ func webStackRects(vals []float64, top float64, classes []string) []webRect {
 	return out
 }
 
-func bucketSum(bs []usage.Bucket) float64 {
-	sum := 0.0
-	for _, b := range bs {
-		sum += b.Value
-	}
-	return sum
-}
-
 // webSplitRow is one session of the cost split: its cost and its agent time
 // divided between the outer agent and its sub-agents.
 type webSplitRow struct {
@@ -335,8 +373,8 @@ func webSplitChart(items []activityItem, subs map[string][]model.Subagent, paid 
 	var out []row
 	for _, it := range items {
 		var sub time.Duration
-		for _, sp := range it.agents {
-			for _, s := range sp {
+		for _, at := range it.agents {
+			for _, s := range at.Spans {
 				sub += s.End.Sub(s.Start)
 			}
 		}
@@ -348,7 +386,7 @@ func webSplitChart(items []activityItem, subs map[string][]model.Subagent, paid 
 			continue
 		}
 		out = append(out, row{webSplitRow{
-			Label: sessionLabel(it.s), Title: it.s.ID, Cost: usage.CostCell(paid[it.s.ID], true),
+			Label: sessionLabelAt(it.s), Title: it.s.ID, Cost: usage.CostCell(paid[it.s.ID], true),
 			Outer: usage.ActivityDuration(it.agent), Subs: usage.ActivityDuration(sub),
 			Tokens: usage.TokensCell(int(min(tok, 1<<31-1)), true), N: len(it.agents),
 		}, paid[it.s.ID]})
@@ -357,6 +395,7 @@ func webSplitChart(items []activityItem, subs map[string][]model.Subagent, paid 
 	ch := webChart{Title: "Cost per session by agent, last 24 hours"}
 	for _, r := range out {
 		ch.Split = append(ch.Split, r.webSplitRow)
+		ch.SplitSubs = ch.SplitSubs || r.N > 0 || !tlZero(r.Subs) || !tlZero(r.Tokens)
 	}
 	return ch
 }

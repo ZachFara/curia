@@ -568,6 +568,9 @@ func reviewDetail(ctx context.Context, st *store.Store, cfg config.Config, r mod
 		d.Duration = r.CreatedAt.Sub(run.Started)
 	}
 	d.DiffStat, d.DiffNote, d.Head = review.DiffStat(ctx, t, gitops.StatWidth)
+	for _, s := range skillRunsOf(ctx, st, t, r, d.Head, clock()) {
+		d.Skills = append(d.Skills, ui.ReviewSkill{Name: s.Name, Text: s.Text})
+	}
 	return d, nil
 }
 

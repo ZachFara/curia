@@ -1,0 +1,6 @@
+[[1, {"type":"user","message":{"role":"user","content":"Remember the code word PELICAN. Reply OK."}}],
+ [6, {"type":"user","message":{"role":"user","content":"/compact"}}],
+ [20, {"type":"user","message":{"role":"user","content":"/hello"}}],
+ [10, {"type":"user","message":{"role":"user","content":"/cost"}}],
+ [8, {"type":"user","message":{"role":"user","content":"What was the code word?"}}],
+ [10, null]]

@@ -158,7 +158,7 @@ func TestRoutingReset(t *testing.T) {
 }
 
 func TestRoutingResetRefusesBeforeTheStore(t *testing.T) {
-	db := testkit.HookHome(t)
+	db := testkit.HookHomeBare(t)
 	t.Setenv("CLAUDECODE", "1")
 	if _, err := runRoot(t, "routing", "reset"); err == nil {
 		t.Fatal("no refusal")

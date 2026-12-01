@@ -56,6 +56,7 @@ type ReviewDetail struct {
 	Assumptions []model.Decision // open assume tickets of the task
 	Blocking    []model.Decision // open blocking tickets of the task
 	Decided     []model.Decision
+	Skills      []ReviewSkill // the pinned skills and whether the session ran them on the head
 	Sessions    int
 	Teammates   int
 	Duration    time.Duration
@@ -68,6 +69,9 @@ type ReviewDetail struct {
 	BranchCostUSD   float64
 	BranchCostKnown bool
 }
+
+// ReviewSkill is one pinned skill's run state on a review, in words.
+type ReviewSkill struct{ Name, Text string }
 
 // ReviewSource is where the view reads and acts. The command's implementation runs git.
 //
@@ -118,7 +122,9 @@ type ReviewModel struct {
 	tick func(time.Duration, tea.Msg) tea.Cmd      // schedules a refresh
 	run  func(*exec.Cmd, tea.ExecCallback) tea.Cmd // runs the diff tool on the terminal
 
-	rows            []ReviewRow // the last good queue read, filtered by task
+	all             []ReviewRow // the last good queue read, filtered by task
+	rows            []ReviewRow // all of the project f shows (every project when project is "")
+	project         string
 	cursor          int
 	selected        string // id of the shown review, kept across refreshes
 	loaded          bool   // a queue read has succeeded
@@ -353,6 +359,7 @@ func detailFace(d ReviewDetail) string {
 		r.Summary, string(r.Tests), r.TestsDetail, string(r.Status),
 		t.ID, t.Title, t.Repo, t.BaseBranch, t.Branch,
 		d.DiffStat, d.DiffNote, d.Head, string(d.Approve),
+		fmt.Sprintf("%v", d.Skills),
 		fmt.Sprintf("%d %d %d %g %t", d.Sessions, d.Teammates, d.Duration, d.CostUSD, d.CostKnown),
 	}
 	for _, list := range [][]model.Decision{d.Assumptions, d.Blocking, d.Decided} {
@@ -382,15 +389,50 @@ func (m ReviewModel) applyQueue(msg reviewQueueMsg) (ReviewModel, tea.Cmd) {
 		return m, nil
 	}
 	before := m.face()
-	m.rows = nil // a fresh slice: earlier copies of the model keep theirs
+	m.all = nil // a fresh slice: earlier copies of the model keep theirs
 	for _, r := range msg.rows {
 		if m.opts.TaskID == "" || r.Review.TaskID == m.opts.TaskID {
-			m.rows = append(m.rows, r)
+			m.all = append(m.all, r)
 		}
 	}
 	m.loaded = true
-	m = m.reselect().observe(before)
+	m = m.filtered().reselect().observe(before)
 	return m.askDetail(false)
+}
+
+// filtered fills rows from all by the project shown.
+func (m ReviewModel) filtered() ReviewModel {
+	m.rows = nil
+	for _, r := range m.all {
+		if m.project == "" || RepoName(r.Task.Repo) == m.project {
+			m.rows = append(m.rows, r)
+		}
+	}
+	return m
+}
+
+// nextProject is the project after the shown one among the queue's, or "" (every project) after the last.
+func (m ReviewModel) nextProject() string {
+	var names []string
+	for _, r := range m.all {
+		if n := RepoName(r.Task.Repo); n != "" && !slices.Contains(names, n) {
+			names = append(names, n)
+		}
+	}
+	slices.Sort(names)
+	i := slices.Index(names, m.project)
+	if m.project != "" && i < 0 || i+1 >= len(names) {
+		return ""
+	}
+	return names[i+1]
+}
+
+// cycleProject shows the next project's reviews.
+func (m ReviewModel) cycleProject() (ReviewModel, tea.Cmd) {
+	before := m.face()
+	m.project = m.nextProject()
+	m.cursor = 0
+	return m.filtered().reselect().observe(before).askDetail(false)
 }
 
 // reselect puts the cursor back on the shown review or, when it is gone,
@@ -603,6 +645,8 @@ func (m ReviewModel) actionKey(k string) (ReviewModel, tea.Cmd, bool) {
 		m = m.askApprove()
 	case "x":
 		m = m.askDrop()
+	case "f":
+		m, cmd = m.cycleProject()
 	case "c":
 		m = m.openNote()
 	case "o":
@@ -924,7 +968,8 @@ func (m ReviewModel) applyActed(msg reviewActedMsg) (ReviewModel, tea.Cmd) {
 			m.draftID, m.draft = "", nil
 		}
 		before := m.face()
-		m.rows = slices.DeleteFunc(slices.Clone(m.rows), func(r ReviewRow) bool { return r.Review.ID == msg.id })
+		m.all = slices.DeleteFunc(slices.Clone(m.all), func(r ReviewRow) bool { return r.Review.ID == msg.id })
+		m = m.filtered()
 		m, cmd = m.reselect().observe(before).askDetail(false)
 	}
 	m.results = append(slices.Clip(m.results), m.result)

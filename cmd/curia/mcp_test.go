@@ -267,7 +267,7 @@ func mcpHandshake(t *testing.T, p *mcpProc) {
 		names = append(names, mcpAs[string](t, mcpAs[map[string]any](t, tool)["name"]))
 	}
 	if want := []string{
-		"search_decisions", "request_decision", "check_decision", "withdraw_decision", "check_messages", "complete_task", "file_task", "submit_review",
+		"search_decisions", "request_decision", "check_decision", "withdraw_decision", "check_messages", "complete_task", "file_task", "submit_review", "update_task", "file_tasks", "save_project_description", "review_checklist",
 		"mark_ready", "spawn_task", "pause_task", "resume_task", "clean_task", "approve_review", "push_branch", "answer_decision",
 	}; !slices.Equal(names, want) {
 		t.Errorf("tools = %v, want %v", names, want)

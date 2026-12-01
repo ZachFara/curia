@@ -14,6 +14,7 @@ import (
 
 	"github.com/ZachFara/curia/internal/config"
 	"github.com/ZachFara/curia/internal/fleet"
+	"github.com/ZachFara/curia/internal/hook"
 	"github.com/ZachFara/curia/internal/lifecycle"
 	"github.com/ZachFara/curia/internal/model"
 	"github.com/ZachFara/curia/internal/review"
@@ -92,7 +93,9 @@ func runDashboard(mode ui.Mode, opts ...tea.ProgramOption) error {
 		m = m.WithPRStatus(prStatus)
 		bsrc := boardSource{st: st, tm: client, cfg: cfg, refused: refused}
 		m = m.WithBoard(func() tea.Model { return ui.NewBoard(bsrc, client, clock, true) })
-		m = m.WithTimeline(func() tea.Model { return ui.NewTimeline(timelineSource(st), clock).WithText(st.TimelineText) })
+		m = m.WithTimeline(func() tea.Model {
+			return ui.NewTimeline(timelineSource(st), clock).WithText(st.TimelineText).WithPie(timelinePie(st, cfg.Activity)).WithViews(timelineViewNames())
+		})
 		m = m.WithDecisionLog(func() tea.Model { return ui.NewDecisionLog(decisionlogSource(st), clock) })
 		m = m.WithSettings(func() tea.Model {
 			return ui.NewSettings(settingsSource{st: st, refused: refused}, clock, settingsReason(refused))
@@ -135,6 +138,10 @@ func runDashboard(mode ui.Mode, opts ...tea.ProgramOption) error {
 // function that closes the log. T16: without its log file the dashboard
 // still starts, without d or r.
 func dashboardPopupViews(m ui.Model, st *store.Store, client tmux.Client, cfg config.Config, refused error) (ui.Model, func() error) {
+	m = m.WithToday(func() tea.Model { return ui.NewToday(uiTodaySource{st: st, refused: refused}, client, clock) })
+	m = m.WithCharts(func() tea.Model { return ui.NewCharts(chartsSource(st, clock)) })
+	m = m.WithPlan(func() tea.Model { return ui.NewPlan(planSource{st: st, tm: newTmuxClient(), now: clock}) })
+	m = m.WithPRs(func() tea.Model { return ui.NewPRs(prsSource(st)) })
 	logger, closeLog, err := openLog(cfg.LogPath)
 	if err != nil {
 		if refused == nil {
@@ -153,6 +160,10 @@ func dashboardPopupViews(m ui.Model, st *store.Store, client tmux.Client, cfg co
 	m = m.WithReview(func(id string) tea.Model {
 		return ui.NewReview(rsrc, clock, ui.ReviewOptions{TaskID: id, Embedded: true, PR: prStatus})
 	})
+	ksrc := skillsSource{st: st, tm: client, log: logger, refused: refused}
+	m = m.WithSkills(func() tea.Model { return ui.NewSkills(ksrc, clock, settingsReason(refused)) })
+	hsrc := newHeldSource(st, client, logger, cfg, refused)
+	m = m.WithHeld(func() tea.Model { return ui.NewHeld(hsrc, clock, settingsReason(refused)) })
 	return m, func() error {
 		bg.Wait() // a sweep after an answer finishes (bounded) before the log and store close
 		return closeLog()
@@ -185,6 +196,9 @@ type storeSource struct {
 func (s storeSource) Sessions(ctx context.Context) ([]model.Session, error) {
 	now := clock()
 	if err := reconcile(ctx, s.st, s.tm, s.cfg.LogPath, now); err != nil {
+		return nil, err
+	}
+	if err := hook.ReapSubagents(ctx, s.st, now); err != nil {
 		return nil, err
 	}
 	sessions, err := listSettledMarked(ctx, s.st, s.tm, store.ListFilter{HideStaleBefore: now.Add(-s.cfg.StaleHideAfter)}, s.cfg.LogPath, now)
@@ -243,6 +257,9 @@ func (s storeSource) Budget(ctx context.Context) (ui.Budget, error) {
 	b.Res, _ = resourceCells(ctx, s.st, s.cfg, clock())
 	running, _ := monitorRunning(monitorLockPath(s.cfg))
 	b.MonitorOff = !running
+	if h, err := headData(ctx, s.st, clock()); err == nil {
+		b.Head = headLine(h)
+	}
 	return b, nil
 }
 

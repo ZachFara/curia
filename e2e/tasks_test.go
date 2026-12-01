@@ -330,11 +330,25 @@ func (r *tasksRun) typedIntoIdlePane(t *testing.T) {
 	r.wantBadge(t, "", "after M-1 was submitted")
 }
 
+// tasksDialogScreen is a pane that refuses typed lines: a dialog is open.
+var tasksDialogScreen = strings.Replace(claudePrompt, "auto mode on", "Esc to cancel", 1)
+
+// drawPane shows screen in the lead's pane, as the stub would draw it, by
+// writing to the pane's terminal.
+func (r *tasksRun) drawPane(t *testing.T, screen string) {
+	t.Helper()
+	tty := strings.TrimSpace(r.srv.mustRun(t, "display-message", "-p", "-t", r.leadPane, "#{pane_tty}"))
+	if err := os.WriteFile(tty, []byte("\x1b[H\x1b[2J"+strings.ReplaceAll(screen, "\n", "\r\n")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Step 5: a message to a working session waits, is counted in the badge,
 // and blocks its next Stop exactly once.
 func (r *tasksRun) deliveredByStopHook(t *testing.T) {
 	t.Helper()
 	r.quietHook(t, "PreToolUse", tasksLeadToken)
+	r.drawPane(t, tasksDialogScreen) // mid-turn with a dialog open: typing would answer it, so the line waits
 	out := r.user(t, "say", "@api-server keep the public API unchanged (v1)")
 	if !strings.HasPrefix(out, "M-2 queued") || strings.Count(out, "\n") != 1 {
 		t.Errorf("curia say @api-server = %q, want one line starting %q", out, "M-2 queued")
@@ -345,6 +359,7 @@ func (r *tasksRun) deliveredByStopHook(t *testing.T) {
 		t.Errorf("curia hook Stop for T-1 printed:\n%q\nwant (stop_t1.golden.json):\n%q", got, want)
 	}
 	r.quietHook(t, "Stop", tasksLeadToken)
+	r.drawPane(t, claudePrompt)
 	r.wantBadge(t, "", "after the Stop delivered M-2")
 	r.wantStates(t, map[string]string{tasksLead: "idle"})
 }
@@ -355,6 +370,7 @@ func (r *tasksRun) deliveredByStopHook(t *testing.T) {
 func (r *tasksRun) checkMessages(t *testing.T) {
 	t.Helper()
 	r.quietHook(t, "PreToolUse", tasksLeadToken)
+	r.drawPane(t, tasksDialogScreen)
 	if out := r.user(t, "say", "T-1: also run the linter"); !strings.HasPrefix(out, "M-3 queued") {
 		t.Errorf("curia say T-1: = %q, want a line starting %q", out, "M-3 queued")
 	}
@@ -362,6 +378,7 @@ func (r *tasksRun) checkMessages(t *testing.T) {
 	r.lead.handshake(t)
 	r.lead.call(t) // check_messages: M-3 new, M-1 typed earlier
 	r.quietHook(t, "Stop", tasksLeadToken)
+	r.drawPane(t, claudePrompt)
 	r.wantNothingTyped(t, 1)
 	r.wantBadge(t, "", "after check_messages")
 }

@@ -19,6 +19,12 @@ Open the dashboard with `prefix a` (`curia ui`). Sessions that need you are list
 | `t` | the task board (`n` spawns, `D` shows done) |
 | `T` / `L` | timeline / decision log |
 | `S` | settings |
+| `y` | Today: running, in progress, up next, done |
+| `C` | charts: cost, time and model split |
+| `N` | plan: list plans, start one (`curia plan ls`, `curia plan start`) |
+| `p` | pull requests with tests and review state |
+| `K` | skills: list and run (`curia skill ls`, `curia skill run`) |
+| `m` | held messages |
 | `/` | filter by repository, branch, last update or member name |
 | `q` or Esc | quit |
 

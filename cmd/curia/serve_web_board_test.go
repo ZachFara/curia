@@ -44,7 +44,7 @@ func TestServewebBoardKanbanTableAndRepoFilter(t *testing.T) {
 			t.Errorf("kanban lacks %q", want)
 		}
 	}
-	if tab := servewebGet(t, f, cookie, "/board?view=table"); strings.Contains(tab, `class="kanban"`) || !strings.Contains(tab, "<table>") || !strings.Contains(tab, "apiwork") {
+	if tab := servewebGet(t, f, cookie, "/board?view=table"); strings.Contains(tab, `class="kanban"`) || !strings.Contains(tab, `<table class="board">`) || !strings.Contains(tab, "apiwork") {
 		t.Error("?view=table is not the table")
 	}
 	only := servewebGet(t, f, cookie, "/board?repo=web")
@@ -114,6 +114,36 @@ func TestServewebBoardCairnKeyOnCard(t *testing.T) {
 	}
 	if strings.Contains(kan, `href="cairn://`) {
 		t.Error("a card links to cairn:// although no Cairn URL scheme is registered")
+	}
+}
+
+// MIT-491: a card with notes lists them, oldest first, under a collapsed "Notes (n)"; a card without has none.
+func TestServewebBoardShowsTaskNotes(t *testing.T) {
+	f := servewebWFix(t)
+	ctx := context.Background()
+	noted, err := f.st.CreateTask(ctx, model.Task{Title: "noted", Repo: "/r/api", Status: model.TaskReady, CreatedAt: serveT0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.UpdateTask(ctx, noted.ID, func(cur model.Task) (model.Task, error) {
+		cur.Notes = "2026-11-30T10:00:00Z s1: first note\n2026-11-30T11:30:00Z s2: second note\n"
+		return cur, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.addTask(model.TaskReady, "plain")
+	cookie := f.login(f.device("phone"))
+	b := servewebGet(t, f, cookie, "/board")
+	for _, want := range []string{"Notes (2)", "first note", "second note", "2026-11-30 10:00", `data-task="` + noted.ID + `"`} {
+		if !strings.Contains(b, want) {
+			t.Errorf("board lacks %q", want)
+		}
+	}
+	if strings.Count(b, `<details class="notes"`) != 1 {
+		t.Error("a card without notes shows a notes list")
+	}
+	if strings.Index(b, "first note") > strings.Index(b, "second note") {
+		t.Error("notes are not oldest first")
 	}
 }
 

@@ -42,19 +42,19 @@ const selectTasks = `
 SELECT n, id, title, body, repo, base_branch, status, source, source_ref, tags, branch, worktree,
   team, agent_model, pane, resume_session, created_at, updated_at, launched_at, paused_at, cleaned_at,
   priority, agent, COALESCE(filed_by, ''), COALESCE(filed_reason, ''), COALESCE(filer_lineage, ''), budget_usd, pane_socket,
-  COALESCE(ready_hash, ''), auto_spawned_at, needs, cairn_status, points
+  COALESCE(ready_hash, ''), auto_spawned_at, needs, cairn_status, points, notes, started_at
 FROM tasks`
 
 // scanTask reads one row of selectTasks.
 func scanTask(sc scanner) (model.Task, error) {
 	var t model.Task
 	var tags, needs string
-	var created, updated, launched, paused, cleaned, autoAt sql.NullString
+	var created, updated, launched, paused, cleaned, autoAt, startedAt sql.NullString
 	var budget, points sql.NullFloat64
 	err := sc.Scan(&t.N, &t.ID, &t.Title, &t.Body, &t.Repo, &t.BaseBranch, &t.Status, &t.Source, &t.SourceRef,
 		&tags, &t.Branch, &t.Worktree, &t.Team, &t.AgentModel, &t.Pane, &t.ResumeSession,
 		&created, &updated, &launched, &paused, &cleaned, &t.Priority, &t.Agent,
-		&t.FiledBy, &t.FiledReason, &t.FiledLineage, &budget, &t.PaneSocket, &t.ReadyHash, &autoAt, &needs, &t.CairnStatus, &points)
+		&t.FiledBy, &t.FiledReason, &t.FiledLineage, &budget, &t.PaneSocket, &t.ReadyHash, &autoAt, &needs, &t.CairnStatus, &points, &t.Notes, &startedAt)
 	if err != nil {
 		return model.Task{}, err
 	}
@@ -76,6 +76,7 @@ func scanTask(sc scanner) (model.Task, error) {
 		{&t.PausedAt, paused},
 		{&t.CleanedAt, cleaned},
 		{&t.AutoSpawnedAt, autoAt},
+		{&t.StartedAt, startedAt},
 	} {
 		v, err := parseTime(f.src)
 		if err != nil {
@@ -164,15 +165,15 @@ func insertTask(ctx context.Context, tx *sql.Tx, t model.Task) (string, error) {
 INSERT INTO tasks (
   id, title, body, repo, base_branch, status, source, source_ref, tags, branch, worktree,
   team, agent_model, pane, resume_session, created_at, updated_at, launched_at, paused_at, cleaned_at,
-  priority, agent, budget_usd, pane_socket, needs, points
+  priority, agent, budget_usd, pane_socket, needs, points, started_at
 ) VALUES (
   'T-' || (SELECT COALESCE(MAX(n), 0) + 1 FROM tasks), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-  ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+  ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 ) RETURNING id`,
 		t.Title, t.Body, t.Repo, t.BaseBranch, t.Status, t.Source, t.SourceRef, strings.Join(t.Tags, " "),
 		t.Branch, t.Worktree, t.Team, t.AgentModel, t.Pane, t.ResumeSession,
 		formatTime(t.CreatedAt), formatTime(t.CreatedAt), formatTime(t.LaunchedAt), formatTime(t.PausedAt),
-		formatTime(t.CleanedAt), t.Priority, t.Agent, budgetArg(t.BudgetUSD), t.PaneSocket, strings.Join(t.Needs, " "), t.Points).Scan(&id)
+		formatTime(t.CleanedAt), t.Priority, t.Agent, budgetArg(t.BudgetUSD), t.PaneSocket, strings.Join(t.Needs, " "), t.Points, formatTime(t.StartedAt)).Scan(&id)
 	return id, err
 }
 
@@ -334,13 +335,13 @@ func (s *Store) UpdateTask(ctx context.Context, id string, fn func(model.Task) (
 		_, err = tx.ExecContext(ctx, `
 UPDATE tasks SET title = ?, body = ?, repo = ?, base_branch = ?, status = ?, source = ?, source_ref = ?,
   tags = ?, branch = ?, worktree = ?, team = ?, agent_model = ?, pane = ?, resume_session = ?,
-  updated_at = ?, launched_at = ?, paused_at = ?, cleaned_at = ?, priority = ?, agent = ?, budget_usd = ?, pane_socket = ?, needs = ?, points = ?,
+  updated_at = ?, launched_at = ?, paused_at = ?, cleaned_at = ?, priority = ?, agent = ?, budget_usd = ?, pane_socket = ?, needs = ?, points = ?, notes = ?, started_at = ?,
   ready_hash = CASE WHEN ? = 'ready' AND launched_at IS ? THEN ready_hash END
 WHERE n = ?`,
 			next.Title, next.Body, next.Repo, next.BaseBranch, next.Status, next.Source, next.SourceRef,
 			strings.Join(next.Tags, " "), next.Branch, next.Worktree, next.Team, next.AgentModel, next.Pane,
 			next.ResumeSession, formatTime(next.UpdatedAt), formatTime(next.LaunchedAt), formatTime(next.PausedAt),
-			formatTime(next.CleanedAt), next.Priority, next.Agent, budgetArg(next.BudgetUSD), next.PaneSocket, strings.Join(next.Needs, " "), next.Points, next.Status, formatTime(next.LaunchedAt), cur.N)
+			formatTime(next.CleanedAt), next.Priority, next.Agent, budgetArg(next.BudgetUSD), next.PaneSocket, strings.Join(next.Needs, " "), next.Points, next.Notes, formatTime(next.StartedAt), next.Status, formatTime(next.LaunchedAt), cur.N)
 	}
 	if err != nil {
 		return model.Task{}, failTask("update task", id, err)

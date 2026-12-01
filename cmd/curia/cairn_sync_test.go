@@ -206,3 +206,14 @@ func TestCairnSyncFollowsCairnStatusLater(t *testing.T) {
 		t.Errorf("a dropped task came back as %s", got)
 	}
 }
+
+// MIT-526: the sync job gets its own cairnLimit, not the 20 seconds of the other jobs, or a slow Cairn CLI
+// kills it before it closes Done issues.
+func TestMonitorJobLimitGivesCairnSyncItsOwnLimit(t *testing.T) {
+	if got := monitorJobLimit(monitorJob{name: "sync cairn"}); got != cairnLimit {
+		t.Errorf("sync cairn limit %v, want %v", got, cairnLimit)
+	}
+	if got := monitorJobLimit(monitorJob{name: "pr watch"}); got != monitorJobTimeout {
+		t.Errorf("pr watch limit %v, want %v", got, monitorJobTimeout)
+	}
+}

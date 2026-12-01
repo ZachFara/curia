@@ -64,6 +64,12 @@ var promptCases = map[string]promptState{
 	// A team lead in a narrow pane: the footer is cut and the hint with it,
 	// but the agent list under the box is there (live check B, defect 3).
 	"lc5-lead-narrow-agents-listed.txt": promptManage,
+	// A working agent with background agents listed, and one with a draft (real captures, 2.1.333).
+	"lc7-working-agents-listed.txt":     promptManage,
+	"lc7-working-draft-esc-to-stop.txt": promptManage,
+	// MIT-547: idle, background agents listed under an exact idle footer: typeable when the box is empty.
+	"mit547-idle-agents-listed.txt":       promptEmpty,
+	"mit547-idle-agents-listed-draft.txt": promptDraft,
 	// Without escape sequences a dim suggestion cannot be told from a draft
 	// (readCapture reads the *.esc captures).
 	"lc5-suggestion-push-it-plain.txt": promptDraft,
@@ -87,6 +93,7 @@ var promptCases = map[string]promptState{
 	"lc4-resume-agents-hint.txt":            promptAgents,
 	// Background agents or a live team's teammates listed under the box.
 	"lc3-agents-listed-main-stopped.txt": promptManage,
+	"working-agents-survey.txt":          promptManage, // M-14: working, agents listed, feedback survey over the box
 	"lc4-team-lead-agents-listed.txt":    promptManage,
 	// Drafts.
 	"lc3-draft-oneline.txt":             promptDraft,

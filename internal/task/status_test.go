@@ -11,6 +11,12 @@ func sess(id string, st model.State) model.Session {
 	return model.Session{ID: id, State: st, TaskID: "T-1", Pane: "%" + id}
 }
 
+// started is t with started_at set, as Cairn's In Progress gives it.
+func started(t model.Task) model.Task {
+	t.StartedAt = time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
+	return t
+}
+
 func TestDeriveTable(t *testing.T) {
 	tk := func(st model.TaskStatus) model.Task { return model.Task{ID: "T-1", Status: st} }
 	rows := []struct {
@@ -28,6 +34,8 @@ func TestDeriveTable(t *testing.T) {
 		{"ready working + blocking", tk(model.TaskReady), []model.Session{sess("a", model.StateWorking)}, 1, model.TaskNeedsDecision},
 		{"only ended and stale", tk(model.TaskReady), []model.Session{sess("a", model.StateEnded), sess("b", model.StateStale)}, 0, model.TaskReady},
 		{"blocking, session gone", tk(model.TaskBacklog), nil, 1, model.TaskBacklog},
+		{"ready started, session gone", started(tk(model.TaskReady)), nil, 0, model.TaskRunning},
+		{"ready not started, session gone", tk(model.TaskReady), nil, 0, model.TaskReady},
 		{"ended needs_decision ignored", tk(model.TaskReady), []model.Session{sess("a", model.StateEnded), sess("b", model.StateWorking)}, 0, model.TaskRunning},
 	}
 	for _, r := range rows {

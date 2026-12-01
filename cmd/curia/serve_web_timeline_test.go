@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,7 +41,7 @@ func servewebLanesSeed(t *testing.T, f *servewebFix) {
 			t.Fatal(err)
 		}
 	}
-	bash := `{"tool_name":"Bash","tool_input":{"command":"go test ./..."}}`
+	bash := `{"tool_name":"Bash","tool_input":{"command":"./run-it.sh"}}`
 	ev("s1", model.UserPromptSubmit, -60, `{}`)
 	ev("s1", model.PreToolUse, -59, bash)
 	ev("s1", model.PostToolUse, -50, `{}`)
@@ -73,13 +76,13 @@ func TestServewebTimelineLanes(t *testing.T) {
 	if n := strings.Count(page, `<svg class="lanes"`); n != 1 { // the sidebar mark is an svg too
 		t.Fatalf("%d svg drawings, want 1", n)
 	}
-	for _, c := range []string{"bar working", "bar waiting", "bar idle", "mark ticket", "mark answer", "mark review", "now"} {
+	for _, c := range []string{"bar k-working", "bar k-waiting", "bar k-idle", "mark ticket", "mark answered", "mark review", "now"} {
 		if !strings.Contains(page, `class="`+c+`"`) {
 			t.Errorf("no element with class %q", c)
 		}
 	}
 	// The table fallback: T-1 waited 25 minutes (turn end to prompt), within the idle cap; the gap between its sessions is idle.
-	_, row, _ := strings.Cut(page, "<td>T-1")
+	_, row, _ := strings.Cut(page, `<td class="lane" title="T-1`)
 	row, _, _ = strings.Cut(row, "</tr>")
 	if !strings.Contains(row, "25m") || !strings.Contains(row, `<td class="n">1</td><td class="n">1</td><td class="n">1</td>`) {
 		t.Errorf("T-1 row = %s", row)
@@ -100,6 +103,24 @@ func TestServewebTimelineLanes(t *testing.T) {
 	// The event table is still there.
 	if !strings.Contains(page, "session_start") && !strings.Contains(page, "review_opened") {
 		t.Error("the event table is gone")
+	}
+}
+
+// A running task with nothing in the window is not drawn; its group says how many there are.
+func TestTlSplitQuietAndNote(t *testing.T) {
+	active := &servewebLane{Group: "Running", Title: "T-1 on", spans: []usage.Span{{}}}
+	q1 := &servewebLane{Group: "Running", Title: "T-2 idle"}
+	q2 := &servewebLane{Group: "Running", Title: "T-3 idle"}
+	drawn, quiet := tlSplitQuiet([]*servewebLane{q1, active, q2})
+	if len(drawn) != 1 || drawn[0] != active || len(quiet) != 2 {
+		t.Fatalf("drawn %d, quiet %d; want 1 and 2", len(drawn), len(quiet))
+	}
+	groups := tlSections(drawn, quiet)
+	if len(groups) != 1 || len(groups[0].Rows) != 1 || groups[0].Note != "2 running tasks with no activity here" || len(groups[0].Quiet) != 2 {
+		t.Fatalf("groups = %+v", groups)
+	}
+	if _, table := tlTable(groups); len(table) != 1 || len(table[0].Quiet) != 2 {
+		t.Errorf("the lane table does not list the two quiet lanes: %+v", table)
 	}
 }
 
@@ -191,12 +212,12 @@ func TestServewebTimelineLegendSwatches(t *testing.T) {
 	servewebLanesSeed(t, f)
 	cookie := f.login(f.device("phone"))
 	page := servewebGet(t, f, cookie, "/timeline")
-	for _, c := range []string{"working", "waiting", "idle", "ticket", "answer", "review", "now"} {
+	for _, c := range []string{"k-working", "k-waiting", "k-idle", "now"} {
 		if !strings.Contains(page, `class="sw `+c+`"`) {
 			t.Errorf("no legend swatch for %q", c)
 		}
 	}
-	for _, name := range []string{"working on it", "waiting on you", "idle", "ticket raised", "answered", "review opened"} {
+	for _, name := range []string{"Working on it", "Waiting on you", "idle", "decision raised", "decision answered", "review opened", "States", "Events", `class="mk ticket"`, `class="mk failed"`} {
 		if !strings.Contains(page, name) {
 			t.Errorf("legend does not name %q", name)
 		}
@@ -219,7 +240,7 @@ func TestSubagentLaneNamesItsDescription(t *testing.T) {
 		{"", "", "a1234567"},
 	} {
 		rows := []model.Subagent{{AgentID: "a1234567ff", AgentType: tc.typ, Description: tc.desc}}
-		if got := tlSubLane(s, "a1234567ff", nil, rows).Label; got != tc.want {
+		if got := tlSubLane(s, "a1234567ff", usage.ActivityTime{}, rows).Label; got != tc.want {
 			t.Errorf("label with desc %q type %q = %q, want %q", tc.desc, tc.typ, got, tc.want)
 		}
 	}
@@ -227,8 +248,8 @@ func TestSubagentLaneNamesItsDescription(t *testing.T) {
 
 // TestSessionLabelWithoutRepo: a session with no repository is named by its short id, not ".".
 func TestSessionLabelWithoutRepo(t *testing.T) {
-	if got := sessionLabel(model.Session{ID: "abcdef123456"}); got != "abcdef12" {
-		t.Errorf("label = %q, want abcdef12", got)
+	if got := sessionLabel(model.Session{ID: "abcdef123456"}); got != "session abcdef12" {
+		t.Errorf("label = %q, want session abcdef12", got)
 	}
 }
 
@@ -247,7 +268,7 @@ func TestServewebTimelineCommandCIAndFailed(t *testing.T) {
 		}
 	}
 	ev(model.UserPromptSubmit, -60, `{}`)
-	ev(model.PreToolUse, -59, `{"tool_name":"Bash","tool_input":{"command":"go test ./..."}}`) // 9 minutes: a long command
+	ev(model.PreToolUse, -59, `{"tool_name":"Bash","tool_input":{"command":"./run-it.sh"}}`) // 9 minutes: a long command
 	ev(model.PostToolUse, -50, `{"tool_response":{"interrupted":true}}`)
 	ev(model.PreToolUse, -49, `{"tool_name":"Bash","tool_input":{"command":"gh run watch 1"}}`)
 	ev(model.PostToolUse, -38, `{}`)
@@ -258,7 +279,7 @@ func TestServewebTimelineCommandCIAndFailed(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := servewebGet(t, f, f.login(f.device("phone")), "/timeline")
-	for _, c := range []string{"bar cmd", "bar ci", "mark failed"} {
+	for _, c := range []string{"bar k-cmd", "bar k-ci", "mark failed"} {
 		if !strings.Contains(page, `class="`+c+`"`) {
 			t.Errorf("no element with class %q", c)
 		}
@@ -266,7 +287,7 @@ func TestServewebTimelineCommandCIAndFailed(t *testing.T) {
 	if n := strings.Count(page, `class="mark failed"`); n != 2 { // the interrupted call and the denied action
 		t.Errorf("%d failed marks, want 2", n)
 	}
-	for _, c := range []string{"cmd", "ci", "failed"} {
+	for _, c := range []string{"k-cmd", "k-ci"} {
 		if !strings.Contains(page, `class="sw `+c+`"`) {
 			t.Errorf("no legend swatch for %q", c)
 		}
@@ -276,7 +297,7 @@ func TestServewebTimelineCommandCIAndFailed(t *testing.T) {
 			t.Errorf("page does not name %q", name)
 		}
 	}
-	_, row, _ := strings.Cut(page, "<td>api@main</td>")
+	_, row, _ := strings.Cut(page, `>api@main</td>`)
 	row, _, _ = strings.Cut(row, "</tr>")
 	if !strings.Contains(row, "9m") || !strings.Contains(row, "11m") {
 		t.Errorf("lane row = %s, want 9m command and 11m CI", row)
@@ -293,7 +314,7 @@ func TestServewebTimelineAxis(t *testing.T) {
 		last  string
 	}{
 		{6 * time.Hour, 6, "07:00", "12:00"},
-		{24 * time.Hour, 6, "16:00", "12:00"},
+		{24 * time.Hour, 6, "Fri 16:00", "Sat 12:00"},
 		{7 * 24 * time.Hour, 7, "Sun 08", "Sat 14"},
 	} {
 		got := tlTicks(now, tc.span)
@@ -324,6 +345,27 @@ func TestTimelineAxisAcrossDST(t *testing.T) {
 // The parent waits on its sub-agent (a task, not working or idle); the
 // sub-agent's own command is its lane, linked to its conversation, and the
 // parent's working time excludes it.
+// MIT-524: once the hook links a sub-agent row to its agent id, its timeline lane shows the description, not the id.
+func TestSubagentLaneAfterLink(t *testing.T) {
+	f := servewebNewFix(t, true, "http")
+	ctx := context.Background()
+	if err := f.st.UpsertSession(ctx, model.Session{ID: "c2", State: model.StateEnded}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.UpdateSessionTx(ctx, "c2", func(tx *store.Tx, cur model.Session, _ bool) (model.Session, error) {
+		if err := tx.OpenSubagent(ctx, "c2", "toolu_1", "Explore", "map the store", serveT0); err != nil {
+			return cur, err
+		}
+		return cur, tx.LinkSubagent(ctx, "c2", "toolu_1", "ag1")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	subs, _ := f.st.ListSubagents(ctx)
+	if got := tlSubLane(model.Session{ID: "c2"}, "ag1", usage.ActivityTime{}, subs["c2"]).Label; got != "map the store" {
+		t.Errorf("lane label = %q, want the description", got)
+	}
+}
+
 func TestServewebTimelineSubagentLanes(t *testing.T) {
 	f := servewebNewFix(t, true, "http")
 	ctx := context.Background()
@@ -355,20 +397,103 @@ func TestServewebTimelineSubagentLanes(t *testing.T) {
 	})
 	ev(model.SessionEnd, -10, `{}`)
 	page := servewebGet(t, f, f.login(f.device("phone")), "/timeline")
-	for _, want := range []string{`href="/code/c2?agent=a1"`, "Web A: kanban board", `class="bar task"`, `class="bar working"`, `class="sw task"`} {
+	for _, want := range []string{`href="/code/c2?agent=a1"`, "Web A: kanban board", `class="bar k-task"`, `class="bar k-working"`, `class="sw k-task"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page does not contain %s", want)
 		}
 	}
-	_, row, _ := strings.Cut(page, "<td>api@main</td>")
+	_, row, _ := strings.Cut(page, `>api@main</td>`)
 	row, _, _ = strings.Cut(row, "</tr>")
 	if !strings.Contains(row, "10m") || !strings.Contains(row, "15m") {
 		t.Errorf("parent row = %s, want 10m working and 15m waiting on a task", row)
 	}
 }
 
-// A Bash call of 30 seconds or more is a command whatever its class; a short
-// one and any other tool stay working until two minutes.
+// Marks of one class closer than tlMergeGap pixels draw as one with a count
+// in its tooltip (MIT-539); another class or a distant mark stays apart.
+func TestTlMergeMarks(t *testing.T) {
+	got := tlMergeMarks([]servewebMark{
+		{X: 300, Class: "failed", Times: "10:00:01"},
+		{X: 301, Class: "failed", Times: "10:00:02"},
+		{X: 302, Class: "failed", Times: "10:00:03"},
+		{X: 302, Class: "answered", Times: "10:00:03"},
+		{X: 400, Class: "failed", Times: "10:01:00"},
+	})
+	want := []servewebMark{
+		{X: 302, Class: "answered", N: 1, Times: "10:00:03", Title: "decision answered 10:00:03"},
+		{X: 300, Class: "failed", N: 3, Times: "10:00:01, 10:00:02, 10:00:03", Title: "3x failed: 10:00:01, 10:00:02, 10:00:03"},
+		{X: 400, Class: "failed", N: 1, Times: "10:01:00", Title: "failed 10:01:00"},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("marks = %+v, want %+v", got, want)
+	}
+}
+
+// A sub-agent's tool calls carry no agent_id; the tool_use_id found in its
+// transcript puts them, and their failures, on its own lane (MIT-539). A call
+// found in no sub-agent transcript stays on the session.
+func TestSubagentToolCallsAttributedByToolUseID(t *testing.T) {
+	dir := t.TempDir()
+	tp := filepath.Join(dir, "c3.jsonl")
+	sub := filepath.Join(dir, "c3", "subagents")
+	if err := os.MkdirAll(sub, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	line := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_s1","name":"Bash","input":{}},{"type":"tool_use","id":"toolu_s2","name":"Bash","input":{}}]}}` + "\n"
+	if err := os.WriteFile(filepath.Join(sub, "agent-a9.jsonl"), []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := servewebNewFix(t, true, "http")
+	ctx := context.Background()
+	at := func(m int) time.Time { return serveT0.Add(time.Duration(m) * time.Minute) }
+	if err := f.st.UpsertSession(ctx, model.Session{ID: "c3", Repo: "/r/api", Branch: "main", State: model.StateEnded, TranscriptPath: tp}); err != nil {
+		t.Fatal(err)
+	}
+	ev := func(k model.EventKind, m int, raw string) {
+		if err := f.st.AppendEvent(ctx, model.Event{Kind: k, SessionID: "c3", At: at(m)}, []byte(raw)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tx := func(f2 func(*store.Tx) error) {
+		if err := f.st.UpdateSessionTx(ctx, "c3", func(tx *store.Tx, cur model.Session, _ bool) (model.Session, error) {
+			return cur, f2(tx)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ev(model.UserPromptSubmit, -60, `{}`)
+	tx(func(tx *store.Tx) error {
+		return tx.OpenSubagent(ctx, "c3", "tu1", "general-purpose", "Sub job", at(-55))
+	})
+	ev(model.PreToolUse, -50, `{"tool_name":"Bash","tool_use_id":"toolu_s1","tool_input":{"command":"sleep 600"}}`)
+	ev(model.PostToolUse, -40, `{"tool_use_id":"toolu_s1"}`)
+	ev(model.PreToolUse, -39, `{"tool_name":"Bash","tool_use_id":"toolu_s2","tool_input":{"command":"false"}}`)
+	ev(model.PostToolUseFailure, -38, `{"tool":"Bash","reason":"The user doesn't want to proceed with this tool use.","tool_use_id":"toolu_s2"}`)
+	ev(model.PreToolUse, -20, `{"tool_name":"Read","tool_use_id":"toolu_p1","tool_input":{}}`)
+	ev(model.PostToolUse, -19, `{"tool_use_id":"toolu_p1"}`)
+	tx(func(tx *store.Tx) error {
+		return tx.CloseSubagent(ctx, "c3", "a9", "general-purpose", model.SubagentStats{}, at(-30))
+	})
+	ev(model.SessionEnd, -10, `{}`)
+	items, err := activityItems(ctx, f.st, serveT0, serveT0.Add(-2*time.Hour), activityRulesFor(nil), time.Hour, nil, activityOpts{})
+	if err != nil || len(items) != 1 {
+		t.Fatalf("items = %d, %v", len(items), err)
+	}
+	a := items[0].agents["a9"]
+	if len(a.Failed) != 1 || len(items[0].t.Failed) != 0 {
+		t.Errorf("failures: sub-agent %d, session %d, want 1 and 0", len(a.Failed), len(items[0].t.Failed))
+	}
+	if len(a.Spans) == 0 || tlClass(a.Spans[0]) != "cmd" {
+		t.Errorf("sub-agent spans = %+v, want a command first", a.Spans)
+	}
+	page := servewebGet(t, f, f.login(f.device("phone")), "/timeline")
+	if n := strings.Count(page, `class="mark failed"`); n != 1 {
+		t.Errorf("%d failed marks, want 1 (on the sub-agent's lane)", n)
+	}
+}
+
+// An unclassified Bash call of 30 seconds or more is a command; a testing,
+// building or git call keeps its class at every length (D-46).
 func TestTlClassLongBashIsACommand(t *testing.T) {
 	span := func(class string, bash bool, d time.Duration) usage.Span {
 		return usage.Span{Start: serveT0, End: serveT0.Add(d), Class: class, Bash: bash}
@@ -377,9 +502,11 @@ func TestTlClassLongBashIsACommand(t *testing.T) {
 		s    usage.Span
 		want string
 	}{
-		{span(usage.ClassReading, true, time.Minute), "cmd"},
-		{span(usage.ClassThinking, true, 5*time.Minute), "cmd"},
 		{span(usage.ClassBuilding, true, 10*time.Second), "working"},
+		{span(usage.ClassOther, true, time.Minute), "cmd"},
+		{span(usage.ClassTesting, true, 10*time.Minute), "working"}, // D-46: a class keeps its class at any length
+		{span(usage.ClassBuilding, true, time.Hour), "working"},
+		{span(usage.ClassGit, true, 5*time.Minute), "working"},
 		{span(usage.ClassReading, false, time.Minute), "working"},
 		{span(usage.ClassCI, true, time.Hour), "ci"},
 		{span(usage.ClassWaitingTask, true, time.Hour), "task"},
@@ -388,5 +515,36 @@ func TestTlClassLongBashIsACommand(t *testing.T) {
 		if got := tlClass(c.s); got != c.want {
 			t.Errorf("%+v = %q, want %q", c.s, got, c.want)
 		}
+	}
+}
+
+// Events sit on the rail under the bar, never in a bar's rect; the View menu has a toggle per kind (MIT-544).
+func TestServewebTimelineEventsOnTheRail(t *testing.T) {
+	f := servewebNewFix(t, true, "http")
+	servewebLanesSeed(t, f)
+	page := servewebGet(t, f, f.login(f.device("phone")), "/timeline")
+	if strings.Contains(page, `<rect class="mark`) {
+		t.Error("an event is drawn as a rect on the bar")
+	}
+	if !strings.Contains(page, `class="rail"`) || !strings.Contains(page, `<use class="mark ticket"`) {
+		t.Error("no rail or no ticket shape")
+	}
+	for _, e := range tlEvents {
+		if !strings.Contains(page, `data-ev="`+e.Class+`"`) {
+			t.Errorf("no View toggle for %q", e.Class)
+		}
+	}
+}
+
+// A hundred events in a minute fold into one mark per kind, below the bar.
+func TestTlDrawClustersDenseEvents(t *testing.T) {
+	since := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	l := &servewebLane{Y: 100}
+	for i := range 100 {
+		l.fails = append(l.fails, since.Add(time.Hour+time.Duration(i)*time.Second))
+	}
+	tlDraw(l, since, 6*time.Hour)
+	if len(l.Marks) != 1 || l.Marks[0].N < 90 || l.Marks[0].Y != 119 {
+		t.Errorf("marks = %+v, want one merged mark at y 119", l.Marks)
 	}
 }

@@ -1,8 +1,8 @@
 {{define "body"}}<div data-panel="charts/main{{.Data.Stack.Query}}">{{template "panel-main" .}}</div>{{end}}
-{{define "panel-main"}}{{with .Data}}{{range .Charts}}{{if .Split}}<section class="panel"><header><h2>{{.Title}}</h2><span class="count">{{len .Split}}</span></header><div class="scroll"><table><thead><tr><th>Session</th><th class="n">Cost</th><th class="n">Outer agent time</th><th class="n">Sub-agent time</th><th class="n">Sub-agents</th><th class="n">Sub-agent tokens</th></tr></thead>
-{{range .Split}}<tr><td title="{{.Title}}">{{.Label}}</td><td class="n">{{.Cost}}</td><td class="n">{{.Outer}}</td><td class="n">{{.Subs}}</td><td class="n">{{.N}}</td><td class="n">{{.Tokens}}</td></tr>
-{{end}}</table></div></section>{{else}}<section class="chart"><h2>{{.Title}}</h2>
-{{range .Bars}}<div class="bar"><span class="lbl" title="{{.Title}}">{{.Label}}</span><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y="0" width="{{.Width}}" height="10"/></svg><span class="val">{{.Value}}</span></div>
+{{define "panel-main"}}{{with .Data}}{{range $c := .Charts}}{{if .Split}}<section class="panel"><header><h2>{{.Title}}</h2><span class="count">{{len .Split}}</span></header><div class="scroll"><table><thead><tr><th>Session</th><th class="n">Cost</th><th class="n">Outer agent time</th>{{if .SplitSubs}}<th class="n">Sub-agent time</th><th class="n">Sub-agents</th><th class="n">Sub-agent tokens</th>{{end}}</tr></thead>
+{{range .Split}}<tr><td title="{{.Title}}">{{.Label}}</td>{{template "num" .Cost}}{{template "num" .Outer}}{{if $c.SplitSubs}}{{template "num" .Subs}}{{template "num" (print .N)}}{{template "num" .Tokens}}{{end}}</tr>
+{{end}}</table></div></section>{{else}}<section class="chart"><h2>{{.Title}}</h2>{{with .Note}}<p class="hint">{{.}}</p>{{end}}
+{{range .Bars}}<div class="bar"><span class="lbl" title="{{.Title}}">{{.Label}}</span><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y="0" width="{{.Width}}" height="10"/></svg><span class="val">{{.Value}}{{with .Note}}<small>{{.}}</small>{{end}}</span></div>
 {{else}}<p class="empty">No data in this window.</p>{{end}}</section>{{end}}{{end}}{{template "stack" .Stack}}{{end}}{{end}}
 {{define "stack"}}<section class="panel stack"><header><h2>Cost per day</h2><span class="count">last 14 days</span></header>
 <p class="legend">{{range .Links}}{{if .Current}}<strong>{{.Label}}</strong>{{else}}<a href="{{.Href}}">{{.Label}}</a>{{end}}{{end}}</p>

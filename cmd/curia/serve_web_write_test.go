@@ -97,7 +97,8 @@ func TestServewebWriteOffHasNoRoutesAndNoForms(t *testing.T) {
 		}
 	}
 	for _, p := range servewebPages[:5] {
-		if b := f.do(http.MethodGet, p, cookie, nil).body; strings.Contains(b, "<form") || strings.Contains(b, "csrf") {
+		// A GET filter form (Timeline, Board project select) writes nothing; a write needs POST and a token.
+		if b := f.do(http.MethodGet, p, cookie, nil).body; strings.Contains(b, `method="post"`) || strings.Contains(b, "csrf") {
 			t.Errorf("%s holds a form or a token with writes off", p)
 		}
 	}

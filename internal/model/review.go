@@ -47,7 +47,9 @@ type Review struct {
 	ApprovedHow                               ApproveHow
 	DiffStat, Head, PRURL, Notes, NoteMessage string
 	ClosedVia                                 AnsweredVia
-	CreatedAt, UpdatedAt, ClosedAt            time.Time
+	// SkillsSkipped is why the agent submitted without running the skills the repository requires; "" when none.
+	SkillsSkipped                  string
+	CreatedAt, UpdatedAt, ClosedAt time.Time
 	// IntentAt is, on a pending review, when an approval recorded its intent
 	// (ApprovedHow, Head and DiffStat) before running git; zero when none.
 	// It is stored in closed_at, which a pending review does not otherwise use.

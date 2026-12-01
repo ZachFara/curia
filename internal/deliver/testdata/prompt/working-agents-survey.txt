@@ -1,0 +1,14 @@
+⏺ How is Claude doing this session? (optional)
+  1: Bad    2: Fine   3: Good   0: Dismiss
+───────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+───────────────────────────────────────────────────────────────────────────────────────────
+  Opus 5.5 · ctx 34% · $109.87 · 5h 5%
+  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ↓ to manage
+  ⏺ main
+  ◯ general-purpose  Running go tests in serve_web_timeline_te… 20m 58s · ↓ 106.4k tokens
+  ◯ general-purpose  Running make on schedule code               5m 33s · ↓ 131.8k tokens
+  ◯ general-purpose  Committing waiting-state split in serve_w…  5m 33s · ↓ 116.7k tokens
+  ◯ general-purpose  Running fast checks for subchat             5m 33s · ↓ 111.5k tokens
+  ◯ general-purpose  Clicking UI via click.swift                 4m 56s · ↓ 212.0k tokens
+  ↓ 1 more

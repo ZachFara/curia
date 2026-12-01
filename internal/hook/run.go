@@ -147,9 +147,10 @@ func Run(ctx context.Context, kind model.EventKind, payload []byte, env Env, st 
 	var out model.Session
 	var readErr error
 	stats := subagentStats(ev) // read before the write transaction opens
+	links := callerLink(ctx, st, ev)
 	err = st.UpdateSessionTx(ctx, ev.SessionID, func(tx *store.Tx, s model.Session, _ bool) (model.Session, error) {
 		out, readErr = apply(s, ev, start, cfg, nil)
-		return out, trackSubagent(ctx, tx, ev, nil, stats)
+		return out, errors.Join(trackSubagent(ctx, tx, ev, nil, stats), linkAgents(ctx, tx, ev.SessionID, links), reopenCaller(ctx, tx, ev, &out))
 	})
 	if err != nil {
 		return Result{}, err
@@ -229,7 +230,8 @@ func subagentStats(ev model.Event) model.SubagentStats {
 		return model.SubagentStats{}
 	}
 	sum, _ := transcript.Summarize(ev.AgentTranscript)
-	return model.SubagentStats{Model: sum.Model, LastTool: sum.LastTool, TokensIn: sum.TokensIn, TokensOut: sum.TokensOut, ToolCalls: sum.ToolCalls, Failed: sum.ToolError}
+	chat, _ := transcript.ChatTail(ev.AgentTranscript) // a missing file keeps no chat
+	return model.SubagentStats{Chat: string(chat), Model: sum.Model, LastTool: sum.LastTool, TokensIn: sum.TokensIn, TokensOut: sum.TokensOut, ToolCalls: sum.ToolCalls, Failed: sum.ToolError}
 }
 
 // trackSubagent keeps the session's sub-agent rows (S3) in step with ev, on
@@ -243,12 +245,63 @@ func trackSubagent(ctx context.Context, tx *store.Tx, ev model.Event, live []mod
 		// The tool_use_id is the key; a payload without one gets a time-made key.
 		key := cmp.Or(ev.ToolUseID, "t"+strconv.FormatInt(ev.At.UnixNano(), 36))
 		return tx.OpenSubagent(ctx, ev.SessionID, key, ev.SubagentType, ev.SubagentDesc, ev.At)
+	case ev.Kind == model.PostToolUse && ev.AgentID != "" && ev.ToolUseID != "":
+		return tx.LinkSubagent(ctx, ev.SessionID, ev.ToolUseID, ev.AgentID)
 	case ev.Kind == model.SubagentStop && !ev.HelperAgent:
 		return tx.CloseSubagent(ctx, ev.SessionID, ev.AgentID, ev.SubagentType, stats, ev.At)
 	case ev.Kind == model.Stop && ev.BackgroundKnown:
 		return tx.ReconcileSubagents(ctx, ev.SessionID, live, ev.At)
 	case ev.Kind == model.SessionStart && ev.Source != "compact":
 		return tx.ReconcileSubagents(ctx, ev.SessionID, nil, ev.At)
+	}
+	return nil
+}
+
+// reopenCaller reopens the row of a resumed sub-agent that made a tool event
+// (MIT-577): its finished row runs again until its next SubagentStop.
+// A reopened row counts in out's active sub-agents again until its next SubagentStop.
+func reopenCaller(ctx context.Context, tx *store.Tx, ev model.Event, out *model.Session) error {
+	if !ev.FromSubagent || ev.CallerAgent == "" {
+		return nil
+	}
+	reopened, err := tx.ReopenSubagent(ctx, ev.SessionID, ev.CallerAgent)
+	if reopened {
+		out.SubagentsActive++
+	}
+	return err
+}
+
+// agentLinks reads the session transcript for the sub-agent ids of rows that
+// lack one (an Agent PostToolUse the hook missed); nothing when none lack it.
+func agentLinks(ctx context.Context, st *store.Store, ev model.Event) map[string]string {
+	if keys, _ := st.UnlinkedSubagents(ctx, ev.SessionID); len(keys) == 0 || ev.TranscriptPath == "" {
+		return nil
+	}
+	return transcript.AgentLinks(ev.TranscriptPath)
+}
+
+// callerLink names the row of the sub-agent that made a tool event: its first
+// tool call carries agent_id, and the meta.json beside its transcript names
+// the Agent call (the row key), so a running sub-agent's transcript is found.
+func callerLink(ctx context.Context, st *store.Store, ev model.Event) map[string]string {
+	if ev.CallerAgent == "" || ev.TranscriptPath == "" {
+		return nil
+	}
+	if keys, _ := st.UnlinkedSubagents(ctx, ev.SessionID); len(keys) == 0 {
+		return nil
+	}
+	if key := transcript.SubagentToolUse(ev.TranscriptPath, ev.CallerAgent); key != "" {
+		return map[string]string{key: ev.CallerAgent}
+	}
+	return nil
+}
+
+// linkAgents sets agent_id on the rows keyed by each tool_use id in links.
+func linkAgents(ctx context.Context, tx *store.Tx, sessionID string, links map[string]string) error {
+	for key, id := range links {
+		if err := tx.LinkSubagent(ctx, sessionID, key, id); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -273,6 +326,7 @@ func runStop(ctx context.Context, ev model.Event, payload []byte, start *startIn
 	var claimed stopClaims
 	var errs error
 	chat := chatChoiceBlock(ev, payload, cfg)
+	links := agentLinks(ctx, st, ev) // read before the write transaction opens
 	err := st.UpdateSessionTx(ctx, ev.SessionID, func(tx *store.Tx, s model.Session, _ bool) (model.Session, error) {
 		var readErr, claimErr error
 		out, readErr = apply(s, ev, start, cfg, func(ev *model.Event) bool {
@@ -284,7 +338,7 @@ func runStop(ctx context.Context, ev model.Event, payload []byte, start *startIn
 			return open
 		})
 		errs = errors.Join(readErr, claimErr)
-		return out, trackSubagent(ctx, tx, ev, backgroundSubagents(payload), model.SubagentStats{})
+		return out, errors.Join(trackSubagent(ctx, tx, ev, backgroundSubagents(payload), model.SubagentStats{}), linkAgents(ctx, tx, ev.SessionID, links))
 	})
 	if err != nil {
 		return Result{}, err

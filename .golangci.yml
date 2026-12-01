@@ -756,6 +756,8 @@ linters:
           allow:
             - $gostd
             - github.com/spf13/cobra
+            - github.com/coder/websocket
+            - github.com/creack/pty
             - github.com/charmbracelet/bubbletea
             - github.com/charmbracelet/lipgloss
             - modernc.org/sqlite
@@ -787,6 +789,7 @@ linters:
             - github.com/ZachFara/curia/internal/gitops$
             - github.com/ZachFara/curia/internal/lifecycle$
             - github.com/ZachFara/curia/internal/review$
+            - github.com/ZachFara/curia/internal/appsession$
             - github.com/ZachFara/curia/internal/testkit$
           deny:
             - pkg: github.com/ZachFara/curia

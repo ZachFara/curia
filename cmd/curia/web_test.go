@@ -3,12 +3,16 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/ZachFara/curia/internal/config"
 	"github.com/ZachFara/curia/internal/notify"
 	"github.com/ZachFara/curia/internal/store"
 	"github.com/ZachFara/curia/internal/testkit"
@@ -27,6 +31,7 @@ func webFixture(t *testing.T, serveWeb bool) (db, addr string) {
 		body += "web = true\n"
 	}
 	pushWriteConfig(t, db, body)
+	webStubServe(t, buildStamp)
 	webURLOnly = false
 	t.Cleanup(func() { webURLOnly = false })
 	return db, addr
@@ -140,5 +145,53 @@ func TestWebFromTheAppNeedsNoTerminal(t *testing.T) {
 	t.Setenv("CLAUDECODE", "1")
 	if _, err := runRoot(t, "web", "--url-only"); err == nil || !strings.Contains(err.Error(), "agent session") {
 		t.Errorf("agent env under the app = %v, want the agent refusal", err)
+	}
+}
+
+// webStubServe fakes the build the running serve reports, its stop and its spawn. A stop makes the
+// running serve the current build, as a restart would. It returns the stop and spawn counts.
+type webCalls struct{ stops, spawns int }
+
+func webStubServe(t *testing.T, build string) *webCalls {
+	t.Helper()
+	c := &webCalls{}
+	pb, ps, pt := webServeBuild, webStopServe, webSpawn
+	webServeBuild = func(context.Context, string) (string, bool) { return build, true }
+	webStopServe = func(string) error { c.stops++; build = buildStamp; return nil }
+	webSpawn = func(string) error { c.spawns++; return nil }
+	t.Cleanup(func() { webServeBuild, webStopServe, webSpawn = pb, ps, pt })
+	return c
+}
+
+func TestWebEnsureServeReusesTheSameBuild(t *testing.T) {
+	_, addr := webFixture(t, true)
+	c := webStubServe(t, buildStamp)
+	cfg := config.Config{DBPath: filepath.Join(t.TempDir(), "curia.db")}
+	if err := webEnsureServe(context.Background(), cfg, addr); err != nil || c.stops != 0 || c.spawns != 0 {
+		t.Errorf("same build: err %v, stops %d, spawns %d; want reuse with no stop or spawn", err, c.stops, c.spawns)
+	}
+}
+
+func TestWebEnsureServeRestartsAnOlderBuildOnce(t *testing.T) {
+	_, addr := webFixture(t, true)
+	c := webStubServe(t, "older-build@1")
+	cfg := config.Config{DBPath: filepath.Join(t.TempDir(), "curia.db")}
+	for range 2 {
+		if err := webEnsureServe(context.Background(), cfg, addr); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c.stops != 1 || c.spawns != 1 {
+		t.Errorf("older build: stops %d, spawns %d; want one stop and one spawn, then reuse", c.stops, c.spawns)
+	}
+}
+
+func TestWebServeBuildReadsTheServeEndpoint(t *testing.T) {
+	h := serveHandler(serveDeps{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: clock})
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	build, ok := webServeBuildFetch(context.Background(), srv.Listener.Addr().String())
+	if !ok || build != buildStamp {
+		t.Errorf("GET /buildinfo = %q, %v; want %q", build, ok, buildStamp)
 	}
 }

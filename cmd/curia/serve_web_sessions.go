@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ZachFara/curia/internal/fleet"
+	"github.com/ZachFara/curia/internal/hook"
 	"github.com/ZachFara/curia/internal/model"
 	"github.com/ZachFara/curia/internal/store"
 	"github.com/ZachFara/curia/internal/tmux"
@@ -23,7 +25,7 @@ import (
 func init() {
 	registerWebScreen(webScreen{
 		Name: "sessions", Path: "/sessions", Title: "Sessions", Order: 20, Tmpl: webTmpl("sessions"),
-		Page: webSessions, Panels: map[string]webData{"main": webSessions},
+		Assets: []string{"timeline.css", "overview.css"}, Page: webSessions, Panels: map[string]webData{"main": webSessions},
 	})
 }
 
@@ -33,8 +35,10 @@ type servewebSub struct{ State, Type, Desc, Age, In, Out, Tools, LastTool string
 type servewebSessionRow struct {
 	ID, Glyph, State, Repo, Task, Model, Context, Cost, Age, Dir, Tmux string
 	Href, Wait, LastUpdate, CtxClass, CtxWord                          string
+	Kind                                                               string // App or Terminal
 	CSRF                                                               string // set on live rows when writes are on: the Jump form
 	Decisions                                                          int
+	Running                                                            int // sub-agents running now; Subs is only the recent rows kept
 	Subs                                                               []servewebSub
 	Project                                                            string
 }
@@ -53,6 +57,8 @@ type servewebSessions struct {
 	Heads                         []servewebHead
 	Rows, Ended                   []servewebSessionRow
 	Groups                        []servewebProjectGroup
+	Skill                         *webSkillForm // nil when writes are off
+	servewebOverview
 }
 
 // servewebCol is one sortable column; ?sort= takes its Key.
@@ -74,15 +80,15 @@ var servewebSortCols = []servewebCol{
 	{"age", "Age", "n"},
 }
 
-// Context warning thresholds in percent (MIT-461); code.html repeats them.
-const (
-	servewebCtxHigh = 70
-	servewebCtxFull = 90
-)
-
 // servewebNeedsYou: the states that wait for the owner.
 func servewebNeedsYou(s model.Session) bool {
 	return s.State == model.StateNeedsDecision || s.State == model.StateWaiting
+}
+
+// servewebWorking: the main agent works, or its sub-agents do (the Code view's
+// "working"); Today and the session counts read this one rule.
+func servewebWorking(s model.Session) bool {
+	return s.State == model.StateWorking || (s.SubagentsActive > 0 && !servewebEnded(s))
 }
 
 // servewebEnded: sessions that are over or lost their pane.
@@ -114,13 +120,23 @@ func btoi(b bool) int {
 	return 0
 }
 
+// servewebListed is the sessions the page lists. An ended terminal session is gone; an ended app
+// session can still be resumed, so it stays.
+func servewebListed(ctx context.Context, st *store.Store) ([]model.Session, error) {
+	ss, err := st.ListSessions(ctx, store.ListFilter{IncludeEnded: true})
+	return slices.DeleteFunc(ss, func(s model.Session) bool {
+		return s.State == model.StateEnded && s.Kind != model.SessionKindApp
+	}), err
+}
+
 // webSessions lists the sessions: live ones in servewebOrder, ended ones in a folded group.
 func webSessions(w *serveWeb, c *webCtx) (any, error) {
 	jumpCSRF := "" // live rows carry the token only when writes are on
 	if c.Write {
 		jumpCSRF = c.CSRF
 	}
-	sessions, err := w.Store.ListSessions(c.Ctx, store.ListFilter{})
+	reapErr := hook.ReapSubagents(c.Ctx, w.Store, c.Now) // a failed reap only leaves stale rows, reported with the page
+	sessions, err := servewebListed(c.Ctx, w.Store)
 	if err != nil {
 		return servewebSessions{}, err
 	}
@@ -149,21 +165,22 @@ func webSessions(w *serveWeb, c *webCtx) (any, error) {
 			out.Needs++
 		case label == "review ready":
 			out.Review++
-		case s.State == model.StateWorking:
+		case servewebWorking(s):
 			out.Working++
 		}
 		row := servewebSessionRow{
-			ID: servewebText(s.ID, 80), Glyph: glyph, State: label, Repo: servewebText(ui.RepoName(s.Repo)+branchAt(s.Branch), 80),
+			ID: servewebText(s.ID, 80), Kind: codeKind(s), Glyph: glyph, State: label, Repo: servewebText(ui.RepoName(s.Repo)+branchAt(s.Branch), 80),
 			Task: servewebText(s.TaskID, 20), Model: servewebText(servewebModel(s.Model), 30), Context: contextCell(s),
 			Cost: usage.CostCell(s.CostUSD, s.CostKnown), Age: ui.Age(s.UpdatedAt, c.Now),
 			Dir: servewebText(servewebDir(s), 120), Tmux: servewebText(servewebTmux(s, wins), 60),
 			Project: servewebProject(s), Href: "/code/" + url.PathEscape(s.ID), Decisions: open[s.ID], LastUpdate: servewebText(s.LastUpdate, 80),
 		}
-		row.CtxClass, row.CtxWord = servewebCtxLevel(s)
+		row.CtxClass, row.CtxWord = w.servewebCtxLevel(servewebContextRatio(s) * 100)
 		if servewebNeedsYou(s) {
 			row.Wait = "waiting " + ui.Age(s.UpdatedAt, c.Now)
 		}
 		row.Subs = servewebSubRows(subs[s.ID], c.Now)
+		row.Running = servewebRunning(subs[s.ID])
 		if servewebEnded(s) {
 			out.Ended = append(out.Ended, row)
 		} else {
@@ -173,7 +190,10 @@ func webSessions(w *serveWeb, c *webCtx) (any, error) {
 	}
 	out.Groups = servewebGroupRows(out.Rows, sortKey == "")
 	out.Total = len(out.Rows) + len(out.Ended)
-	return out, err
+	if len(out.Rows) > 0 {
+		out.Skill = skillUI(c, w.skillChoices(c.Ctx), "", false)
+	}
+	return out, errors.Join(reapErr, err, w.fillOverview(c, &out, ordered))
 }
 
 // servewebProject names the project a session belongs to: its repository, else its directory.
@@ -412,14 +432,28 @@ func contextCell(s model.Session) string {
 	return "?"
 }
 
-// servewebCtxLevel is the Context cell's warning: a CSS class and a word, so
-// color is never the only cue (MIT-461).
-func servewebCtxLevel(s model.Session) (class, word string) {
-	switch r := servewebContextRatio(s) * 100; {
-	case r >= servewebCtxFull:
+// servewebCtxLevel is a context fill's warning against the context_warn_pct and
+// context_crit_pct settings: a CSS class and a word, so color is never the only
+// cue (MIT-461). An unknown fill (pct < 0) has none.
+func (w *serveWeb) servewebCtxLevel(pct float64) (class, word string) {
+	warn, crit := cmp.Or(w.CtxWarn, 70), cmp.Or(w.CtxCrit, 90)
+	switch {
+	case pct > 100: // the window is wrong: unknown, no color
+	case pct >= float64(crit):
 		return "crit", "full"
-	case r >= servewebCtxHigh:
+	case pct >= float64(warn):
 		return "warn", "high"
 	}
 	return "", ""
+}
+
+// servewebRunning is how many of subs run now.
+func servewebRunning(subs []model.Subagent) int {
+	n := 0
+	for _, sub := range subs {
+		if sub.Running {
+			n++
+		}
+	}
+	return n
 }

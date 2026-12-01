@@ -1,9 +1,33 @@
 package main
 
 import (
+	"fmt"
+	"os"
 	"runtime/debug"
 	"strings"
 )
+
+// buildStamp names this binary's build: its VCS revision and its file's mtime, so an uncommitted rebuild
+// differs too. It is taken once at start-up, so a running serve keeps the stamp of the binary it started from.
+var buildStamp = computeBuildStamp()
+
+func computeBuildStamp() string {
+	var rev string
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range bi.Settings {
+			if s.Key == "vcs.revision" {
+				rev = s.Value
+			}
+		}
+	}
+	var mtime int64
+	if exe, err := os.Executable(); err == nil {
+		if fi, err := os.Stat(exe); err == nil {
+			mtime = fi.ModTime().UnixNano()
+		}
+	}
+	return fmt.Sprintf("%s@%d", rev, mtime)
+}
 
 // Release builds set these with
 // -ldflags "-X main.version=... -X main.commit=... -X main.date=...".

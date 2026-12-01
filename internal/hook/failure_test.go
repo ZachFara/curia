@@ -19,7 +19,7 @@ func TestFailureEventStoresToolAndShortReason(t *testing.T) {
 	st, db := openWithRaw(t)
 	env := (&fakeEnv{}).env("%3")
 	run(t, st, env, model.SessionStart, payload("A", "", ""))
-	body := payload("A", "", `,"tool_name":"Bash","error":"Exit code 1\n\u001b[31m`+strings.Repeat("x", 300)+`"`)
+	body := payload("A", "", `,"tool_name":"Bash","tool_use_id":"toolu_f1","error":"Interrupted\n\u001b[31m`+strings.Repeat("x", 300)+`"`)
 	run(t, st, env, model.PostToolUseFailure, body)
 
 	var raw string
@@ -30,7 +30,7 @@ func TestFailureEventStoresToolAndShortReason(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &kept); err != nil {
 		t.Fatalf("stored payload %q: %v", raw, err)
 	}
-	if kept["tool"] != "Bash" || strings.ContainsAny(kept["reason"], "\x1b\n") || len([]rune(kept["reason"])) > 100 {
+	if kept["tool"] != "Bash" || kept["tool_use_id"] != "toolu_f1" || strings.ContainsAny(kept["reason"], "\x1b\n") || len([]rune(kept["reason"])) > 100 {
 		t.Errorf("stored payload = %q, want the tool and a sanitized reason of at most 100 runes", raw)
 	}
 	evs := activityOf(t, st, "A")

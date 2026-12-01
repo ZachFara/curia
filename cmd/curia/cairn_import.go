@@ -193,7 +193,7 @@ func cairnStoreOne(ctx context.Context, st *store.Store, is task.CairnIssue, bef
 	f, reason := task.CairnMap(is)
 	t, ps := taskCheck(model.Task{
 		Title: f.Title, Body: f.Body, Tags: f.Tags, Priority: f.Priority, Points: f.Points, Repo: repo, BaseBranch: base,
-		Status: cmp.Or(is.Stored(), model.TaskBacklog), Source: model.SourceCairn, SourceRef: is.Key, CreatedAt: now,
+		Status: cmp.Or(is.Stored(), model.TaskBacklog), StartedAt: cairnStarted(is.Status, time.Time{}, now), Source: model.SourceCairn, SourceRef: is.Key, CreatedAt: now,
 	}, nil)
 	if reason == "" && len(ps) > 0 {
 		reason = sanitize.Line(ps[0].Field+" "+ps[0].Problem, 200)
@@ -207,7 +207,7 @@ func cairnStoreOne(ctx context.Context, st *store.Store, is task.CairnIssue, bef
 		return row, s, false, err
 	}
 	if !created {
-		if s, err = cairnFollowStatus(ctx, st, s, is.Stored()); err != nil {
+		if s, err = cairnFollowStatus(ctx, st, s, is, now); err != nil {
 			return row, s, false, err
 		}
 	}
@@ -223,14 +223,32 @@ func cairnStoreOne(ctx context.Context, st *store.Store, is task.CairnIssue, bef
 	return row, s, true, nil
 }
 
-// cairnFollowStatus moves a stored task to the status Cairn maps to (want, "" for none). A dropped task
-// stays dropped (Curia's own call, or Cairn closed it), and Cairn Backlog never takes a task back from ready:
-// the owner readied it here.
-func cairnFollowStatus(ctx context.Context, st *store.Store, s model.Task, want model.TaskStatus) (model.Task, error) {
+// cairnFollowStatus moves a stored task to the status Cairn maps to (Stored, "" for none) and sets its started_at
+// from Cairn's In Progress. A dropped task stays dropped (Curia's own call, or Cairn closed it), and Cairn Backlog
+// never takes a task back from ready: the owner readied it here.
+func cairnFollowStatus(ctx context.Context, st *store.Store, s model.Task, is task.CairnIssue, now time.Time) (model.Task, error) {
+	want := is.Stored()
+	status := want
 	if want == "" || want == s.Status || s.Status == model.TaskDropped || (want == model.TaskBacklog && s.Status == model.TaskReady) {
+		status = s.Status
+	}
+	started := cairnStarted(is.Status, s.StartedAt, now)
+	if status == s.Status && started.Equal(s.StartedAt) {
 		return s, nil
 	}
-	return st.UpdateTask(ctx, s.ID, func(t model.Task) (model.Task, error) { t.Status = want; return t, nil })
+	return st.UpdateTask(ctx, s.ID, func(t model.Task) (model.Task, error) { t.Status, t.StartedAt = status, started; return t, nil })
+}
+
+// cairnStarted is the started_at Cairn's status gives: now when it is In Progress and cur is zero, cur kept while
+// it stays In Progress, zero once Cairn says otherwise. An unknown status ("") leaves cur alone.
+func cairnStarted(status string, cur, now time.Time) time.Time {
+	switch {
+	case status == "In Progress" && cur.IsZero():
+		return now
+	case status == "In Progress" || status == "":
+		return cur
+	}
+	return time.Time{}
 }
 
 // cairnSetNeeds sets each stored task's needs to the tasks of the blocking keys, plus the old needs that

@@ -9,11 +9,14 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/BurntSushi/toml"
 )
 
 // Config is Curia's runtime configuration.
@@ -133,7 +136,7 @@ func Default() Config {
 		LogPath:           filepath.Join(XDGDir("XDG_STATE_HOME", home, ".local/state"), "curia.log"),
 		ContextMax:        map[string]int{},
 		DefaultContextMax: 200000,
-		ContextWarnPct:    60,
+		ContextWarnPct:    60, // D-29: the existing 60/85 defaults, everywhere
 		ContextCritPct:    85,
 		StaleHideAfter:    10 * time.Minute,
 		AssumeExpiry:      24 * time.Hour,
@@ -146,11 +149,11 @@ func Default() Config {
 		KeyMessage:   "m",
 
 		// Plan 4 additions.
-		Review:           Review{Approve: "merge", Remote: "origin", DiffTool: "git"},
+		Review:           Review{Approve: "merge", Remote: "origin", DiffTool: "git", PinnedSkills: []string{"code-review", "security-review", "simplify"}},
 		Ntfy:             Ntfy{Devices: map[string]string{}},
 		Restore:          Restore{MaxAge: 24 * time.Hour},
 		CatchChatChoices: true,
-		Serve:            Serve{WebSession: 12 * time.Hour, WebWrite: true, WebCode: true},
+		Serve:            Serve{WebSession: 12 * time.Hour, WebWrite: true, WebCode: true, WebTerminal: "auto"},
 
 		// Plan 5 additions.
 		Usage:  Usage{CheaperModel: "sonnet"},
@@ -245,6 +248,79 @@ type Review struct {
 	Approve  string `toml:"approve"`   // "merge" (default) or "pr"
 	Remote   string `toml:"remote"`    // default "origin"
 	DiffTool string `toml:"diff_tool"` // "git" (default), "delta", "lazygit", "nvim"
+	// PinnedSkills are the skills whose run evidence a pre-PR review shows.
+	PinnedSkills []string `toml:"pinned_skills"`
+	// AutoSkills are the pinned skills agents must run, each in its own sub-agent, before
+	// submit_review or complete_task is accepted (MIT-510). AutoRepos replaces the list for the
+	// repository at that absolute root. Only the user file sets them (PolicyNone).
+	AutoSkills []string            `toml:"auto_skills"`
+	AutoRepos  map[string][]string `toml:"auto_repos"`
+}
+
+// AutoSkillsFor is the skills agents must run before submitting from the repository at root.
+// shortcut: root is matched as written, with no symlink resolution, as agent.repos is.
+func (r Review) AutoSkillsFor(root string) []string {
+	if l, ok := r.AutoRepos[root]; ok {
+		return l
+	}
+	return r.AutoSkills
+}
+
+var skillName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9:_.-]{0,63}$`)
+
+func (r Review) validateAuto() error {
+	lists := [][]string{r.AutoSkills}
+	for root, l := range r.AutoRepos {
+		if !filepath.IsAbs(root) || filepath.Clean(root) != root {
+			return fmt.Errorf("review.auto_repos key %q must be a clean absolute repository path", root)
+		}
+		lists = append(lists, l)
+	}
+	for _, l := range lists {
+		for _, s := range l {
+			if !skillName.MatchString(s) {
+				return fmt.Errorf("review auto skill %q is not a skill name", s)
+			}
+		}
+	}
+	return nil
+}
+
+// SetAutoSkill returns the user file's bytes with skill switched on or off for the
+// repository at root, the repository's effective list changed by that one skill and
+// stored in review.auto_repos.
+func SetAutoSkill(data []byte, root, skill string, on bool) ([]byte, error) {
+	c := Default()
+	if err := toml.Unmarshal(data, &c); err != nil {
+		return nil, fmt.Errorf("parse config: %w", err)
+	}
+	list := slices.DeleteFunc(slices.Clone(c.Review.AutoSkillsFor(root)), func(s string) bool { return s == skill })
+	if on {
+		list = append(list, skill)
+	}
+	raw := map[string]any{}
+	if err := toml.Unmarshal(data, &raw); err != nil {
+		return nil, fmt.Errorf("parse config: %w", err)
+	}
+	rv, ok := raw["review"].(map[string]any)
+	if !ok {
+		rv = map[string]any{}
+		raw["review"] = rv
+	}
+	repos, ok := rv["auto_repos"].(map[string]any)
+	if !ok {
+		repos = map[string]any{}
+		rv["auto_repos"] = repos
+	}
+	repos[root] = list
+	var b strings.Builder
+	if err := toml.NewEncoder(&b).Encode(raw); err != nil {
+		return nil, err
+	}
+	if err := ValidateUser([]byte(b.String())); err != nil {
+		return nil, err
+	}
+	return []byte(b.String()), nil
 }
 
 // Ntfy configures phone pushes. Empty URL or no devices: no pushes.
@@ -266,6 +342,8 @@ type Serve struct {
 	WebWrite bool `toml:"web_write"`
 	// WebCode shows conversation text on the Code screen (decision 0048).
 	WebCode bool `toml:"web_code"`
+	// WebTerminal is the real terminal on the Code page (MIT-549, D-42): auto (on when serve listens on loopback), on or off.
+	WebTerminal string `toml:"web_terminal"`
 }
 
 // Restore configures `curia restore`.
@@ -376,7 +454,7 @@ func (r Review) validate() error {
 	if !remoteName.MatchString(r.Remote) || strings.HasPrefix(r.Remote, "-") {
 		return fmt.Errorf("review.remote must match %s and not start with -, got %q", remoteName, r.Remote)
 	}
-	return nil
+	return r.validateAuto()
 }
 
 func (n Ntfy) validate() error {
@@ -408,6 +486,9 @@ func (n Ntfy) validate() error {
 }
 
 func (s Serve) validate() error {
+	if s.WebTerminal != "auto" && s.WebTerminal != "on" && s.WebTerminal != "off" {
+		return fmt.Errorf("serve.web_terminal must be auto, on or off, got %q", s.WebTerminal)
+	}
 	if s.WebSession < time.Minute || s.WebSession > 30*24*time.Hour {
 		return fmt.Errorf("serve.web_session must be between 1m and 720h, got %v", s.WebSession)
 	}

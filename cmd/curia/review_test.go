@@ -156,7 +156,7 @@ func reviewConfig(t *testing.T, content string) {
 }
 
 func TestReviewRefusesInsideAgent(t *testing.T) {
-	db := testkit.HookHome(t)
+	db := testkit.HookHomeBare(t)
 	t.Setenv("CLAUDECODE", "1")
 	prev := reviewIsTerminal
 	reviewIsTerminal = func() bool { return true }
@@ -331,6 +331,7 @@ func reviewWantNoteMessage(t *testing.T, f *reviewFixture, note string) model.Me
 
 func TestReviewRequestChangesQueuesForWorkingAgent(t *testing.T) {
 	f := reviewWithLead(t, model.StateWorking)
+	f.Fake.Screen = readDialogScreen
 	stdout, stderr, err := reviewRunCmd(t, "", "review", "R-1", "--request-changes", "--note", "add a test")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, stderr)

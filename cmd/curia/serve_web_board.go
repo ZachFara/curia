@@ -42,16 +42,36 @@ type servewebCard struct {
 	BlockedBy                 string   // ids of the needs not done, "" when none
 	Moves                     []string // the drop targets this card may go to (writes on)
 	Agent                     []servewebAgent
-	Cost, Time, Review        string // "" when unknown or the toggle is off
-	Points                    string // "" when none or the toggle is off
-	Tokens                    string // "" when no session has any
-	tokens                    int64  // the sort keys of the table; points is -1 when none
+	Notes                     []servewebNote // the agents' log on the task, oldest first
+	Cost, Time, Review        string         // "" when unknown or the toggle is off
+	Points                    string         // "" when none or the toggle is off
+	Tokens                    string         // "" when no session has any
+	tokens                    int64          // the sort keys of the table; points is -1 when none
 	secs                      time.Duration
 	cost, points              float64
 }
 
 // servewebAgent is a live session working on the card.
 type servewebAgent struct{ ID, State string }
+
+// servewebNote is one line of a task's notes: when it was written (UTC) and the rest of the line.
+type servewebNote struct{ At, Text string }
+
+// boardNotes splits the notes log (one "RFC3339 session: text" line each, as update_task writes it).
+func boardNotes(notes string) []servewebNote {
+	var out []servewebNote
+	for _, line := range strings.Split(notes, "\n") {
+		at, text, _ := strings.Cut(strings.TrimSpace(line), " ")
+		if at == "" {
+			continue
+		}
+		if t, err := time.Parse(time.RFC3339, at); err == nil {
+			at = t.UTC().Format("2006-01-02 15:04")
+		}
+		out = append(out, servewebNote{servewebText(at, 40), servewebText(text, servewebTextLimit)})
+	}
+	return out
+}
 
 type servewebBoardPage struct {
 	Cols  []servewebColumn
@@ -209,6 +229,7 @@ func boardCard(w *serveWeb, c *webCtx, k task.Card, cfg config.WebBoard) servewe
 	}
 	card := servewebCard{ID: k.Task.ID, Title: servewebText(k.Task.Title, servewebTextLimit), Repo: servewebText(filepath.Base(k.Task.Repo), 40), Priority: fmt.Sprint(pri)}
 	card.Key = boardCairnKey(k.Task)
+	card.Notes = boardNotes(k.Task.Notes)
 	if len(k.WaitingOn) > 0 { // servewebText turns "" into a dash
 		card.BlockedBy = servewebText(strings.Join(k.WaitingOn, " "), 80)
 	}

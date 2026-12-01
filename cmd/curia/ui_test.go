@@ -831,6 +831,7 @@ func TestStoreSourceBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := ui.Budget{
+		Head:       "needs 0 | review 0 | decisions 0 | spend today $3.00 | burn $4.50/h", // the cost samples are today's spend
 		Status:     "5h 62% → limit ~50m (resets 1h50m)",
 		Burn:       map[string]float64{"working": 3, "waiting": 1.5},
 		Res:        map[string]string{},

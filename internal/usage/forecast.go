@@ -233,11 +233,10 @@ func Burns(cost []model.CostSample, now time.Time) map[string]float64 {
 	return out
 }
 
-// burnDeltas is, per session with a sample in [now-BurnWindow, now], its
-// cost at its last sample in the window minus its cost at its last sample at
-// or before the window's start (or its first in the window when none is
-// before), never negative. Samples after now and unbelievable readings are
-// ignored.
+// burnDeltas is, per session with a sample in [now-BurnWindow, now], the sum
+// of its cost rises in the window, counted from its last sample at or before
+// the window's start (or its first in the window when none is before). Falls
+// count nothing. Samples after now and unbelievable readings are ignored.
 func burnDeltas(cost []model.CostSample, now time.Time) map[string]float64 {
 	start := now.Add(-BurnWindow)
 	by := map[string][]model.CostSample{}
@@ -259,14 +258,18 @@ func burnDeltas(cost []model.CostSample, now time.Time) map[string]float64 {
 		if end.At.Before(start) {
 			continue
 		}
-		base := s[0]
-		for _, c := range s {
-			if c.At.After(start) {
-				break
-			}
-			base = c
+		// The rises from the baseline, as CostHist counts them: a fall
+		// (a lower reading under the same id) must not cancel the rises.
+		base, i := s[0], 0
+		for ; i < len(s) && !s[i].At.After(start); i++ {
+			base = s[i]
 		}
-		out[id] = max(end.CostUSD-base.CostUSD, 0)
+		sum, prev := 0.0, base
+		for _, c := range s[i:] {
+			sum += max(c.CostUSD-prev.CostUSD, 0)
+			prev = c
+		}
+		out[id] = sum
 	}
 	return out
 }

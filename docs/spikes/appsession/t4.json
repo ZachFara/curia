@@ -1,0 +1,4 @@
+[[1, {"type":"user","message":{"role":"user","content":"Run this exact shell command with Bash in the foreground: python3 -c 'import time; time.sleep(30); print(1)'  Then say DONE."}}],
+ [6, {"type":"control_request","request_id":"int-1","request":{"subtype":"interrupt"}}],
+ [6, {"type":"user","message":{"role":"user","content":"After the interrupt: reply with the word AFTER only."}}],
+ [6, null]]

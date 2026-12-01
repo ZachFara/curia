@@ -41,7 +41,10 @@ func TestWebRegistryCollisionsPanic(t *testing.T) {
 					t.Errorf("%s: no panic", name)
 				}
 			}()
-			g.add(s)
+			r := &webRegistry{}
+			r.add(webTestScreen("a", "/a", 10))
+			r.add(s)
+			r.screens[1].tmpl() // templates parse on first use
 		}()
 	}
 	g.add(webTestScreen("z1", "/z1", 0)) // order 0 never collides
@@ -274,4 +277,13 @@ func TestServewebWritesOffMeansNoWRoutes(t *testing.T) {
 			t.Errorf("POST %s with writes off = %d, want 404", p, r.StatusCode)
 		}
 	}
+}
+
+// Templates parse on first use (a hook process must not pay for them at
+// start-up), so this is what still stops a bad screen from shipping.
+func TestEveryWebScreenTemplateParses(*testing.T) {
+	for _, s := range webScreens.screens {
+		s.tmpl()
+	}
+	webHeldTmpl()
 }

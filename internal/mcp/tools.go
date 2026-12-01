@@ -40,11 +40,26 @@ type Deps struct {
 	// one was updated); may be nil.
 	Reviewed func(ctx context.Context, r model.Review, pane string)
 	Log      *slog.Logger
+	// CurrentBranch is the branch checked out in dir now, "" when HEAD is
+	// detached (submit_review asks it; cmd/curia supplies it from gitops).
+	CurrentBranch func(ctx context.Context, dir string) (string, error)
 	// Agent gives the switches that hold for a repository (decision 0046);
 	// nil means the global ones. Act carries out an action tool once its
 	// switch is on; nil means none can run. Both are set by cmd/curia.
 	Agent func(repo string) config.Agent
 	Act   func(ctx context.Context, c Caller, action string, a ActArgs) (string, error)
+	// SkillGate gives the review skills the caller's repository requires (review.auto_skills) and which
+	// of them have no run in the caller's session after its head commit (cmd/curia supplies it; MIT-510).
+	// nil means none are required.
+	SkillGate func(ctx context.Context, c Caller) (required, missing []string, err error)
+	// Cairn files a plan task list in the Cairn project key and CairnDescribe sets its description, through the
+	// Cairn CLI; cmd/curia sets both, nil means Curia tasks only.
+	Cairn         func(ctx context.Context, key string, ts []PlanTask) error
+	CairnDescribe func(ctx context.Context, key, text string) error
+	// AppSession is true only in the MCP config of an app session (MIT-564): it adds the permission_prompt tool.
+	// PermissionTimeout and PermissionPoll default to 10 minutes and 250 ms.
+	AppSession                        bool
+	PermissionTimeout, PermissionPoll time.Duration
 }
 
 // The tools' fixed texts.
@@ -127,7 +142,7 @@ func Tools(d Deps) []Tool {
 		d.Log = slog.New(slog.DiscardHandler)
 	}
 	t := &tools{d}
-	return append([]Tool{
+	out := append([]Tool{
 		{
 			Name: "search_decisions", Description: "Search past decisions the user already made. Call before raising a ticket.",
 			InputSchema: json.RawMessage(searchSchema), Call: t.wrap("search_decisions", t.search),
@@ -153,7 +168,15 @@ func Tools(d Deps) []Tool {
 		t.completeTool(),
 		t.fileTool(),
 		t.submitTool(),
+		t.updateTool(),
+		t.fileTasksTool(),
+		t.saveDescTool(),
+		t.checklistTool(),
 	}, t.actionTools()...)
+	if d.AppSession {
+		out = append(out, t.permissionTool())
+	}
+	return out
 }
 
 // tools holds the dependencies the tool handlers share.

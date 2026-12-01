@@ -226,20 +226,22 @@ func TestContextLevelThresholds(t *testing.T) {
 		used, max int
 		want      Level
 	}{
-		{59, 100, LevelOK},
-		{60, 100, LevelWarn},
-		{85, 100, LevelWarn},
-		{86, 100, LevelCrit},
+		{69, 100, LevelOK},
+		{70, 100, LevelWarn},
+		{89, 100, LevelWarn},
+		{90, 100, LevelCrit},
+		{100, 100, LevelCrit},
+		{101, 100, LevelUnknown},
 		{50, 0, LevelUnknown},
 		{0, 200000, LevelOK},
-		{171999, 200000, LevelWarn}, // shown as 85%, so Warn
-		{172000, 200000, LevelCrit}, // 86%
-		{119999, 200000, LevelOK},   // shown as 59%
-		{120000, 200000, LevelWarn},
+		{139999, 200000, LevelOK},   // shown as 69%
+		{140000, 200000, LevelWarn}, // 70%
+		{179999, 200000, LevelWarn}, // shown as 89%
+		{180000, 200000, LevelCrit}, // 90%
 	}
 	for _, tc := range tests {
-		if got := ContextLevel(tc.used, tc.max, 60, 85); got != tc.want {
-			t.Errorf("ContextLevel(%d, %d, 60, 85) = %v, want %v", tc.used, tc.max, got, tc.want)
+		if got := ContextLevel(tc.used, tc.max, 70, 90); got != tc.want {
+			t.Errorf("ContextLevel(%d, %d, 70, 90) = %v, want %v", tc.used, tc.max, got, tc.want)
 		}
 	}
 }
@@ -758,7 +760,7 @@ func TestShownPercentMatchesColor(t *testing.T) {
 	if !strings.Contains(m.View(), "85%") {
 		t.Errorf("view lacks 85%%:\n%s", m.View())
 	}
-	if l := ContextLevel(s.ContextUsed, s.ContextMax, 60, 85); l != LevelWarn {
+	if l := ContextLevel(s.ContextUsed, s.ContextMax, 70, 90); l != LevelWarn {
 		t.Errorf("level of a row shown as 85%% = %v, want Warn", l)
 	}
 }
@@ -3520,7 +3522,7 @@ func TestOverfullContextShowsQuestionMark(t *testing.T) {
 	if v := m.View(); strings.Contains(v, "218") || !strings.Contains(v, "?") {
 		t.Errorf("want ? and no 218:\n%s", v)
 	}
-	if l := ContextLevel(s.ContextUsed, s.ContextMax, 60, 85); l != LevelUnknown {
+	if l := ContextLevel(s.ContextUsed, s.ContextMax, 70, 90); l != LevelUnknown {
 		t.Errorf("level = %v, want Unknown", l)
 	}
 }
@@ -3568,5 +3570,31 @@ func TestSpaceExpandsSessionSubagents(t *testing.T) {
 	m, _ = press(m, "j", " ") // on a sub-agent row, Space collapses
 	if rows := bodyLines(m); len(rows) != 3 {
 		t.Errorf("after collapsing rows = %q, want 3", rows)
+	}
+}
+
+// The dashboard lists the sessions that need you first, then newest activity
+// first (MIT-502): the Source hands the model fleet.RecentFirst's order.
+func TestRowsSortByAgeAfterNeedsYou(t *testing.T) {
+	sess := func(id string, state model.State, ago time.Duration) model.Session {
+		return model.Session{ID: id, Pane: "", Repo: "api", Branch: "main", State: state, UpdatedAt: testNow.Add(-ago), LastUpdate: id}
+	}
+	sessions := fleet.RecentFirst([]model.Session{
+		sess("five", model.StateWorking, 5*time.Minute),
+		sess("two", model.StateWorking, 2*time.Second),
+		sess("forty", model.StateWorking, 40*time.Second),
+		sess("needs", model.StateNeedsDecision, time.Hour),
+	})
+	m, _, _ := newTest(t, ModePopup, sessions...)
+	mdl, ok := m.(Model)
+	if !ok {
+		t.Fatalf("model is %T", m)
+	}
+	var got []string
+	for _, r := range mdl.rows {
+		got = append(got, r.s.ID)
+	}
+	if want := []string{"needs", "two", "forty", "five"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("rows = %v, want %v", got, want)
 	}
 }

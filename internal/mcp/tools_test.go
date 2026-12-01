@@ -32,15 +32,17 @@ type notified struct {
 // fixture is the four tools on a real store in a temp dir, with a clock,
 // caller and log the test controls.
 type fixture struct {
-	t        *testing.T
-	st       *store.Store
-	db       string
-	now      time.Time
-	caller   Caller
-	notified []notified
-	reviewed []reviewed
-	log      bytes.Buffer
-	tools    []Tool
+	t                 *testing.T
+	st                *store.Store
+	db                string
+	now               time.Time
+	caller            Caller
+	required, missing []string // what the skill gate reports (MIT-510)
+	checkout          string   // the branch checked out in the caller's directory now; "" is detached
+	notified          []notified
+	reviewed          []reviewed
+	log               bytes.Buffer
+	tools             []Tool
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -64,6 +66,10 @@ func newFixture(t *testing.T) *fixture {
 			f.reviewed = append(f.reviewed, reviewed{r, pane})
 		},
 		Log: slog.New(slog.NewTextHandler(&f.log, nil)),
+		CurrentBranch: func(context.Context, string) (string, error) {
+			return f.checkout, nil
+		},
+		SkillGate: func(context.Context, Caller) ([]string, []string, error) { return f.required, f.missing, nil },
 	})
 	return f
 }
@@ -220,7 +226,7 @@ func precedentIDs(t *testing.T, m map[string]any) []string {
 // toolNames is the whole surface, in order: the seven that never act for
 // the user, then the eight action tools that refuse unless their switch is on.
 var toolNames = []string{
-	"search_decisions", "request_decision", "check_decision", "withdraw_decision", "check_messages", "complete_task", "file_task", "submit_review",
+	"search_decisions", "request_decision", "check_decision", "withdraw_decision", "check_messages", "complete_task", "file_task", "submit_review", "update_task", "file_tasks", "save_project_description", "review_checklist",
 	"mark_ready", "spawn_task", "pause_task", "resume_task", "clean_task", "approve_review", "push_branch", "answer_decision",
 }
 
@@ -230,7 +236,7 @@ func TestToolSurfaceIsTheSevenAndTheEightActionTools(t *testing.T) {
 	for _, tool := range f.tools {
 		names = append(names, tool.Name)
 		for _, bad := range []string{"confirm", "override", "edit", "say", "send", "rule", "merge", "review_", "drop", "restore", "close"} {
-			if strings.Contains(tool.Name, bad) {
+			if strings.Contains(tool.Name, bad) && tool.Name != checklistName { // the one read-only review_ tool
 				t.Errorf("tool %q contains %q", tool.Name, bad)
 			}
 		}
@@ -256,6 +262,9 @@ func TestToolSurfaceIsTheSevenAndTheEightActionTools(t *testing.T) {
 		"complete_task":     "Tell the user the task is finished and ready for review. Call it once everything is committed, with a short summary and the state of the tests.",
 		"file_task":         fileDescription,
 		"submit_review":     submitDescription,
+		"update_task":       updateDescription,
+		"file_tasks":        fileTasksDescription, "save_project_description": saveDescDescription,
+		"review_checklist": checklistDescription,
 	}
 	checkToolDescriptions(t, f.tools, descs)
 }
@@ -265,8 +274,8 @@ func TestToolSurfaceIsTheSevenAndTheEightActionTools(t *testing.T) {
 func checkToolDescriptions(t *testing.T, tools []Tool, descs map[string]string) {
 	t.Helper()
 	for i, tool := range tools {
-		if i >= 8 { // an action tool names the switch that governs it
-			if a := actionTools[i-8]; tool.Name != a.name || !strings.Contains(tool.Description, "agent."+a.action+" on") {
+		if i >= 12 { // an action tool names the switch that governs it
+			if a := actionTools[i-12]; tool.Name != a.name || !strings.Contains(tool.Description, "agent."+a.action+" on") {
 				t.Errorf("%s description = %q, want it to name agent.%s", tool.Name, tool.Description, a.action)
 			}
 			continue
@@ -281,7 +290,7 @@ func checkToolDescriptions(t *testing.T, tools []Tool, descs map[string]string) 
 // switch_off and does nothing; the tools that act for the user are off by default.
 func TestActionToolsRefuseWithEverySwitchAtItsDefault(t *testing.T) {
 	f := newFixture(t) // config.Default(): create_task and edit_task on, the rest off
-	for _, name := range toolNames[8:] {
+	for _, name := range toolNames[12:] {
 		f.wantError(name, map[string]any{"id": "T-1", "head": "abc"}, "switch_off")
 	}
 	f.mustCall("file_task", fileArgs("A safe tool still works"))
@@ -316,10 +325,13 @@ func TestSchemasAreExact(t *testing.T) {
   "id":{"type":"string","pattern":"^D-[1-9][0-9]{0,8}$"},
   "reason":{"type":"string","maxLength":300},
   "precedent_id":{"type":"string","description":"The past decision that settles this, if one does."}}}`,
-		"check_messages":  `{"type":"object","properties":{}}`,
-		"complete_task":   `{"type":"object","required":["summary","tests_status"],"properties":{"summary":{"type":"string","maxLength":2000},"tests_status":{"type":"string","enum":["passed","failed","not_run"]},"tests_detail":{"type":"string","maxLength":200}}}`,
-		"file_task":       fileSchema,
-		"submit_review":   submitSchema,
+		"check_messages":   `{"type":"object","properties":{}}`,
+		"complete_task":    `{"type":"object","required":["summary","tests_status"],"properties":{"summary":{"type":"string","maxLength":2000},"tests_status":{"type":"string","enum":["passed","failed","not_run"]},"tests_detail":{"type":"string","maxLength":200},"skills_skipped_reason":{"type":"string","maxLength":300}}}`,
+		"file_task":        fileSchema,
+		"submit_review":    submitSchema,
+		"update_task":      updateSchema,
+		"review_checklist": checklistSchema,
+		"file_tasks":       fileTasksSchema, "save_project_description": saveDescSchema,
 		"mark_ready":      `{"type":"object","required":["id"],"properties":{"id":{"type":"string","maxLength":20}}}`,
 		"spawn_task":      `{"type":"object","required":["id"],"properties":{"id":{"type":"string","maxLength":20}}}`,
 		"pause_task":      `{"type":"object","required":["id"],"properties":{"id":{"type":"string","maxLength":20}}}`,

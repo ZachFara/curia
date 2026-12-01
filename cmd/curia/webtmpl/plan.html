@@ -1,0 +1,14 @@
+{{define "body"}}{{if .Write}}<section class="panel"><header><h2>New project</h2></header><div class="body"><form class="stack" method="post" action="/w/plan/start">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label for="plan-name">Name</label><input id="plan-name" name="name" maxlength="80" required>
+<label for="plan-folder">Folder</label><input id="plan-folder" name="folder" list="plan-repos" placeholder="/path/to/the/repository" required>
+<datalist id="plan-repos">{{range .Data.Repos}}<option value="{{.}}">{{end}}</datalist>
+<label for="plan-key">Cairn project key (optional)</label><input id="plan-key" name="key" maxlength="40">
+<label for="plan-idea">Idea</label><textarea id="plan-idea" name="idea" rows="5" maxlength="500" required></textarea>
+<div class="actions"><button type="submit" class="primary">Start</button></div></form></div></section>
+{{else}}<p class="hint">Starting a project from the web is off. Turn it on with <code>curia config set serve.web_write true</code>.</p>{{end}}
+<section class="panel"><header><h2>Plans</h2><span class="count">{{len .Data.Plans}}</span></header><div class="body">
+<ul class="rows">{{range .Data.Plans}}<li><span>{{if .Link}}<a href="{{.Link}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</span><span class="dim">{{.Repo}}{{if not .Link}} &middot; starting{{end}}</span></li>
+{{else}}<li class="dim">No plans yet. Start one above.</li>{{end}}</ul></div></section>
+<section class="panel"><header><h2>Repositories</h2><span class="count">{{len .Data.Repos}}</span></header><div class="body">
+<ul class="rows">{{range .Data.Repos}}<li>{{.}}</li>{{else}}<li class="dim">No repositories known yet.</li>{{end}}</ul></div></section>{{end}}

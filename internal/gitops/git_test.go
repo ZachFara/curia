@@ -439,3 +439,15 @@ func exitStatus(err error) (syscall.WaitStatus, bool) {
 	ws, ok := exit.Sys().(syscall.WaitStatus)
 	return ws, ok
 }
+
+// CurrentBranch names the checked-out branch, and "" when HEAD is detached (MIT-484).
+func TestCurrentBranch(t *testing.T) {
+	repo := worktreeRepo(t, "cur")
+	if got, err := CurrentBranch(context.Background(), repo); err != nil || got != "main" {
+		t.Fatalf("CurrentBranch = %q, %v; want main", got, err)
+	}
+	gitRun(t, repo, "checkout", "-q", "--detach")
+	if got, err := CurrentBranch(context.Background(), repo); err != nil || got != "" {
+		t.Fatalf("detached CurrentBranch = %q, %v; want empty", got, err)
+	}
+}

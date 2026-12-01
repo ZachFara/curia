@@ -196,6 +196,12 @@ type delivery struct {
 	// live are the panes listed in step 2, of the server the tmux client
 	// reaches: the server a session must be recorded on to be typed into.
 	live []tmux.Pane
+	// midTurn: the text is the user's own, which Claude Code takes while the
+	// agent works, so a pane read by midTurnOK may be typed into.
+	midTurn bool
+	// agentsOK: a slash command, which Claude Code runs from an idle, empty
+	// box, may also be typed at an agent idle with its own sub-agents listed.
+	agentsOK bool
 }
 
 // Answer answers ticket id with a at now and delivers the answer. A store
@@ -364,7 +370,7 @@ func (r *delivery) paneRefusal(ctx context.Context, id string, sess model.Sessio
 		return noteSynchronized
 	}
 	state := readCapture(capt)
-	if state == promptEmpty {
+	if state == promptEmpty || r.takesTyping(ctx, sess, state, capt.Screen) {
 		return ""
 	}
 	note := promptNotes[state]
@@ -373,9 +379,44 @@ func (r *delivery) paneRefusal(ctx context.Context, id string, sess model.Sessio
 		note = noteTeamLead
 	case state == promptDraft && cursorOnlyDraft(capt):
 		note = noteSuggestionOrDraft
+	case (state == promptManage || state == promptSubagents) && boxInput(capt.Screen) == promptDraft:
+		note = promptNotes[promptDraft] // the owner's draft is what blocks, not the listed agents
+	case (state == promptManage || state == promptSubagents) && surveyOverBox(capt.Screen):
+		note = promptNotes[promptSurvey] // the survey blocks, not the listed agents
 	}
 	r.log.Info("deliver: not typing into the agent's pane", "id", id, "pane", sess.Pane, "why", note)
 	return note
+}
+
+// takesTyping reports whether a pane that is not at an empty prompt may still
+// be typed into: mid-turn for the owner's text, or idle with its own listed
+// sub-agents. A team lead's box may address a teammate, so it never does.
+func (r *delivery) takesTyping(ctx context.Context, sess model.Session, state promptState, screen string) bool {
+	if sess.TeamRole == model.RoleLead {
+		return false
+	}
+	if r.midTurn && midTurnOK(screen) {
+		return true
+	}
+	if !r.midTurn && hasHint(underBox(screenLines(screen)), []string{"esc to interrupt"}) {
+		return false // a command is not for a working agent, even one with an empty box
+	}
+	return (r.midTurn || r.agentsOK) && idleWithAgentsOK(state, screen, r.subTypes(ctx, sess.ID))
+}
+
+// subTypes is the set of agent types of sess's sub-agents, so a listed row
+// can be told from a teammate; empty when they cannot be read.
+func (r *delivery) subTypes(ctx context.Context, sess string) map[string]bool {
+	all, err := r.st.ListSubagents(ctx)
+	if err != nil {
+		r.log.Warn("deliver: could not read sub-agents; treating listed rows as teammates", "err", err.Error())
+		return nil
+	}
+	out := map[string]bool{}
+	for _, sub := range all[sess] {
+		out[sub.AgentType] = true
+	}
+	return out
 }
 
 // typeLine types claimed item it into the pane of sess, once sess (as the
@@ -427,7 +468,7 @@ func (r *delivery) recheck(ctx context.Context, it item, sess model.Session) (wh
 	if why := r.serverRefusal(it.id, cur); why != "" {
 		return why, why + "; " + it.ask()
 	}
-	switch why, err := r.st.StillTypable(ctx, sess.ID, sess.Pane); {
+	switch why, err := r.st.StillTypable(ctx, sess.ID, sess.Pane, r.midTurn); {
 	case err != nil:
 		r.log.Warn("deliver: recheck before typing failed; not typing", "id", it.id, "err", err.Error())
 		return noteRecheckFailed, it.queuedNote(noteRecheckFailed)

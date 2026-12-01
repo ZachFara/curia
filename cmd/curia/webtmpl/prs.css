@@ -1,5 +1,6 @@
-tr.done td{color:var(--dim)}
+tr.done td{color:var(--muted)}
 .phases .bar svg{height:18px;border-radius:var(--rc)}
 .phases rect.past{opacity:.45}
 .phases text{fill:var(--on-primary);font-size:11px}
 .phases h3{margin:14px 16px 4px}
+form.prs-filter{display:flex;align-items:center;gap:8px;margin:0 0 12px}

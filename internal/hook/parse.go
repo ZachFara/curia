@@ -16,6 +16,7 @@ import (
 
 	"github.com/ZachFara/curia/internal/model"
 	"github.com/ZachFara/curia/internal/sanitize"
+	"github.com/ZachFara/curia/internal/transcript"
 )
 
 // maxToolTargetRunes caps Event.ToolTarget.
@@ -75,13 +76,10 @@ func Parse(kind model.EventKind, payload []byte, pane string, now time.Time) (mo
 		At:               now,
 	}
 	switch kind {
-	case model.PreToolUse:
-		if ev.ToolName == "Task" || ev.ToolName == "Agent" {
-			ev.ToolUseID = str(fields["tool_use_id"])
-			var in map[string]json.RawMessage
-			_ = json.Unmarshal(fields["tool_input"], &in) // not an object: no sub-agent text
-			ev.SubagentType, ev.SubagentDesc = str(in["subagent_type"]), str(in["description"])
-		}
+	case model.PreToolUse, model.PostToolUse:
+		agentCall(&ev, fields)
+		ev.CallerAgent = str(fields["agent_id"])
+		ev.FromSubagent = ev.CallerAgent != ""
 	case model.SessionStart:
 		ev.Model, ev.Source = str(fields["model"]), str(fields["source"])
 	case model.UserPromptSubmit:
@@ -107,14 +105,34 @@ func Parse(kind model.EventKind, payload []byte, pane string, now time.Time) (mo
 	return ev, nil
 }
 
+// agentCall reads an Agent or Task tool call: its tool_use id and, before the
+// call, the sub-agent's type and description; after it, the agent id its
+// result names, which links the row the PreToolUse opened.
+func agentCall(ev *model.Event, fields map[string]json.RawMessage) {
+	if ev.ToolName != "Task" && ev.ToolName != "Agent" {
+		return
+	}
+	ev.ToolUseID = str(fields["tool_use_id"])
+	if ev.Kind == model.PostToolUse {
+		ev.AgentID = transcript.AgentID(string(fields["tool_response"]))
+		return
+	}
+	var in map[string]json.RawMessage
+	_ = json.Unmarshal(fields["tool_input"], &in) // not an object: no sub-agent text
+	ev.SubagentType, ev.SubagentDesc = str(in["subagent_type"]), str(in["description"])
+}
+
 // storedPayload is what the store keeps of a payload: a failure event keeps
-// only its tool and sanitized reason (its error text is untrusted), every
-// other event keeps the payload as it came.
+// only its tool, sanitized reason (its error text is untrusted) and tool_use_id
+// (it ties a sub-agent's failure to its lane, MIT-539), every other event
+// keeps the payload as it came.
 func storedPayload(ev model.Event, payload []byte) []byte {
 	if ev.Kind != model.PostToolUseFailure && ev.Kind != model.StopFailure {
 		return payload
 	}
-	b, _ := json.Marshal(map[string]string{"tool": sanitize.Line(ev.ToolName, 60), "reason": ev.Message})
+	var f map[string]json.RawMessage
+	_ = json.Unmarshal(payload, &f) // not an object: no tool_use_id
+	b, _ := json.Marshal(map[string]string{"tool": sanitize.Line(ev.ToolName, 60), "reason": ev.Message, "tool_use_id": sanitize.Line(str(f["tool_use_id"]), 100)})
 	return b
 }
 

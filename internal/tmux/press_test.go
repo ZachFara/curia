@@ -14,7 +14,7 @@ func TestPressAndPasteRefuseBadInput(t *testing.T) {
 	ctx := context.Background()
 	for name, err := range map[string]error{
 		"pane":    c.Press(ctx, "main:0", "Enter"),
-		"key":     c.Press(ctx, "%1", "C-c"),
+		"key":     c.Press(ctx, "%1", "C-d"),
 		"letter":  c.Press(ctx, "%1", "y"),
 		"paste":   c.Paste(ctx, "work", "hi"),
 		"empty":   c.Paste(ctx, "%1", ""),

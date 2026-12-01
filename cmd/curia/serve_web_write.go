@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/ZachFara/curia/internal/deliver"
@@ -36,7 +37,7 @@ import (
 
 // servewebWriteRoutes are the legacy POST routes that exist only with
 // serve.web_write (new writes go through /w/, serve_web_hold.go).
-var servewebWriteRoutes = map[string]bool{"/task/move": true, "/say/send": true, "/say/confirm": true, "/say/route": true, "/say/cancel": true, "/code/send": true, "/code/cmd": true, "/code/stop": true, "/code/choose": true}
+var servewebWriteRoutes = map[string]bool{"/timeline/view": true, "/task/move": true, "/say/send": true, "/say/confirm": true, "/say/route": true, "/say/cancel": true, "/code/send": true, "/code/cmd": true, "/code/stop": true, "/code/choose": true, "/code/unqueue": true, "/code/schedule": true, "/code/schedule-cancel": true, "/code/key": true, "/code/term-new": true, "/code/term-send": true, "/code/perm": true, "/code/open-term": true}
 
 const servewebHold = 10 * time.Minute // how long a message waits for its confirmation
 
@@ -66,6 +67,8 @@ func (w *serveWeb) action(rw http.ResponseWriter, r *http.Request, route string)
 	var bad bool
 	back := "/say"
 	switch route {
+	case "/timeline/view":
+		result, back = w.viewWrite(r.PostForm)
 	case "/task/move":
 		result, bad = w.move(r.Context(), sess.device, r.PostForm.Get("id"), r.PostForm.Get("to"), now)
 	case "/say/send":
@@ -76,7 +79,7 @@ func (w *serveWeb) action(rw http.ResponseWriter, r *http.Request, route string)
 		result = w.routeSay(r.Context(), sess.device, r.PostForm.Get("text"), now)
 	case "/say/cancel":
 		result = w.cancelHeld(r.Context(), sess.device, r.PostForm.Get("id"), now)
-	case "/code/send", "/code/cmd", "/code/stop", "/code/choose":
+	case "/code/send", "/code/cmd", "/code/stop", "/code/choose", "/code/unqueue", "/code/schedule", "/code/schedule-cancel", "/code/key", "/code/term-new", "/code/term-send", "/code/perm", "/code/open-term":
 		if !w.Code {
 			w.text(rw, r, route, http.StatusNotFound, "not found")
 			return
@@ -87,12 +90,28 @@ func (w *serveWeb) action(rw http.ResponseWriter, r *http.Request, route string)
 		w.text(rw, r, route, http.StatusBadRequest, "bad request")
 		return
 	}
-	w.setFlash(key, result, "", now)
+	if w.codeJSON(rw, r, route, result) {
+		return
+	}
+	// Routine Code successes show their result in the pane or chat, not in a banner that pushes the panes down.
+	if !strings.HasPrefix(route, "/code/") || strings.HasPrefix(result, "not ") {
+		w.setFlash(key, result, "", now)
+	}
 	if route == "/task/move" {
 		back = "/board"
 	}
 	rw.Header().Set("Location", back)
 	w.reply(rw, r, route, http.StatusSeeOther, "", nil)
+}
+
+// codeJSON answers a Code write that asked for JSON with its result, no redirect and no page render behind it (MIT-561).
+func (w *serveWeb) codeJSON(rw http.ResponseWriter, r *http.Request, route, result string) bool {
+	if !strings.HasPrefix(route, "/code/") || !strings.Contains(r.Header.Get("Accept"), "application/json") {
+		return false
+	}
+	b, _ := json.Marshal(map[string]string{"result": result})
+	w.reply(rw, r, route, http.StatusOK, "application/json", b)
+	return true
 }
 
 // guard is every check before an action: method, Origin, session, rate

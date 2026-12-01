@@ -11,6 +11,7 @@ const (
 	KindRule        MessageKind = "rule"
 	KindTask        MessageKind = "task"
 	KindSession     MessageKind = "session" // open a new agent window in a repository: no task, no worktree
+	KindCommand     MessageKind = "command" // a slash command held for the monitor to type at an idle, empty prompt; never text for the agent
 )
 
 // MessageStatus is the delivery status of a message.

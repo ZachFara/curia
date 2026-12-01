@@ -45,6 +45,40 @@ func webDecisionSeed(t *testing.T, f *servewebFix) model.Decision {
 	return d
 }
 
+func TestServewebDecisionLongAnswerAndPathShown(t *testing.T) {
+	f := servewebNewFix(t, true, "http")
+	ctx := context.Background()
+	repo := "/home/u/repo/.claude/worktrees/agent-x"
+	d, _, err := f.st.CreateDecision(ctx, model.Decision{
+		SessionID: "S1", Repo: repo, Question: "Which index?", Options: []model.Option{{Key: "A", Label: "B-tree"}},
+		Recommendation: "A", Reversibility: model.ReversCheap, Mode: model.ModeBlocking, Scope: model.ScopeRepo,
+		CreatedAt: serveT0.Add(-2 * time.Hour), ArgsHash: "long",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	long := strings.Repeat("the full answer text ", 12) + "END"
+	if _, err = f.st.AnswerDecision(ctx, d.ID, model.Answer{Text: long, Via: model.AnsweredCLI}, serveT0.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	body := f.do(http.MethodGet, "/decisions/"+d.ID, f.login(f.device("phone")), nil).body
+	if !strings.Contains(body, "END") {
+		t.Errorf("decision page cuts the answer short: %s", body)
+	}
+	if !strings.Contains(body, `title="`+repo+`"`) {
+		t.Errorf("decision page lacks the full project path as a hover title")
+	}
+}
+
+func TestServewebMiddle(t *testing.T) {
+	if got := servewebMiddle("abcdefghij", 3); got != "abc…hij" {
+		t.Errorf("servewebMiddle = %q, want abc…hij", got)
+	}
+	if got := servewebMiddle("abcdef", 3); got != "abcdef" {
+		t.Errorf("servewebMiddle shortened a short value: %q", got)
+	}
+}
+
 func TestServewebDecisionDetailRenders(t *testing.T) {
 	f := servewebNewFix(t, true, "http")
 	d := webDecisionSeed(t, f)
@@ -167,6 +201,11 @@ func TestServewebDecisionAnswerForm(t *testing.T) {
 	}
 	if list := f.do(http.MethodGet, "/decisions", cookie, nil).body; !strings.Contains(list, "Waiting on you") || !strings.Contains(list, "agent waiting") {
 		t.Errorf("decisions list lacks the waiting panel: %s", list)
+	}
+	list := f.do(http.MethodGet, "/decisions", cookie, nil).body
+	_, all, _ := strings.Cut(list, "<h2>Decisions</h2>")
+	if strings.Contains(all, "<th>Answer</th>") || strings.Index(all, `data-s="open"`) > strings.Index(all, `data-s="answered"`) {
+		t.Errorf("decisions list has an Answer column or lists open after answered: %s", all)
 	}
 	off := servewebNewFix(t, true, "http")
 	_, o := webRelatedSeed(t, off, "Static checks only")

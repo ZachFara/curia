@@ -24,7 +24,37 @@ import (
 // claim, so a Stop hook may type a queued message at the same moment; the pane
 // check is the guard, upgrade if that ever shows. It returns why nothing was typed, or "".
 func Raw(ctx context.Context, st *store.Store, tm tmux.Client, log *slog.Logger, id, text string, now time.Time) string {
-	r := &delivery{st: st, tm: tm, log: log, now: now}
+	r := &delivery{st: st, tm: tm, log: log, now: now, agentsOK: true}
+	return r.raw(ctx, id, text)
+}
+
+// RawOrBusy is Raw that also says whether the refusal was the pane's (busy
+// working, a prompt open, a draft in the box): the session is live, so the
+// caller may queue the text for the agent's next stop instead.
+func RawOrBusy(ctx context.Context, st *store.Store, tm tmux.Client, log *slog.Logger, id, text string, now time.Time) (busy bool, why string) {
+	return (&delivery{st: st, tm: tm, log: log, now: now, midTurn: true}).rawOrBusy(ctx, id, text)
+}
+
+// SlashOrBusy is RawOrBusy for a slash command: never typed mid-turn (Claude
+// Code runs it only from an idle, empty box), so a busy refusal means the
+// caller holds it (a KindCommand message) for the monitor to type later.
+func SlashOrBusy(ctx context.Context, st *store.Store, tm tmux.Client, log *slog.Logger, id, text string, now time.Time) (busy bool, why string) {
+	return (&delivery{st: st, tm: tm, log: log, now: now, agentsOK: true}).rawOrBusy(ctx, id, text)
+}
+
+func (r *delivery) rawOrBusy(ctx context.Context, id, text string) (busy bool, why string) {
+	sess, why := r.rawTarget(ctx, id)
+	if why != "" {
+		return false, why
+	}
+	if why = r.paneRefusal(ctx, id, sess); why != "" {
+		return true, why
+	}
+	return false, r.rawType(ctx, sess, id, text)
+}
+
+// raw is RawOrBusy's typing for a caller that does not type mid-turn.
+func (r *delivery) raw(ctx context.Context, id, text string) string {
 	sess, why := r.rawTarget(ctx, id)
 	if why == "" {
 		why = r.paneRefusal(ctx, id, sess)
@@ -32,6 +62,12 @@ func Raw(ctx context.Context, st *store.Store, tm tmux.Client, log *slog.Logger,
 	if why != "" {
 		return why
 	}
+	return r.rawType(ctx, sess, id, text)
+}
+
+// rawType types text into the pane of sess, which the caller has checked.
+func (r *delivery) rawType(ctx context.Context, sess model.Session, id, text string) string {
+	tm, log := r.tm, r.log
 	send := tm.SendKeys
 	if strings.Contains(text, "\n") || utf8.RuneCountInString(text) < 2 { // SendKeys types one line of two characters or more
 		send = tm.Paste
@@ -57,6 +93,22 @@ func Interrupt(ctx context.Context, st *store.Store, tm tmux.Client, log *slog.L
 	if err := tm.Press(ctx, sess.Pane, "Escape"); err != nil {
 		log.Warn("deliver: interrupt failed", "id", id, "pane", sess.Pane, "err", err.Error())
 		return "interrupt failed: " + errText(err)
+	}
+	return ""
+}
+
+// Key presses one named key (see tmux.Client.Press) in the pane of session id.
+// Unlike Raw it does not look at the prompt: keys are how a dialog is answered.
+// It returns why nothing was sent, or "".
+func Key(ctx context.Context, st *store.Store, tm tmux.Client, log *slog.Logger, id, key string, now time.Time) string {
+	r := &delivery{st: st, tm: tm, log: log, now: now}
+	sess, why := r.rawTarget(ctx, id)
+	if why != "" {
+		return why
+	}
+	if err := tm.Press(ctx, sess.Pane, key); err != nil {
+		log.Warn("deliver: key failed", "id", id, "pane", sess.Pane, "err", err.Error())
+		return "key failed: " + errText(err)
 	}
 	return ""
 }

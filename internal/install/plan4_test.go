@@ -43,8 +43,8 @@ func TestAllowToolsAddsSixthToAPlan3Install(t *testing.T) {
 }
 
 func TestUnhooksRemovesTheSixToolRules(t *testing.T) {
-	if len(wantToolRules) != 16 || !slices.Equal(toolRules, wantToolRules) {
-		t.Fatalf("toolRules = %q, want the 16 %q", toolRules, wantToolRules)
+	if len(wantToolRules) != 20 || !slices.Equal(toolRules, wantToolRules) {
+		t.Fatalf("toolRules = %q, want the 20 %q", toolRules, wantToolRules)
 	}
 	path := settingsIn(t)
 	allow, _ := json.Marshal(append([]string{"Bash(ls:*)", "mcp__curia"}, wantToolRules...))

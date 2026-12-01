@@ -19,16 +19,13 @@
 .card .cardtitle{margin:4px 0 2px;overflow-wrap:anywhere;font-size:13px;line-height:1.45}
 .card .meta{color:var(--muted);font-size:12px}
 .card form{display:block;margin:6px 0 0 -6px}
+.card details.notes{margin:6px 0 0;font-size:12px}
+.card details.notes ul{margin:4px 0 0;padding:0 0 0 16px;list-style:disc}
+.card details.notes li{overflow-wrap:anywhere;color:var(--text)}
 .card select{height:26px;padding:0 6px;font-size:12px;color:var(--muted);background:transparent;border-color:transparent}
 .card select:hover,.card select:focus{border-color:var(--control);color:var(--text)}
-.points{font-size:11px;padding:0 6px;border-radius:9px;background:var(--pill-neutral-bg);color:var(--pill-neutral-ink)}
-.ptag{margin-left:auto;font-size:11px;line-height:18px;border-radius:4px;padding:0 6px;color:#1d1d1f}
-.ptag.proj-0{background:#f0dcc8}
-.ptag.proj-1{background:#d3eadb}
-.ptag.proj-2{background:#d4e4f4}
-.ptag.proj-3{background:#e6d9ef}
-.ptag.proj-4{background:#f4ddd2}
-.ptag.proj-5{background:#e0efd2}
+.points{font-size:12px;color:var(--muted)}
+.ptag{margin-left:auto;font-size:12px;color:var(--muted)} /* the project is muted text, not a colour per card */
 .board-bar{display:flex;align-items:center;gap:20px;margin:0 0 18px}
 .board-bar .legend{margin:0}
 form.board-filter{display:flex;align-items:center;gap:8px;margin:0}

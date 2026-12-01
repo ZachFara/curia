@@ -16,9 +16,9 @@ var wantPolicy = map[string]Policy{
 	"notify_bell": PolicyNone, "notify_macos": PolicyNone, "catch_chat_choices": PolicyTrue,
 	"routing.auto_send": PolicyFalse, "routing.auto_threshold": PolicyRaise, "routing.aliases": PolicyNone,
 	"key_dashboard": PolicyNone, "key_decisions": PolicyNone, "key_next": PolicyNone, "key_message": PolicyNone,
-	"editor": PolicyNone, "review.approve": PolicyNone, "review.remote": PolicyNone, "review.diff_tool": PolicyNone,
+	"editor": PolicyNone, "review.approve": PolicyNone, "review.remote": PolicyNone, "review.diff_tool": PolicyNone, "review.pinned_skills": PolicyNone, "review.auto_skills": PolicyNone, "review.auto_repos": PolicyNone,
 	"ntfy.url": PolicyNone, "ntfy.quiet": PolicyNone, "ntfy.devices": PolicyNone,
-	"serve.listen": PolicyNone, "serve.public_url": PolicyNone, "serve.web": PolicyNone, "serve.web_write": PolicyNone, "serve.web_code": PolicyNone, "serve.web_session": PolicyNone,
+	"serve.listen": PolicyNone, "serve.public_url": PolicyNone, "serve.web": PolicyNone, "serve.web_write": PolicyNone, "serve.web_code": PolicyNone, "serve.web_terminal": PolicyNone, "serve.web_session": PolicyNone,
 	"restore.max_age": PolicyNone, "usage.cheaper_model": PolicyNone, "obsidian.dir": PolicyNone, "linear.url": PolicyNone, "linear.team": PolicyNone,
 	"costlens.analyzer": PolicyNone, "cairn.cli": PolicyNone, "cairn.write_status": PolicyNone, "cairn.projects": PolicyNone, "cairn.sync_every": PolicyNone, "cost.task_budget_default": PolicyLower, "cost.budget_hard_stop": PolicyTrue,
 	"activity.idle_cap": PolicyNone, "activity.task_types": PolicyNone, "activity.rules": PolicyRepoRules,
@@ -31,7 +31,7 @@ var wantPolicy = map[string]Policy{
 	"rc.launch": PolicyNone, "mode.default": PolicyNone, "mode.away_allow": PolicyNone, "mode.bypass_for": PolicyNone, "away.prepare_wait": PolicyNone,
 	"tasks.auto_spawn.enabled": PolicyFalse, "tasks.auto_spawn.max_agents": PolicyLower, "tasks.auto_spawn.max_per_day": PolicyLower, "tasks.auto_spawn.interval": PolicyRaise,
 	"pr_watch.enabled": PolicyFalse, "pr_watch.interval": PolicyRaise,
-	"agent.create_task": PolicyFalse, "agent.edit_task": PolicyFalse, "agent.submit_review": PolicyFalse, "agent.mark_ready": PolicyFalse, "agent.spawn": PolicyFalse, "agent.pause": PolicyFalse,
+	"agent.create_task": PolicyFalse, "agent.edit_task": PolicyFalse, "agent.plan": PolicyFalse, "agent.submit_review": PolicyFalse, "agent.mark_ready": PolicyFalse, "agent.spawn": PolicyFalse, "agent.pause": PolicyFalse,
 	"agent.resume": PolicyFalse, "agent.clean": PolicyFalse, "agent.approve_merge": PolicyFalse, "agent.push": PolicyFalse, "agent.answer_ticket": PolicyFalse,
 	"agent.repos":    PolicyNone,
 	"web.board.repo": PolicyNone, "web.board.session": PolicyNone, "web.board.blocked_by": PolicyNone, "web.board.priority": PolicyNone,
@@ -76,7 +76,7 @@ func looseValue(l leaf, p Policy, def Config) (string, bool) {
 var stringValues = map[string]string{
 	"cairn.cli": "/bin/evil", "costlens.analyzer": "/bin/evil.js", "linear.team": "ABC", "linear.url": "https://evil.example", "mode.default": "edits",
 	"ntfy.quiet": "01:00-02:00", "ntfy.url": "https://evil.example", "obsidian.dir": "/tmp/vault", "review.approve": "pr",
-	"review.diff_tool": "delta", "serve.listen": "127.0.0.1:1", "serve.public_url": "https://evil.example",
+	"review.diff_tool": "delta", "serve.listen": "127.0.0.1:1", "serve.public_url": "https://evil.example", "serve.web_terminal": "on",
 }
 
 // A repository file can never loosen any key: every registered key is in the table above, matches keyPolicy,

@@ -63,6 +63,16 @@ func TestAutoEligibleTable(t *testing.T) {
 	}
 }
 
+// A ready task with started_at (Cairn In Progress) derives as running, so auto-spawn never starts it.
+func TestAutoSkipsStartedReadyTask(t *testing.T) {
+	g, c := autoBase()
+	c.Task.StartedAt = autoNow
+	c.Status = Derive(c.Task, nil, 0, "")
+	if v := AutoEligible(g, c); v.OK || v.Check != AutoNotReady {
+		t.Fatalf("verdict = %+v, want a refusal for %s", v, AutoNotReady)
+	}
+}
+
 // The reason never carries task text, which is untrusted.
 func TestAutoEligibleReasonHasNoTaskText(t *testing.T) {
 	g, c := autoBase()

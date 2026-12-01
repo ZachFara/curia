@@ -25,6 +25,15 @@ import (
 // CURIA_DB at a temp dir, outside tmux, and returns the database path.
 func HookHome(t *testing.T) string {
 	t.Helper()
+	db := HookHomeBare(t)
+	SeedDB(t, db)
+	return db
+}
+
+// HookHomeBare is HookHome with no database file yet, for tests that assert a
+// command refuses before it touches the store.
+func HookHomeBare(t *testing.T) string {
+	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("TMUX_PANE", "")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 	"unicode/utf8"
 
@@ -17,7 +18,7 @@ import (
 const (
 	submitName        = "submit_review"
 	submitDescription = "Submit your current branch to the user's review queue before any pull request goes out. Works in any session, including one the user started by hand. Give a pull request title (aim for 72 characters or fewer), a description, and the tests you ran. Commit everything first; do not push or open a pull request. The user approves it or sends it back with a note."
-	submitSchema      = `{"type":"object","required":["title","description","tests_status"],"properties":{"title":{"type":"string","maxLength":120},"description":{"type":"string","maxLength":2000},"tests_status":{"type":"string","enum":["passed","failed","not_run"]},"tests_detail":{"type":"string","maxLength":200},"base":{"type":"string","maxLength":200}}}`
+	submitSchema      = `{"type":"object","required":["title","description","tests_status"],"properties":{"title":{"type":"string","maxLength":120},"description":{"type":"string","maxLength":2000},"tests_status":{"type":"string","enum":["passed","failed","not_run"]},"tests_detail":{"type":"string","maxLength":200},"base":{"type":"string","maxLength":200},"skills_skipped_reason":{"type":"string","maxLength":300}}}`
 
 	defaultSubmitBase = "main"
 	msgNoBranch       = "This session has no known git branch, so there is nothing to submit. Commit your work on a branch first."
@@ -28,11 +29,12 @@ func (t *tools) submitTool() Tool {
 }
 
 type submitArgs struct {
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	TestsStatus string `json:"tests_status"`
-	TestsDetail string `json:"tests_detail"`
-	Base        string `json:"base"`
+	Title         string `json:"title"`
+	Description   string `json:"description"`
+	TestsStatus   string `json:"tests_status"`
+	TestsDetail   string `json:"tests_detail"`
+	Base          string `json:"base"`
+	SkillsSkipped string `json:"skills_skipped_reason"`
 }
 
 // submitGuard is submit_review's checks on the caller, before its arguments are read.
@@ -46,6 +48,17 @@ func (t *tools) submitGuard(c Caller) *ToolError {
 		return &ToolError{Code: "ask_lead", Message: msgDoneLead}
 	case c.Branch == "":
 		return &ToolError{Code: "no_branch", Message: msgNoBranch}
+	}
+	return nil
+}
+
+// branchProblems refuses a detached HEAD and the base branch (MIT-484).
+func branchProblems(cur, base string) []Problem {
+	switch cur {
+	case "":
+		return []Problem{{Field: "branch", Problem: "check out a branch first"}}
+	case base:
+		return []Problem{{Field: "branch", Problem: fmt.Sprintf("you are on the base branch %s: create a branch for this work, commit there, and submit again", base)}}
 	}
 	return nil
 }
@@ -74,17 +87,26 @@ func (t *tools) submit(ctx context.Context, args json.RawMessage, now time.Time)
 	if base == "" {
 		base = defaultSubmitBase
 	}
+	cur, berr := t.CurrentBranch(ctx, c.Cwd)
+	if berr != nil {
+		return nil, t.internal(submitName, berr)
+	}
+	ps = append(ps, branchProblems(cur, base)...)
 	tk := task.Normalize(model.Task{
-		Title: a.Title, Body: done.Summary, Repo: c.Repo, BaseBranch: base, Branch: c.Branch, Worktree: c.Cwd,
+		Title: a.Title, Body: done.Summary, Repo: c.Repo, BaseBranch: base, Branch: cur, Worktree: c.Cwd,
 		Status: model.TaskBacklog, Source: model.SourceLocal, CreatedAt: now, LaunchedAt: now, Pane: c.Pane,
 	})
 	if c.TaskID == "" {
 		ps = append(ps, toProblems(task.Validate(tk))...)
 	}
-	if len(ps) > 0 {
+	gate, skipped, terr := t.skillProblems(ctx, a.SkillsSkipped)
+	if terr != nil {
+		return nil, terr
+	}
+	if ps = append(ps, gate...); len(ps) > 0 {
 		return nil, invalidArguments(ps)
 	}
-	rv := model.Review{TaskID: c.TaskID, SessionID: c.SessionID, Summary: done.Summary, Tests: done.Tests, TestsDetail: done.TestsDetail, CreatedAt: now}
+	rv := model.Review{TaskID: c.TaskID, SessionID: c.SessionID, Summary: done.Summary, Tests: done.Tests, TestsDetail: done.TestsDetail, CreatedAt: now, SkillsSkipped: skipped}
 	var (
 		r       model.Review
 		updated bool

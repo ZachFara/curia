@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ZachFara/curia/internal/sanitize"
@@ -31,6 +32,7 @@ type webCtx struct {
 	Param  string // the {x} segment of a path such as /sessions/{id}
 	Write  bool   // serve.web_write
 	Query  url.Values
+	Key    [32]byte // the session's key: it owns the held actions it can show
 }
 
 // errWebNotFound is what a screen's data returns for an id that does not exist: a 404.
@@ -57,7 +59,7 @@ type webScreen struct {
 	Page              webData
 	Panels            map[string]webData // each is also an SSE panel name
 	Writes            map[string]webWrite
-	tmpl              *template.Template
+	tmpl              func() *template.Template // parsed on first use: a hook process starts with every screen registered
 }
 
 // webView is the dot of every template: the layout's fields and the screen's Data.
@@ -80,7 +82,9 @@ type webView struct {
 type webNav struct{ Path, Title string }
 
 var (
-	webLayout  = template.Must(template.ParseFS(servewebFiles, "webtmpl/layout.html"))
+	webLayout = sync.OnceValue(func() *template.Template {
+		return template.Must(template.ParseFS(servewebFiles, "webtmpl/layout.html"))
+	})
 	webScreens = &webRegistry{}
 	webPathRe  = regexp.MustCompile(`^/[a-z0-9/_-]*(/\{[a-z]+\})?$`)
 	webStatic  = regexp.MustCompile(`^[a-z0-9_-]+\.(css|js)$`)
@@ -102,7 +106,14 @@ func (g *webRegistry) add(s webScreen) {
 			panic(fmt.Sprintf("web screen %q (%s, order %d) collides with %q (%s, order %d)", s.Name, s.Path, s.Order, o.Name, o.Path, o.Order))
 		}
 	}
-	t, err := webLayout.Clone()
+	s.tmpl = sync.OnceValue(s.parse)
+	g.screens = append(g.screens, &s)
+}
+
+// parse builds the screen's template and panics on a bad one (a test parses
+// every screen, so that still stops a bad screen before it ships).
+func (s *webScreen) parse() *template.Template {
+	t, err := webLayout().Clone()
 	if err == nil {
 		t, err = t.Parse(s.Tmpl)
 	}
@@ -114,8 +125,7 @@ func (g *webRegistry) add(s webScreen) {
 			panic(fmt.Sprintf("web screen %q: no template panel-%s", s.Name, name))
 		}
 	}
-	s.tmpl = t
-	g.screens = append(g.screens, &s)
+	return t
 }
 
 // check panics on a screen that is malformed on its own.
@@ -241,15 +251,16 @@ func (w *serveWeb) read(rw http.ResponseWriter, r *http.Request, route string, k
 		return
 	}
 	c := w.ctx(r, sess, param)
+	c.Key = key
 	d, err := data(w, c)
 	v := w.view(s, c, d)
 	var buf bytes.Buffer
 	if err == nil && panel != "" {
-		err = s.tmpl.ExecuteTemplate(&buf, "panel-"+panel, v)
+		err = s.tmpl().ExecuteTemplate(&buf, "panel-"+panel, v)
 	} else if err == nil {
 		v.Flash, v.FlashDetail = w.takeFlash(key, sess)
 		v.Head = w.head(c)
-		err = s.tmpl.ExecuteTemplate(&buf, "layout", v)
+		err = s.tmpl().ExecuteTemplate(&buf, "layout", v)
 	}
 	if err != nil {
 		w.pageFailed(rw, r, route, err)
@@ -287,7 +298,11 @@ func (w *serveWeb) takeFlash(key [32]byte, sess servewebSession) (string, string
 // the directory so that the request never names a path.
 func (w *serveWeb) static(rw http.ResponseWriter, r *http.Request, route string) {
 	name := strings.TrimPrefix(route, "/static/")
-	es, _ := servewebFiles.ReadDir("webtmpl")
+	dir := "webtmpl"
+	if v, ok := strings.CutPrefix(name, "vendor/"); ok { // the vendored xterm.js files (MIT-549)
+		name, dir = v, "webtmpl/vendor"
+	}
+	es, _ := servewebFiles.ReadDir(dir)
 	for _, e := range es {
 		if e.Name() != name || !webStatic.MatchString(name) {
 			continue
@@ -296,7 +311,7 @@ func (w *serveWeb) static(rw http.ResponseWriter, r *http.Request, route string)
 		if path.Ext(name) == ".js" {
 			ctype = "text/javascript; charset=utf-8"
 		}
-		w.reply(rw, r, route, http.StatusOK, ctype, mustRead(servewebFiles, "webtmpl/"+e.Name()))
+		w.reply(rw, r, route, http.StatusOK, ctype, mustRead(servewebFiles, dir+"/"+e.Name()))
 		return
 	}
 	w.text(rw, r, route, http.StatusNotFound, "not found")

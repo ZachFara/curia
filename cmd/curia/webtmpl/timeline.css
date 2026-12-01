@@ -1,41 +1,120 @@
-.key{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0 0 16px;color:var(--dim);font-size:12px}
+.key{display:flex;gap:16px;overflow-x:auto;white-space:nowrap;scrollbar-width:none;margin:0 0 16px;color:var(--dim);font-size:12px}
 .key span{display:inline-flex;align-items:center;gap:6px}
-.sw{display:inline-block;width:14px;height:9px;border-radius:4px;background:var(--line)}
-:root{--task:#4fd1c5}
-@media(prefers-color-scheme:light){:root{--task:#0f766e}}
-.sw.working{background:var(--ok)}
-.sw.task{background:var(--task)}
-.sw.waiting{background:var(--warn)}
-.sw.cmd{background:var(--accent)}
-.sw.ci{background:var(--info)}
-.sw.idle{background:var(--line)}
-.sw.ticket,.sw.answer,.sw.review,.sw.failed,.sw.now{width:3px;height:14px;border-radius:1px}
-.sw.ticket{background:var(--bad)}
-.sw.answer{background:var(--accent)}
-.sw.review{background:var(--info)}
-.sw.failed{background:var(--bad);border:1px solid var(--fg)}
-.sw.now{width:2px;background:var(--fg)}
+.sw{display:inline-block;width:14px;height:14px;border-radius:4px;flex:none;background:var(--line)}
+/* The status colors differ in lightness as well as hue (dark green / light cyan, dark blue / light pink), so they stay apart in both themes and for color-blind viewers. */
+:root{--st-working:#2e9e6b;--st-task:#8fe3ef;--st-cmd:#3d6fe0;--st-ci:#f08ccf;--st-waiting:#f0a030;--st-review:#a874ff}
+@media(prefers-color-scheme:light){:root{--st-working:#1f7a4c;--st-task:#3fc1d6;--st-cmd:#2a4fc0;--st-ci:#d4489e;--st-waiting:#c77a00;--st-review:#6d36c9}}
+.sw.now{width:2px;height:14px;border-radius:1px;background:var(--fg)}
+.key b{color:var(--muted);font-weight:600}
+/* Events (MIT-544): a 7px shape per kind on the rail under the bar, never on it. Fill is the token colour; failed is a stroked cross. */
+.mk{width:7px;height:7px;flex:none}
+.mark,.mk{fill:var(--c)}
+:is(.mark,.mk).failed{fill:none;stroke:var(--c);stroke-width:1.6}
+:is(.mark,.mk).ticket{--c:var(--warning)}:is(.mark,.mk).answered{--c:var(--info)}:is(.mark,.mk).confirmed{--c:var(--positive)}:is(.mark,.mk).overridden{--c:var(--text)}:is(.mark,.mk).review{--c:var(--st-review)}:is(.mark,.mk).failed{--c:var(--negative)}
+svg.lanes text.mn{font-size:9px;fill:var(--muted);stroke:none}
+svg.lanes .rail{fill:var(--line);opacity:.6}
+.ev-defs{position:absolute;width:0;height:0}
+[data-hide~=ticket] .ev.ticket,[data-hide~=answered] .ev.answered,[data-hide~=confirmed] .ev.confirmed,[data-hide~=overridden] .ev.overridden,[data-hide~=review] .ev.review,[data-hide~=failed] .ev.failed{display:none}
 .lanewrap{overflow-x:auto}
-svg.lanes{width:100%;max-width:1040px;min-width:640px;height:auto;display:block;padding:0 0 8px}
-svg.lanes text{font:11.5px var(--font);fill:var(--text)}
+svg.lanes{max-width:100%;min-width:640px;height:auto;display:block;padding:0 0 8px}
+svg.lanes text{font:12px var(--font);fill:var(--text)}
 svg.lanes text.group{font-weight:600;fill:var(--muted)}
-svg.lanes .bar{rx:4px;ry:4px}
-svg.lanes .bar.working{fill:var(--ok)}
-svg.lanes .bar.waiting{fill:var(--warn)}
-svg.lanes .bar.cmd{fill:var(--accent)}
-svg.lanes .bar.ci{fill:var(--info)}
-svg.lanes .bar.idle{fill:var(--line)}
-svg.lanes .bar.task{fill:var(--task)}
+svg.lanes text.quiet{fill:var(--muted);font-size:11px}
+svg.lanes .bar{rx:4px;ry:4px;fill:var(--k,var(--st-other))}
 svg.lanes a{cursor:pointer}
 svg.lanes text.sub{fill:var(--dim)}
-tr.sub td:nth-child(2){padding-left:18px}
-svg.lanes .mark{rx:1px}
-svg.lanes .mark.ticket{fill:var(--bad)}
-svg.lanes .mark.answer{fill:var(--accent)}
-svg.lanes .mark.review{fill:var(--info)}
-svg.lanes .mark.failed{fill:var(--bad);stroke:var(--fg);stroke-width:1}
 svg.lanes .grid{stroke:var(--line);stroke-width:1;opacity:.5}
 svg.lanes text.tick{fill:var(--dim)}
 svg.lanes .now{fill:var(--fg);opacity:.8}
-td:nth-child(2){min-width:260px}
 .lanewrap{padding:0 16px}
+.tl-filter{display:inline-block;margin:0 0 12px}
+.pie{display:flex;flex-wrap:wrap;align-items:center;gap:16px 24px;padding:8px 16px 16px}
+.pie svg{width:120px;height:120px;flex:none}
+.pie circle{fill:none;stroke-width:6}
+.pie .track{stroke:var(--raised)}
+.pie ul{flex:1;min-width:0;list-style:none;margin:0;padding:0;display:grid;grid-template-columns:auto auto auto 1fr;align-items:center;gap:6px 10px;font-size:12px;color:var(--muted)}
+.pie li{display:contents}
+.pie li .n{text-align:right;font-variant-numeric:tabular-nums;color:var(--text)}
+.pie li .def{padding-left:20px;color:var(--muted)}
+svg.lanes text.tick:last-of-type{text-anchor:end}
+/* Kinds of work and of waiting (MIT-540): shown instead of working / waiting on a task when the View menu splits that group.
+   Each differs from the six states above in lightness or hue; the View menu's palette recolors any of them through these tokens. */
+:root{--st-editing:#3fb37f;--st-reading:#c4d85a;--st-testing:#e0714f;--st-building:#a8896a;--st-git:#1fb6a6;--st-thinking:#b49cff;--st-researching:#dfe3ea;--st-other:#7f8794;
+--st-wait-permission:#ff7a59;--st-wait-decision:#ffc247;--st-wait-review:#a874ff;--st-wait-turn:#c9a46a;--st-wait-agents:#5ec8f2;--st-wait-testing:#d9a0f0;--st-wait-building:#c9a35c;--st-wait-other:#a5b4a0}
+@media(prefers-color-scheme:light){:root{--st-editing:#1f8a5a;--st-reading:#8a9a1c;--st-testing:#c4502e;--st-building:#7a5f3f;--st-git:#0e857a;--st-thinking:#7c5ce0;--st-researching:#5b6478;--st-other:#8b93a1;
+--st-wait-permission:#d94a24;--st-wait-decision:#b87500;--st-wait-review:#6d36c9;--st-wait-turn:#8f7440;--st-wait-agents:#1f8fbf;--st-wait-testing:#9a4fbf;--st-wait-building:#9a7326;--st-wait-other:#6f8068}}
+/* the View menu: a details popover; presets are links, so it works without the script */
+.vm{position:relative;display:inline-block}
+.vm>summary{display:inline-flex;align-items:center;gap:6px;height:var(--ctl);padding:0 12px;list-style:none;cursor:pointer;border:1px solid var(--control);border-radius:var(--rc);background:var(--surface);color:var(--muted);font-size:13px}
+.vm>summary::-webkit-details-marker{display:none}
+.vm>summary b{color:var(--text);font-weight:500}
+.vm-pop{position:absolute;z-index:3;top:calc(100% + 6px);right:0;width:340px;padding:12px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);box-shadow:0 10px 30px rgba(0,0,0,.28)}
+.key{flex-wrap:wrap;gap:6px 16px;white-space:normal;overflow:visible}
+.floor .key{flex-basis:100%;margin:0 0 4px}
+.pie ul{flex:1 1 360px}
+
+/* A state is drawn in the color of its bucket: the page's class k-<bucket> sets --k from the bucket's token. Groups and rule-made
+   states have no token here; the page names their colors in data-colors and the script adds a :root .k-<id> rule for each. */
+:root{--st-idle:var(--line)}
+.k-working{--k:var(--st-working)}.k-cmd{--k:var(--st-cmd)}.k-ci{--k:var(--st-ci)}.k-waiting{--k:var(--st-waiting)}.k-task{--k:var(--st-task)}.k-idle{--k:var(--st-idle)}
+.sw[class*=" k-"],.sw[class^="k-"]{background:var(--k,var(--st-other))}
+.pie .slice[class*="k-"]{stroke:var(--k,var(--st-other))}
+.key .z,.pie li.z>*{opacity:.5}
+/* the View menu: a details popover; the views are links, the changes held forms */
+.vm-pop{width:380px;max-height:70vh;overflow-y:auto}
+.vm-views ul{list-style:none;margin:0 0 8px;padding:0;display:grid;gap:2px;max-height:9.5em;overflow-y:auto}
+.vm-copies{flex:1 1 100%}.vm-copies summary{cursor:pointer;color:var(--muted);font-size:12px}.vm-copies p{margin:6px 0}
+.vm-views li{display:flex;gap:8px;align-items:baseline;font-size:13px}
+.vm-views a{color:var(--muted);text-decoration:none}
+.vm-views a[aria-current]{color:var(--text);box-shadow:inset 0 -1px 0 var(--accent)}
+.vm-views small,.vm-note{color:var(--muted);font-size:11px}
+.vm-save,.vm-new{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 10px}
+.vm-save input,.vm-new input{flex:1 1 120px;min-width:0}
+.vm-tree{list-style:none;margin:0 0 10px;padding:8px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);display:grid;gap:2px}
+.vm-row>form{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.vm-row{font-size:13px;color:var(--text)}
+.vm-row.off .nm{color:var(--muted);text-decoration:line-through}
+.vm-row.d1{padding-left:18px}.vm-row.d2{padding-left:36px}.vm-row.d3{padding-left:54px}.vm-row.d4{padding-left:72px}
+.vm-row .tri{width:18px;height:18px;padding:0;border:0;background:none;color:var(--muted);text-align:center;display:inline-block}
+.vm-row .nm{flex:1;min-width:0}
+.vm-col>summary,.vm-more>summary{list-style:none;cursor:pointer}
+.vm-col>summary::-webkit-details-marker,.vm-more>summary::-webkit-details-marker{display:none}
+.vm-col>summary.sw{width:14px;height:14px;border:1px solid var(--control)}
+.vm-more>summary{color:var(--muted);font-size:12px}
+.vm-pal{display:grid;grid-template-columns:repeat(6,24px);gap:6px;margin:6px 0;padding:8px;border:1px solid var(--rule);border-radius:var(--rc);background:var(--raised);width:max-content}
+.vm-pal button[data-c]{width:24px;height:24px;padding:0;border:1px solid var(--control);border-radius:4px}
+.vm-pal button:not([data-c]){grid-column:span 3;font-size:12px}
+.vm-custom{grid-column:span 6;font-size:12px;color:var(--muted)}
+.vm-custom input{vertical-align:middle;width:22px;height:18px;padding:0;border:0;background:none}
+.vm-cmds{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 0;font-size:12px;color:var(--muted)}
+.vm-cmds input[type=text],.vm-cmds select{max-width:140px}
+.vm-ev{margin:0 0 8px}
+.vm-ev ul{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:4px}
+.vm-ev label{font-weight:400;color:var(--muted);font-size:12px;display:flex;align-items:center;gap:8px}
+.vm-pal [data-c="#e5484d"]{background:#e5484d}
+.vm-pal [data-c="#f76b15"]{background:#f76b15}
+.vm-pal [data-c="#ffb224"]{background:#ffb224}
+.vm-pal [data-c="#99d52a"]{background:#99d52a}
+.vm-pal [data-c="#30a46c"]{background:#30a46c}
+.vm-pal [data-c="#12a594"]{background:#12a594}
+.vm-pal [data-c="#00a2c7"]{background:#00a2c7}
+.vm-pal [data-c="#3e63dd"]{background:#3e63dd}
+.vm-pal [data-c="#6e56cf"]{background:#6e56cf}
+.vm-pal [data-c="#ab4aba"]{background:#ab4aba}
+.vm-pal [data-c="#d6409f"]{background:#d6409f}
+.vm-pal [data-c="#8b8d98"]{background:#8b8d98}
+.k-editing{--k:var(--st-editing)}.k-reading{--k:var(--st-reading)}.k-testing{--k:var(--st-testing)}.k-building{--k:var(--st-building)}
+.k-git{--k:var(--st-git)}.k-thinking{--k:var(--st-thinking)}.k-researching{--k:var(--st-researching)}.k-other{--k:var(--st-other)}
+.k-wait-permission{--k:var(--st-wait-permission)}.k-wait-decision{--k:var(--st-wait-decision)}.k-wait-review{--k:var(--st-wait-review)}.k-wait-turn{--k:var(--st-wait-turn)}
+.k-wait-agents{--k:var(--st-wait-agents)}.k-wait-testing{--k:var(--st-wait-testing)}.k-wait-building{--k:var(--st-wait-building)}.k-wait-other{--k:var(--st-wait-other)}
+.vm-pop{left:0;right:auto}
+.floor .vm-pop{left:auto;right:0}
+.vm-pop button,.vm-pop input[type=text],.vm-pop select{height:24px;min-height:0;padding:0 8px;font-size:12px}
+.vm-pop [hidden]{display:none}
+.vm-row .tri{padding:0;width:18px}
+.vm-pal button[data-c]{height:24px;padding:0}
+.vm-pop{left:auto;right:0;max-width:calc(100vw - 32px)}
+@media(max-width:900px){.vm{display:block}.vm-pop{position:static;width:auto;max-width:none;margin-top:6px;box-shadow:none}.vm-row>form{min-width:0}.vm-cmds select,.vm-cmds input[type=text]{max-width:100%}}
+.vm-pop{left:0;right:auto}
+.floor .vm-pop{left:auto;right:0}
+@media(max-width:900px){.vm-pop{left:auto;right:auto}}

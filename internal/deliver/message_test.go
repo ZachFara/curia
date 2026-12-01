@@ -153,7 +153,7 @@ func TestIdleSessionGetsTypedMessage(t *testing.T) {
 }
 
 func TestMessageNeverTypedIntoWaitingOrWorking(t *testing.T) {
-	for state, note := range map[model.State]string{model.StateWaiting: mNoteWaiting, model.StateWorking: mNoteWorking} {
+	for state, note := range map[model.State]string{model.StateWaiting: mNoteWaiting} {
 		t.Run(string(state), func(t *testing.T) {
 			st := openStore(t)
 			s := idleTarget()
@@ -189,7 +189,6 @@ func TestMessageSessionRefusals(t *testing.T) {
 		{"stale", func(s *model.Session) { s.State = model.StateStale }, true, mNotePaneGone},
 		{"no pane", func(s *model.Session) { s.Pane, s.TmuxSession, s.TmuxWindow = "", "", "" }, true, mNotePaneGone},
 		{"no row", func(*model.Session) {}, false, mNotePaneGone},
-		{"subagents", func(s *model.Session) { s.SubagentsActive = 2 }, true, "agent has subagents running; it gets the message when they finish, or " + askMessages},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			st := openStore(t)
@@ -257,7 +256,6 @@ func TestMessagePaneRefusals(t *testing.T) {
 		{fixture: "lc3-idle-fresh-acceptedits-placeholder.txt", why: "prompt has a draft; nothing typed"},
 		{fixture: "lc3-menu-rewind.txt", why: dialog},
 		{fixture: "lc3-screen-config.txt", why: dialog},
-		{fixture: "lc3-busy-running-turn.txt", why: "agent's pane shows a running turn; nothing typed"},
 		{fixture: "built-waiting-background.txt", why: "agent is waiting for background subagents; nothing typed"},
 		{fixture: "lc3-shell-after-exit.txt", why: "the pane shows a shell: the session's Claude Code is not at its prompt; nothing typed"},
 		{fixture: "lc3-shell-after-kill.txt", why: "the pane shows a shell: the session's Claude Code is not at its prompt; nothing typed"},
@@ -395,7 +393,7 @@ func TestMessageTypedAfterSubagentRan(t *testing.T) {
 // Re-review m3: the session is read again after the capture, so a hook
 // event that landed meanwhile stops the typing and the claim is undone.
 func TestMessageStateChangeAfterCaptureIsNotTyped(t *testing.T) {
-	for state, note := range map[model.State]string{model.StateWorking: mNoteWorking, model.StateWaiting: mNoteWaiting} {
+	for state, note := range map[model.State]string{model.StateWaiting: mNoteWaiting} {
 		t.Run(string(state), func(t *testing.T) {
 			st := openStore(t)
 			seedSession(t, st, idleTarget())

@@ -1,0 +1,3 @@
+{{define "above"}}{{with .Data}}<section class="panel"><header><h2>Description</h2></header><div class="body">{{if .Description}}<p>{{.Description}}</p>{{else}}<p class="dim">No description yet. The agent saves one when the interview is done.</p>{{end}}</div></section>
+<section class="panel"><header><h2>Tasks</h2><span class="count">{{len .Tasks}}</span></header><div class="body">
+{{range .Tasks}}<p><a href="/board">{{.ID}}</a> {{.Title}} <span class="st g" data-s="{{.Status}}">{{.Status}}</span></p>{{else}}<p class="dim">No tasks filed yet.</p>{{end}}</div></section>{{end}}{{end}}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"slices"
 	"time"
 
@@ -38,11 +39,11 @@ func (t *Tx) CloseSubagent(ctx context.Context, sessionID, agentID, agentType st
 		outcome = "failed"
 	}
 	_, err := t.tx.ExecContext(ctx, `
-UPDATE subagents SET state = 'finished', ended_at = ?, outcome = ?, model = ?, tokens_in = ?, tokens_out = ?, tool_calls = ?, last_tool = ?, agent_id = CASE WHEN ? = '' THEN agent_id ELSE ? END
+UPDATE subagents SET state = 'finished', ended_at = ?, outcome = ?, model = ?, tokens_in = ?, tokens_out = ?, tool_calls = ?, last_tool = ?, chat = ?, agent_id = CASE WHEN ? = '' THEN agent_id ELSE ? END
 WHERE rowid = (SELECT rowid FROM subagents
   WHERE session_id = ? AND state = 'running' AND (key = ? OR agent_type = ? OR ? = '')
   ORDER BY key = ? DESC, started_at, rowid LIMIT 1)`,
-		formatTime(now), outcome, sanitize.Line(st.Model, maxSubagentType), st.TokensIn, st.TokensOut, st.ToolCalls, sanitize.Line(st.LastTool, maxSubagentType), agentID, agentID,
+		formatTime(now), outcome, sanitize.Line(st.Model, maxSubagentType), st.TokensIn, st.TokensOut, st.ToolCalls, sanitize.Line(st.LastTool, maxSubagentType), st.Chat, agentID, agentID,
 		sessionID, agentID, agentType, agentType, agentID)
 	return failIf("close sub-agent of", sessionID, err)
 }
@@ -97,7 +98,7 @@ func jsonList(keys []string) string {
 // maxSubagentRows first, by session id; a session with none is absent.
 func (s *Store) ListSubagents(ctx context.Context) (map[string][]model.Subagent, error) {
 	rows, err := s.db.QueryContext(ctx, `
-SELECT session_id, key, agent_id, agent_type, description, state = 'running', started_at, ended_at, model, tokens_in, tokens_out, tool_calls, last_tool, outcome
+SELECT session_id, key, agent_id, agent_type, description, state = 'running', started_at, ended_at, model, tokens_in, tokens_out, tool_calls, last_tool, outcome, chat != ''
 FROM subagents ORDER BY started_at DESC, rowid DESC`)
 	if err != nil {
 		return nil, fail("list sub-agents", "", err)
@@ -109,7 +110,7 @@ FROM subagents ORDER BY started_at DESC, rowid DESC`)
 		var ended sql.NullString
 		var sub model.Subagent
 		if err = rows.Scan(&id, &sub.Key, &sub.AgentID, &sub.AgentType, &sub.Description, &sub.Running, &started, &ended,
-			&sub.Model, &sub.TokensIn, &sub.TokensOut, &sub.ToolCalls, &sub.LastTool, &sub.Outcome); err != nil {
+			&sub.Model, &sub.TokensIn, &sub.TokensOut, &sub.ToolCalls, &sub.LastTool, &sub.Outcome, &sub.HasChat); err != nil {
 			return nil, fail("list sub-agents", "", err)
 		}
 		sub.Failed = sub.Outcome == "failed"
@@ -128,4 +129,71 @@ FROM subagents ORDER BY started_at DESC, rowid DESC`)
 		slices.Reverse(subs) // oldest first, as they ran
 	}
 	return out, failIf("list sub-agents", "", rows.Err())
+}
+
+// ReopenSubagent makes a finished row with agentID running again: a resumed
+// sub-agent makes tool calls after its SubagentStop, and nothing else reopens it.
+// It reports whether a row was reopened, so the caller can count it as active again.
+func (t *Tx) ReopenSubagent(ctx context.Context, sessionID, agentID string) (bool, error) {
+	res, err := t.tx.ExecContext(ctx, `UPDATE subagents SET state = 'running', ended_at = NULL, outcome = '' WHERE session_id = ? AND agent_id = ? AND state = 'finished'`, sessionID, agentID)
+	if err != nil {
+		return false, failIf("reopen sub-agent of", sessionID, err)
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// LinkSubagent records agentID on the row keyed by the Agent call's tool_use
+// id, when that row has none yet: the id its SubagentStop and the timeline use.
+func (t *Tx) LinkSubagent(ctx context.Context, sessionID, key, agentID string) error {
+	_, err := t.tx.ExecContext(ctx, `UPDATE subagents SET agent_id = ? WHERE session_id = ? AND key = ? AND agent_id = ''`, agentID, sessionID, key)
+	return failIf("link sub-agent of", sessionID, err)
+}
+
+// UnlinkedSubagents are the keys of a session's rows that have no agent_id.
+func (s *Store) UnlinkedSubagents(ctx context.Context, sessionID string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT key FROM subagents WHERE session_id = ? AND agent_id = ''`, sessionID)
+	if err != nil {
+		return nil, fail("list unlinked sub-agents of", sessionID, err)
+	}
+	defer func() { _ = rows.Close() }()
+	var keys []string
+	for rows.Next() {
+		var k string
+		if err = rows.Scan(&k); err != nil {
+			return nil, fail("list unlinked sub-agents of", sessionID, err)
+		}
+		keys = append(keys, k)
+	}
+	return keys, failIf("list unlinked sub-agents of", sessionID, rows.Err())
+}
+
+// FinishSubagent marks a running sub-agent ended (no SubagentStop seen) and
+// takes it off the session's active count. A row already finished is left alone.
+func (s *Store) FinishSubagent(ctx context.Context, sessionID, key string, now time.Time) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fail("finish sub-agent of", sessionID, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx, `UPDATE subagents SET state = 'finished', ended_at = ?, outcome = 'ended' WHERE session_id = ? AND key = ? AND state = 'running'`, formatTime(now), sessionID, key)
+	if err != nil {
+		return fail("finish sub-agent of", sessionID, err)
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		if _, err = tx.ExecContext(ctx, `UPDATE sessions SET subagents_active = MAX(subagents_active - 1, 0) WHERE id = ?`, sessionID); err != nil {
+			return fail("finish sub-agent of", sessionID, err)
+		}
+	}
+	return failIf("finish sub-agent of", sessionID, tx.Commit())
+}
+
+// SubagentChat is the transcript kept for a finished sub-agent ("" when none).
+func (s *Store) SubagentChat(ctx context.Context, sessionID, key string) (string, error) {
+	var chat string
+	err := s.db.QueryRowContext(ctx, `SELECT chat FROM subagents WHERE session_id = ? AND key = ?`, sessionID, key).Scan(&chat)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return chat, failIf("read sub-agent chat of", sessionID, err)
 }

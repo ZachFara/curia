@@ -43,6 +43,9 @@ var keyPolicy = map[string]Policy{
 	"review.approve":                       PolicyNone,
 	"review.remote":                        PolicyNone,
 	"review.diff_tool":                     PolicyNone, // an exec path
+	"review.pinned_skills":                 PolicyNone,
+	"review.auto_skills":                   PolicyNone, // a repository must not switch off the skills the user requires
+	"review.auto_repos":                    PolicyNone,
 	"ntfy.url":                             PolicyNone,
 	"ntfy.quiet":                           PolicyNone,
 	"ntfy.devices":                         PolicyNone,
@@ -68,6 +71,7 @@ var keyPolicy = map[string]Policy{
 	"monitor.autostart":                    PolicyNone,
 	"agent.create_task":                    PolicyFalse,
 	"agent.edit_task":                      PolicyFalse,
+	"agent.plan":                           PolicyFalse,
 	"agent.submit_review":                  PolicyFalse,
 	"agent.mark_ready":                     PolicyFalse,
 	"agent.spawn":                          PolicyFalse,
@@ -96,6 +100,7 @@ var keyPolicy = map[string]Policy{
 	"web.board.repo":                       PolicyNone, "web.board.session": PolicyNone, "web.board.blocked_by": PolicyNone, "web.board.priority": PolicyNone, // display only
 	"web.board.cost": PolicyNone, "web.board.time": PolicyNone, "web.board.review": PolicyNone, "web.board.points": PolicyNone,
 	"serve.web_code":               PolicyNone, // the Code screen shows transcript text and types into agents (decision 0048)
+	"serve.web_terminal":           PolicyNone, // a shell in the browser: a repository can never turn it on (D-42)
 	"serve.web_write":              PolicyNone, // lets a device token move tasks and type into agents (F26)
 	"rc.launch":                    PolicyNone, // Remote Control is a reach extension (F21, F28)
 	"mode.default":                 PolicyNone, // a repository can never raise a mode (F20)

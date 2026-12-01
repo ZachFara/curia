@@ -270,6 +270,23 @@ func TestServewebSessionsShowTmuxNameAndShortModel(t *testing.T) {
 	}
 }
 
+// MIT-580: an ended app session can be resumed, so the Ended group lists it; an ended terminal
+// session stays out.
+func TestServewebSessionsListEndedAppSession(t *testing.T) {
+	f := servewebNewFix(t, true, "http")
+	cookie := f.login(f.device("phone"))
+	for _, id := range []string{"appended", "termended"} {
+		servewebSeedSession(t, f, model.Session{ID: id, State: model.StateEnded, Repo: "/r/api", UpdatedAt: serveT0, StartedAt: serveT0})
+	}
+	if err := f.st.SetSessionKind(context.Background(), "appended", model.SessionKindApp); err != nil {
+		t.Fatal(err)
+	}
+	page := servewebGet(t, f, cookie, "/sessions")
+	if !strings.Contains(page, `id="s-appended"`) || strings.Contains(page, `id="s-termended"`) || !strings.Contains(page, "Ended (1)") {
+		t.Errorf("Ended group wrong:\n%s", page)
+	}
+}
+
 // MIT-418: live sessions form one group per project, the group holding the most
 // urgent session first, then the newest; a column sort drops the headings.
 func TestServewebSessionsGroupedByProject(t *testing.T) {
@@ -296,5 +313,24 @@ func TestServewebSessionsGroupedByProject(t *testing.T) {
 	}
 	if sorted := servewebGet(t, f, cookie, "/sessions?sort=repo&dir=asc"); strings.Contains(sorted, `class="grp"`) {
 		t.Error("a sorted table still has group headings")
+	}
+}
+
+// MIT-566: the Sub-agents column counts the ones running now, not the rows kept.
+func TestServewebSubagentsColumnCountsRunning(t *testing.T) {
+	f := servewebNewFix(t, true, "http")
+	cookie := f.login(f.device("phone"))
+	s := model.Session{ID: "sr", State: model.StateWorking, Repo: "/r/api", SeenAt: serveT0, StartedAt: serveT0.Add(-time.Hour), UpdatedAt: serveT0}
+	servewebSeedSession(t, f, s, "a", "b", "c")
+	ctx := context.Background()
+	err := f.st.UpdateSessionTx(ctx, "sr", func(tx *store.Tx, cur model.Session, _ bool) (model.Session, error) {
+		return cur, tx.CloseSubagent(ctx, "sr", "k-a", "Explore", model.SubagentStats{}, serveT0)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := servewebGet(t, f, cookie, "/sessions")
+	if !strings.Contains(page, "2 running · 3 recent sub-agents") {
+		t.Errorf("summary wrong; page has %q", page[max(0, strings.Index(page, "<summary>")):][:min(80, len(page))])
 	}
 }

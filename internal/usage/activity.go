@@ -28,11 +28,12 @@ const (
 	ClassWaitingTask = "waiting on a task"
 	ClassGit         = "git"
 	ClassThinking    = "thinking"
+	ClassResearching = "researching"
 	ClassOther       = "other"
 )
 
 // ActivityClasses lists the classes in report order.
-var ActivityClasses = []string{ClassCoding, ClassReading, ClassTesting, ClassBuilding, ClassCI, ClassGit, ClassThinking, ClassWaitingMe, ClassWaitingTask, ClassOther}
+var ActivityClasses = []string{ClassCoding, ClassReading, ClassTesting, ClassBuilding, ClassCI, ClassGit, ClassThinking, ClassResearching, ClassWaitingMe, ClassWaitingTask, ClassOther}
 
 const (
 	maxActivityRules   = 64  // user rules
@@ -57,10 +58,11 @@ type ActivityRules struct{ rules []activityRule }
 var defaultActivityRules = []config.ActivityRule{
 	{Class: ClassWaitingTask, Tool: `^(Agent|Task)$`}, // the parent waits for its sub-agent
 	{Class: ClassCoding, Tool: `^(Edit|Write|MultiEdit|NotebookEdit)$`},
-	{Class: ClassReading, Tool: `^(Read|Grep|Glob|LS|WebFetch|WebSearch)$`},
+	{Class: ClassResearching, Tool: `(?i)^(WebFetch|WebSearch|mcp__.*(context7|query-docs|search_documentation).*)$`}, // the web and doc lookups
+	{Class: ClassReading, Tool: `^(Read|Grep|Glob|LS)$`},
 	{Class: ClassCI, Match: `\bgh (run watch|pr checks\b.*--watch)`},
 	{Class: ClassGit, Match: `^\s*(git|gh) `},
-	{Class: ClassTesting, Match: `\b(go test|npm test|pytest|make test)\b`},
+	{Class: ClassTesting, Match: `\b(go test|npm (run )?test|pytest|make (test|check)[\w-]*)\b`},
 	{Class: ClassBuilding, Match: `\b(go build|npm run build|make|docker build)\b`},
 	{Class: ClassGit, Match: `(^|&&|;|\|)\s*(git|gh) `},
 }
@@ -88,8 +90,8 @@ func NewActivityRules(user []config.ActivityRule) (*ActivityRules, error) {
 }
 
 func (r *ActivityRules) add(c config.ActivityRule, name string) error {
-	if !slices.Contains(ActivityClasses, c.Class) {
-		return fmt.Errorf("%s.class: %q is not one of %s", name, c.Class, strings.Join(ActivityClasses, ", "))
+	if !ValidRuleClass(c.Class) {
+		return fmt.Errorf("%s.class: %q is not one of %s or a new lowercase name (letters, digits, dashes)", name, c.Class, strings.Join(ActivityClasses, ", "))
 	}
 	if c.Tool == "" && c.Match == "" {
 		return fmt.Errorf("%s: needs tool or match", name)
@@ -172,6 +174,8 @@ type ActivityEvent struct {
 	Listed     []string
 	HasList    bool
 	Prompt     string
+	// Note is a Notification's notification_type (permission_prompt, idle_prompt), bounded.
+	Note string
 	// Interrupted marks a failure: a PostToolUse whose tool_response says the
 	// call was interrupted, a PostToolUseFailure, or a StopFailure (MIT-437).
 	Interrupted bool
@@ -188,6 +192,10 @@ type ActivityOpts struct {
 	// still running, until Now). A capped wait that one of them covers is
 	// waiting on a task, not waiting on me.
 	Tasks []Span
+	// Asks are the blocking decisions and pending reviews of the session
+	// (Why is WaitDecision or WaitReview; a zero end is still open): a capped
+	// wait one of them covers is waiting on that, not on a plain turn end.
+	Asks []Span
 }
 
 // Span is a closed stretch of agent time.
@@ -195,7 +203,24 @@ type Span struct {
 	Start, End time.Time
 	Class      string // the activity class of the stretch
 	Bash       bool   // a Bash call was in flight: the timeline draws a long one as a command
+	// Why is what a waiting-on-a-task stretch waits on: WaitAgents, or
+	// WaitCommand and the class of the background command.
+	Why string
 }
+
+// Why values of a waiting-on-a-task span.
+const (
+	WaitAgents  = "agents"
+	WaitCommand = "command:"
+)
+
+// Why values of a waiting-on-me span: what the owner is asked for.
+const (
+	WaitPermission = "permission"
+	WaitDecision   = "decision"
+	WaitReview     = "review"
+	WaitTurn       = "turn"
+)
 
 // ActivityTime is one session's time per class and the spans it came from.
 type ActivityTime struct {
@@ -249,6 +274,12 @@ func classifyStream(evs []ActivityEvent, rules *ActivityRules, o ActivityOpts) A
 		}
 		r.tasks = append(r.tasks, t)
 	}
+	for _, t := range o.Asks {
+		if t.End.IsZero() {
+			t.End = o.Now
+		}
+		r.asks = append(r.asks, t)
+	}
 	for _, c := range r.bg {
 		a, b := laterOf(c.start, o.Since), earlierOf(c.end, o.Now)
 		if b.After(a) {
@@ -268,19 +299,19 @@ func classifyStream(evs []ActivityEvent, rules *ActivityRules, o ActivityOpts) A
 	return r.out
 }
 
-// ClassifyAgents gives each sub-agent's own spans (its tool calls and the
-// gaps between them, classified as the session's are), by agent id. The
-// sub-agent's time is its own work, not the parent's.
-func ClassifyAgents(evs []ActivityEvent, rules *ActivityRules, o ActivityOpts) map[string][]Span {
+// ClassifyAgents gives each sub-agent's own spans and failures (its tool
+// calls and the gaps between them, classified as the session's are), by agent
+// id. The sub-agent's time is its own work, not the parent's.
+func ClassifyAgents(evs []ActivityEvent, rules *ActivityRules, o ActivityOpts) map[string]ActivityTime {
 	by := map[string][]ActivityEvent{}
 	for _, e := range evs {
 		if e.Agent != "" {
 			by[e.Agent] = append(by[e.Agent], e)
 		}
 	}
-	out := make(map[string][]Span, len(by))
+	out := make(map[string]ActivityTime, len(by))
 	for id, es := range by {
-		out[id] = classifyStream(es, rules, ActivityOpts{IdleCap: o.IdleCap, Since: o.Since, Now: o.Now}).Spans
+		out[id] = classifyStream(es, rules, ActivityOpts{IdleCap: o.IdleCap, Since: o.Since, Now: o.Now})
 	}
 	return out
 }
@@ -443,14 +474,26 @@ type activityRun struct {
 	capped         bool
 	wake           bool // a system turn woke the capped wait: the cap is not restarted
 	capLeft        time.Duration
+	ask            string // why the open waiting-on-me stretch waits: WaitPermission or WaitTurn
+	asks           []Span
 }
 
 // add counts [a, b) as class, clipped to the window.
-func (r *activityRun) add(class string, a, b time.Time) {
+func (r *activityRun) add(class string, a, b time.Time) { r.addWhy(class, "", a, b) }
+
+// addWhy is add for a waiting-on-a-task stretch that says what it waits on;
+// a foreground Agent or Task call waits on its sub-agent.
+func (r *activityRun) addWhy(class, why string, a, b time.Time) {
+	if class == ClassWaitingTask && why == "" {
+		why = WaitAgents
+	}
+	if class == ClassWaitingMe && why == "" {
+		why = r.ask
+	}
 	a, b = laterOf(a, r.o.Since), earlierOf(b, r.o.Now)
 	if b.After(a) {
 		r.out.ByClass[class] += b.Sub(a)
-		r.out.Spans = append(r.out.Spans, Span{a, b, class, r.depth > 0 && r.bash})
+		r.out.Spans = append(r.out.Spans, Span{a, b, class, r.depth > 0 && r.bash, why})
 	}
 }
 
@@ -468,7 +511,7 @@ func (r *activityRun) flush(to time.Time) {
 		return
 	}
 	cuts := []time.Time{r.t, to}
-	for _, s := range append(r.bgSpans(), r.tasks...) {
+	for _, s := range slices.Concat(r.bgSpans(), r.tasks, r.asks) {
 		for _, p := range []time.Time{s.Start, s.End} {
 			if p.After(r.t) && p.Before(to) {
 				cuts = append(cuts, p)
@@ -479,21 +522,43 @@ func (r *activityRun) flush(to time.Time) {
 	for i := 1; i < len(cuts); i++ {
 		a, b := cuts[i-1], cuts[i]
 		covers := func(s Span) bool { return !s.Start.After(a) && !s.End.Before(b) }
-		if slices.ContainsFunc(r.bgSpans(), covers) || slices.ContainsFunc(r.tasks, covers) {
-			r.add(ClassWaitingTask, a, b)
+		if why := r.waitWhy(covers); why != "" {
+			r.addWhy(ClassWaitingTask, why, a, b)
 			continue
 		}
 		end := a.Add(min(b.Sub(a), r.capLeft))
 		r.capLeft -= end.Sub(a)
-		r.add(ClassWaitingMe, a, end)
+		r.addWhy(ClassWaitingMe, r.askWhy(a, end), a, end)
 	}
+}
+
+// askWhy is the open decision or review that covers [a, b), else a plain turn end.
+func (r *activityRun) askWhy(a, b time.Time) string {
+	for _, why := range []string{WaitDecision, WaitReview} {
+		if slices.ContainsFunc(r.asks, func(s Span) bool { return s.Why == why && !s.Start.After(a) && !s.End.Before(b) }) {
+			return why
+		}
+	}
+	return WaitTurn
+}
+
+// waitWhy is what a stretch is waiting on, sub-agents before background
+// commands, or "" when nothing covers it.
+func (r *activityRun) waitWhy(covers func(Span) bool) string {
+	if slices.ContainsFunc(r.tasks, covers) {
+		return WaitAgents
+	}
+	if i := slices.IndexFunc(r.bgSpans(), covers); i >= 0 {
+		return WaitCommand + r.bgSpans()[i].Class
+	}
+	return ""
 }
 
 // bgSpans are the background commands as spans, for the cut points.
 func (r *activityRun) bgSpans() []Span {
 	out := make([]Span, 0, len(r.bg))
 	for _, c := range r.bg {
-		out = append(out, Span{Start: c.start, End: c.end})
+		out = append(out, Span{Start: c.start, End: c.end, Class: c.class})
 	}
 	return out
 }
@@ -536,9 +601,7 @@ func (r *activityRun) step(e ActivityEvent, rules *ActivityRules) {
 			r.cur = ClassThinking
 		}
 	case model.Notification:
-		if r.cur != ClassWaitingMe || !r.capped {
-			r.cur, r.capped = ClassWaitingMe, false
-		}
+		r.notify(e)
 	case model.Stop, model.StopFailure, model.SessionStart:
 		r.noteFailed(e)
 		if !r.wake || e.Kind == model.SessionStart {
@@ -547,6 +610,17 @@ func (r *activityRun) step(e ActivityEvent, rules *ActivityRules) {
 		r.cur, r.capped, r.depth = ClassWaitingMe, true, 0
 	case model.SessionEnd:
 		r.cur, r.depth = "", 0
+	}
+}
+
+// notify opens a wait on a Notification; one in a capped turn-end wait changes nothing.
+func (r *activityRun) notify(e ActivityEvent) {
+	if r.cur == ClassWaitingMe && r.capped {
+		return
+	}
+	r.cur, r.capped, r.ask = ClassWaitingMe, false, WaitTurn
+	if e.Note == "permission_prompt" {
+		r.ask = WaitPermission
 	}
 }
 

@@ -1,0 +1,15 @@
+⏺ Both queued messages arrived when my turn ended, so the queue delivers in the end.
+
+  The catch is timing. Both waited for my whole turn to finish.
+
+✻ Flowing… (3m 23s · ↓ 109.2k tokens)
+
+───────────────────────────────────────────────────────────────────────────────────────────
+❯
+───────────────────────────────────────────────────────────────────────────────────────────
+  Opus 5.5 · ctx 74% · $41.40 · 5h 63%
+  ⏵⏵ auto mode on · 5 background tasks · esc to interrupt · ↓ to manage
+
+  ⏺ main
+  ◯ general-purpose  Committing the test file                    15m 15s · ↓ 222.2k tokens
+  ◯ general-purpose  Running layout fixture Go test               1m 25s · ↓ 94.5k tokens

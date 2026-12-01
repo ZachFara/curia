@@ -2,7 +2,7 @@ package install
 
 import (
 	"bytes"
-	_ "embed"
+	"embed"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -15,13 +15,16 @@ import (
 //go:embed skill/SKILL.md
 var skillMD []byte
 
-// curiaSkillMD is the agent-facing skill that says when to use Curia's tools.
+// taskSkills holds the other agent skills, by directory name.
 //
-//go:embed skill/curia/SKILL.md
-var curiaSkillMD []byte
+//go:embed skill/curia-tasks/SKILL.md skill/curia-review/SKILL.md skill/curia-tmux/SKILL.md skill/curia-plan/SKILL.md
+var taskSkills embed.FS
 
-// curiaSkillName is its directory under the skills directory.
-const curiaSkillName = "curia"
+// SkillNames are the skills curia install writes, by directory name.
+var SkillNames = []string{"curia-decisions", "curia-tasks", "curia-review", "curia-tmux", "curia-plan"}
+
+// legacySkillName is the combined skill the four replaced.
+const legacySkillName = "curia"
 
 // skillMarker is the line that marks a SKILL.md as Curia's own.
 const skillMarker = "<!-- curia:managed -->"
@@ -33,11 +36,11 @@ const skillName = "curia-decisions"
 // exists without the marker line, so it is not Curia's and is left alone.
 var ErrForeignSkill = errors.New("SKILL.md exists and is not Curia's (no " + skillMarker + " line); left alone")
 
-// SkillPath is where WriteSkill puts the skill under skillsDir.
+// SkillPath is where WriteSkill puts the curia-decisions skill under skillsDir.
 func SkillPath(skillsDir string) string { return skillPath(skillsDir, skillName) }
 
-// CuriaSkillPath is where WriteCuriaSkill puts the curia skill under skillsDir.
-func CuriaSkillPath(skillsDir string) string { return skillPath(skillsDir, curiaSkillName) }
+// NamedSkillPath is where WriteNamedSkill puts the skill name under skillsDir.
+func NamedSkillPath(skillsDir, name string) string { return skillPath(skillsDir, name) }
 
 func skillPath(skillsDir, name string) string {
 	return filepath.Join(skillsDir, name, "SKILL.md")
@@ -49,9 +52,16 @@ func skillPath(skillsDir, name string) string {
 // the error wraps ErrForeignSkill.
 func WriteSkill(skillsDir string) error { return writeSkill(skillsDir, skillName, skillMD) }
 
-// WriteCuriaSkill is WriteSkill for the curia skill (skillsDir/curia/SKILL.md).
-func WriteCuriaSkill(skillsDir string) error {
-	return writeSkill(skillsDir, curiaSkillName, curiaSkillMD)
+// WriteNamedSkill is WriteSkill for any of SkillNames.
+func WriteNamedSkill(skillsDir, name string) error {
+	body := skillMD
+	if name != skillName {
+		var err error
+		if body, err = taskSkills.ReadFile("skill/" + name + "/SKILL.md"); err != nil {
+			return err
+		}
+	}
+	return writeSkill(skillsDir, name, body)
 }
 
 func writeSkill(skillsDir, name string, body []byte) error {
@@ -81,8 +91,11 @@ func writeSkill(skillsDir, name string, body []byte) error {
 // removed and the empty target directory stays.
 func RemoveSkill(skillsDir string) error { return removeSkill(skillsDir, skillName) }
 
-// RemoveCuriaSkill is RemoveSkill for the curia skill.
-func RemoveCuriaSkill(skillsDir string) error { return removeSkill(skillsDir, curiaSkillName) }
+// RemoveNamedSkill is RemoveSkill for any of SkillNames.
+func RemoveNamedSkill(skillsDir, name string) error { return removeSkill(skillsDir, name) }
+
+// RemoveLegacySkill is RemoveSkill for the old combined curia skill.
+func RemoveLegacySkill(skillsDir string) error { return removeSkill(skillsDir, legacySkillName) }
 
 func removeSkill(skillsDir, name string) error {
 	path := filepath.Clean(skillPath(skillsDir, name))

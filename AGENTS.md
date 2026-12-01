@@ -27,6 +27,7 @@ The layout check (`scripts/check-layout.sh`) rejects files outside this table. I
 | `internal/fleet`, `attention`, `notify` | stale detection and ranking, window markers, bell and macOS notification | decide anything for the user |
 | `internal/deliver` | store an answer or message and carry it to the agent (type, Stop, `check_*`) | type except through the guarded path (below) |
 | `internal/lifecycle` | spawn, pause, resume, clean, setup, the launch builders | import ui, hook, mcp or cmd |
+| `internal/appsession` | drive one Claude Code session over stream-json (app sessions, decision D-45): start, send, interrupt, stop, events | import store, ui, hook, mcp or cmd; run the real claude in tests |
 | `internal/mcp` | the stdio MCP server and its tools | run git, read files, answer, approve or merge (it calls `Deps.Act`, which `cmd/curia` supplies) |
 | `internal/ui` | the Bubble Tea dashboard and its views | import store or git; copy the confirm logic |
 | `internal/install` | hooks, MCP rules, tmux snippet, skill, status line in the user's config | overwrite what the user already has |

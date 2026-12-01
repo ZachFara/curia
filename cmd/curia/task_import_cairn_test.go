@@ -137,6 +137,31 @@ func TestCairnReimportUpdatesTextNotStatus(t *testing.T) {
 	}
 }
 
+func TestCairnImportInProgressSetsStartedAt(t *testing.T) {
+	db := cairnHome(t)
+	repo := taskRepo(t, "trunk")
+	files := map[string]string{}
+	for k, v := range cairnFiles {
+		files[k] = v
+	}
+	files["get-MIT-1.json"] = `{"id":11,"key":"MIT-1","title":"first","description":"brief one","priority":2,"labels":["For AI"],"status":"In Progress"}`
+	cli, _ := cairnFake(t, files, false)
+	cairnConfig(t, cli, false)
+	taskMust(t, "task", "import", "--cairn", "--repo", repo)
+	created := taskImportedByRef(t, db, 2)["MIT-1"]
+	if created.StartedAt.IsZero() || created.Status != model.TaskReady {
+		t.Fatalf("In Progress import: status %s, started_at %v; want ready and started", created.Status, created.StartedAt)
+	}
+	// Back to Next in Cairn: not started any more.
+	files["get-MIT-1.json"] = `{"id":11,"key":"MIT-1","title":"first","description":"brief one","priority":2,"labels":["For AI"],"status":"Next"}`
+	cli2, _ := cairnFake(t, files, false)
+	cairnConfig(t, cli2, false)
+	taskMust(t, "task", "import", "--cairn", "--repo", repo)
+	if back := taskImportedByRef(t, db, 2)["MIT-1"]; !back.StartedAt.IsZero() || back.Status != model.TaskReady {
+		t.Fatalf("Next re-import: status %s, started_at %v; want ready and not started", back.Status, back.StartedAt)
+	}
+}
+
 func TestCairnImportKeepsEdgeToBlockerThatLeftTheList(t *testing.T) {
 	db := cairnHome(t)
 	repo := taskRepo(t, "main")
