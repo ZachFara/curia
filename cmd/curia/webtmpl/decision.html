@@ -2,8 +2,7 @@
 <p class="crumb"><a href="/decisions">Decisions</a><span class="dim">/</span><span>{{.ID}}</span><span class="st g" data-s="{{.Status}}">{{.Status}}</span></p>
 <div class="panel dsheet">
 <section class="lead"><p class="q pre">{{.Question}}</p>
-<p class="dim">Asked by <a href="/code/{{.Session}}" title="{{.Session}}">{{.SessionName}}</a> in {{.Repo}} · mode {{.Mode}} · scope {{.Scope}} · {{.Reversibility}} to undo</p>
-<p class="dim">Created {{.Created}}{{if .Answered}} · answered {{.Answered}}{{end}}{{if .Confirmed}} · confirmed {{.Confirmed}}{{end}}{{if .Superseded}} · superseded {{.Superseded}}{{if .SupersededBy}} by {{.SupersededBy}}{{end}}{{end}}</p></section>
+<div class="kpis facts"><div><span>Asked by</span><b><a href="/code/{{.Session}}" title="{{.Session}}">{{.SessionName}}</a></b></div><div><span>Project</span><b title="{{.Repo}}">{{.RepoShort}}</b></div><div><span>Mode</span><b>{{.Mode}}</b></div><div><span>Scope</span><b>{{.Scope}}</b></div><div><span>To undo</span><b>{{.Reversibility}}</b></div><div><span>Created</span><b>{{.Created}}</b></div>{{if .Answered}}<div><span>Answered</span><b>{{.Answered}}</b></div>{{end}}{{if .Confirmed}}<div><span>Confirmed</span><b>{{.Confirmed}}</b></div>{{end}}{{if .Superseded}}<div><span>Superseded</span><b>{{.Superseded}}{{if .SupersededBy}} by {{.SupersededBy}}{{end}}</b></div>{{end}}</div></section>
 {{if .Context}}<section><h2>Context</h2><p class="pre">{{.Context}}</p></section>{{end}}
 {{if and $.Write .Open}}<section class="yours"><h2>Your answer</h2>
 <form class="ans-form" method="post" action="/w/decision/answer"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}">
@@ -16,7 +15,7 @@
 {{if not (and $.Write .Open)}}<section><h2>Options <span class="count">{{len .Options}}</span></h2><ul class="opts">
 {{range .Options}}<li><b class="key">{{.Key}}</b><div><strong>{{.Label}}</strong>{{if .Recommended}} <span class="tag">Recommended</span>{{end}}{{if .Tradeoffs}}<p class="dim">{{.Tradeoffs}}</p>{{end}}</div></li>{{end}}</ul>
 {{if .Rationale}}<p class="pre">{{.Rationale}}</p>{{end}}</section>{{end}}
-{{if or (and .Answer (ne .Answer "-")) (not (and $.Write .Open))}}<section><h2>Answer</h2>{{if and .Answer (ne .Answer "-")}}<p class="ans">{{.Answer}}{{if .AnsweredVia}} <span class="dim">via {{.AnsweredVia}}</span>{{end}}</p>{{if .AnswerReasoning}}<p class="pre">{{.AnswerReasoning}}</p>{{end}}{{else}}<p class="dim">Not answered yet.</p>{{end}}</section>{{end}}
+{{if or (and .Answer (ne .Answer "-")) (not (and $.Write .Open))}}<section><h2>Answer</h2>{{if and .Answer (ne .Answer "-")}}<p class="ans pre">{{.Answer}}{{if .AnsweredVia}} <span class="dim">via {{.AnsweredVia}}</span>{{end}}</p>{{if .AnswerReasoning}}<p class="pre">{{.AnswerReasoning}}</p>{{end}}{{else}}<p class="dim">Not answered yet.</p>{{end}}</section>{{end}}
 <section><h2>Precedent</h2><p class="dim">{{.Reuse}}.</p>
 {{if and .Precedent (ne .Precedent "-")}}<p>Reused precedent: <a href="/decisions/{{.Precedent}}">{{.Precedent}}</a>.</p>{{end}}{{if and .DiffersFrom (ne .DiffersFrom "-")}}<p>Differs from <a href="/decisions/{{.DiffersFrom}}">{{.DiffersFrom}}</a>{{if .DiffersWhy}}: <span class="pre">{{.DiffersWhy}}</span>{{end}}</p>{{end}}</section>
 {{if .Related}}<section><h2>Related past decisions <span class="count">{{len .Related}}</span></h2><ul class="rel">

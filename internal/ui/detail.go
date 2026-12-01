@@ -9,7 +9,7 @@ import (
 	"github.com/ZachFara/curia/internal/model"
 )
 
-// The agent detail view (spec F24): a read-only drill-in for one session.
+// The agent detail view (spec F24): a drill-in for one session.
 // It offers no action of its own: Enter hands over to the dashboard's jump
 // (DetailJumpMsg), Esc goes back.
 
@@ -62,7 +62,12 @@ type DetailSource interface {
 type DetailClosedMsg struct{}
 
 // DetailJumpMsg is sent on Enter: the dashboard closes the view and jumps to the pane as it does for its own Enter.
-type DetailJumpMsg struct{}
+// With Answer set (the a key) the dashboard opens the decide view for that session instead;
+// with Assign set (A) it opens the board to pick a task, as n does.
+type DetailJumpMsg struct {
+	Answer string
+	Assign bool
+}
 
 type (
 	detailMsg struct {
@@ -151,6 +156,11 @@ func (m DetailModel) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, func() tea.Msg { return DetailClosedMsg{} }
 	case "enter":
 		return m, func() tea.Msg { return DetailJumpMsg{} }
+	case "a":
+		id := m.id
+		return m, func() tea.Msg { return DetailJumpMsg{Answer: id} }
+	case "A":
+		return m, func() tea.Msg { return DetailJumpMsg{Assign: true} }
 	case "j", "down":
 		m.offset++
 	case "k", "up":
@@ -192,4 +202,30 @@ func (DetailClosedMsg) closedChild() {}
 
 func init() {
 	registerCommand(command{keys: []string{"i"}, help: "i detail", order: 20, run: Model.openDetail})
+}
+
+// fromDetail is the dashboard's side of the detail view's Enter, a and A keys.
+func (m Model) fromDetail(msg DetailJumpMsg) (Model, tea.Cmd) {
+	if msg.Answer == "" && !msg.Assign {
+		m.child, m.chain = nil, m.chain+1
+		next, cmd := m.jump()
+		return next, tea.Batch(cmd, next.refresh())
+	}
+	if msg.Assign {
+		return m.openBoard(noticePickTask)
+	}
+	id, why := msg.Answer, ""
+	switch c := m.counts[id]; {
+	case c.Blocking+c.Assume == 0:
+		why = "no open decisions"
+	case m.views["decide"] == nil:
+		why = noticeNoAnswer
+		if m.noDecide != "" {
+			why = m.noDecide
+		}
+	default:
+		return m.showChild(m.views["decide"](id))
+	}
+	m.child, m.notice, m.chain = nil, why, m.chain+1
+	return m, m.refresh()
 }

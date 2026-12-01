@@ -34,12 +34,20 @@ func TestActivityDefaultClasses(t *testing.T) {
 		{"Grep", "", ClassReading},
 		{"Glob", "", ClassReading},
 		{"LS", "", ClassReading},
-		{"WebFetch", "", ClassReading},
-		{"WebSearch", "", ClassReading},
+		{"WebFetch", "", ClassResearching},
+		{"WebSearch", "", ClassResearching},
+		{"mcp__claude_ai_Context7__query-docs", "", ClassResearching},
+		{"mcp__claude_ai_Linear__search_documentation", "", ClassResearching},
+		{"mcp__claude_ai_Claude_Docs__update", "", ClassOther}, // editing a doc is not research
 		{"Bash", "go test ./...", ClassTesting},
 		{"Bash", "cd x && npm test", ClassTesting},
 		{"Bash", "pytest -q", ClassTesting},
 		{"Bash", "make test", ClassTesting},
+		{"Bash", "make check-fast", ClassTesting},
+		{"Bash", "make check-local 2>&1 | tail -5", ClassTesting},
+		{"Bash", "nice -n 19 go test ./cmd/curia/ -run X", ClassTesting},
+		{"Bash", "cd web && npm run test", ClassTesting},
+		{"Bash", "python -m pytest tests/", ClassTesting},
 		{"Bash", "go build ./...", ClassBuilding},
 		{"Bash", "npm run build", ClassBuilding},
 		{"Bash", "make", ClassBuilding},
@@ -88,7 +96,7 @@ func TestActivityRulesValidation(t *testing.T) {
 	}{
 		"bad regexp":    {[]config.ActivityRule{{Class: ClassGit, Match: "("}}, "activity.rules[0].match"},
 		"bad tool":      {[]config.ActivityRule{{Class: ClassGit, Match: "x"}, {Class: ClassGit, Tool: "[a"}}, "activity.rules[1].tool"},
-		"unknown class": {[]config.ActivityRule{{Class: "napping", Match: "x"}}, "activity.rules[0].class"},
+		"unknown class": {[]config.ActivityRule{{Class: "Not A Class", Match: "x"}}, "activity.rules[0].class"},
 		"empty rule":    {[]config.ActivityRule{{Class: ClassGit}}, "needs tool or match"},
 		"too long":      {[]config.ActivityRule{{Class: ClassGit, Match: strings.Repeat("a", maxActivityPattern+1)}}, "at most"},
 		"too many":      {many, "at most"},
@@ -204,8 +212,8 @@ func TestActivityStrayPostIgnored(t *testing.T) {
 }
 
 func TestActivityWallAndHeadline(t *testing.T) {
-	a := ActivityTime{Spans: []Span{{actAt(0), actAt(100), "", false}, {actAt(100), actAt(200), "", false}}}
-	b := ActivityTime{Spans: []Span{{actAt(50), actAt(300), "", false}}}
+	a := ActivityTime{Spans: []Span{{actAt(0), actAt(100), "", false, ""}, {actAt(100), actAt(200), "", false, ""}}}
+	b := ActivityTime{Spans: []Span{{actAt(50), actAt(300), "", false, ""}}}
 	if got := WallTime(a, b); got != 300*time.Second {
 		t.Errorf("wall = %v", got)
 	}
@@ -520,11 +528,11 @@ func TestActivityAgentSpansAreTheSubagentsOwnWork(t *testing.T) {
 		ev(model.UserPromptSubmit, 0, "", ""),
 	}
 	got := ClassifyAgents(evs, mustRules(t), ActivityOpts{IdleCap: time.Minute, Now: actAt(100000)})
-	if want := []Span{{Start: actAt(12), End: actAt(60), Class: ClassTesting, Bash: true}, {Start: actAt(60), End: actAt(61), Class: ClassThinking}, {Start: actAt(61), End: actAt(70), Class: ClassCoding}}; !slices.Equal(got["a1"], want) {
-		t.Errorf("a1 spans = %v, want %v", got["a1"], want)
+	if want := []Span{{Start: actAt(12), End: actAt(60), Class: ClassTesting, Bash: true}, {Start: actAt(60), End: actAt(61), Class: ClassThinking}, {Start: actAt(61), End: actAt(70), Class: ClassCoding}}; !slices.Equal(got["a1"].Spans, want) {
+		t.Errorf("a1 spans = %v, want %v", got["a1"].Spans, want)
 	}
-	if len(got["a2"]) != 1 || got["a2"][0].Class != ClassReading {
-		t.Errorf("a2 spans = %v", got["a2"])
+	if len(got["a2"].Spans) != 1 || got["a2"].Spans[0].Class != ClassReading {
+		t.Errorf("a2 spans = %v", got["a2"].Spans)
 	}
 }
 
@@ -542,7 +550,7 @@ func TestActivityAgentToolIsWaitingOnATask(t *testing.T) {
 // passes: the PreToolUse has no run_in_background, the PostToolUse comes
 // timeout later with a backgroundTaskId, and the Stop lists the shell.
 func TestActivityTimedOutForegroundBashIsABackgroundCommand(t *testing.T) {
-	pre := ev(model.PreToolUse, 10, "Bash", "make check-local")
+	pre := ev(model.PreToolUse, 10, "Bash", "make all")
 	pre.ToolUseID = "tu1"
 	evs := []ActivityEvent{
 		ev(model.UserPromptSubmit, 0, "", ""), pre,

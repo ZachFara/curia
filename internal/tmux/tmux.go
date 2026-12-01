@@ -48,7 +48,7 @@ type Client interface {
 	// KillPane closes the pane.
 	KillPane(ctx context.Context, pane string) error
 	// Press presses named keys, one tmux call each, in the pane: only Escape,
-	// Up, Down and Enter (stop a turn, move in a dialog, confirm). It refuses
+	// Up, Down, Enter, Tab and C-c (stop a turn, move in a dialog, confirm). It refuses
 	// a target that is not a pane id and any other key.
 	Press(ctx context.Context, pane string, keys ...string) error
 	// Paste pastes text (several lines allowed, no other control characters,

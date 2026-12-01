@@ -28,7 +28,7 @@ func (s *Store) ActivityEvents(ctx context.Context, since time.Time, sessionID s
   CASE WHEN kind = ?1 THEN json_extract(p, '$.tool_name') END,
   CASE WHEN kind = ?1 THEN substr(json_extract(p, '$.tool_input.command'), 1, 200) END,
   CASE WHEN kind = ?1 AND json_type(p, '$.tool_input.run_in_background') = 'true' THEN 1 ELSE 0 END,
-  CASE WHEN kind IN (?1, ?2) AND json_type(p, '$.tool_use_id') = 'text' AND length(json_extract(p, '$.tool_use_id')) <= 100
+  CASE WHEN kind IN (?1, ?2, ?10) AND json_type(p, '$.tool_use_id') = 'text' AND length(json_extract(p, '$.tool_use_id')) <= 100
        THEN json_extract(p, '$.tool_use_id') END,
   CASE WHEN kind = ?2 AND json_type(p, '$.tool_response.backgroundTaskId') = 'text' AND length(json_extract(p, '$.tool_response.backgroundTaskId')) <= 64
        THEN json_extract(p, '$.tool_response.backgroundTaskId') END,
@@ -37,8 +37,9 @@ func (s *Store) ActivityEvents(ctx context.Context, since time.Time, sessionID s
          SELECT json_extract(j.value, '$.id') AS id FROM json_each(p, '$.background_tasks') j
          WHERE j.type = 'object' AND json_type(j.value, '$.id') = 'text' AND length(json_extract(j.value, '$.id')) <= 64 LIMIT 64)), '') END,
   CASE WHEN kind = ?4 AND json_type(p, '$.prompt') = 'text' THEN substr(json_extract(p, '$.prompt'), 1, 400) END,
-  CASE WHEN kind IN (?10, ?11) OR (kind = ?2 AND json_type(p, '$.tool_response.interrupted') = 'true') THEN 1 ELSE 0 END,
-  CASE WHEN json_type(p, '$.agent_id') = 'text' AND length(json_extract(p, '$.agent_id')) <= 64 THEN json_extract(p, '$.agent_id') END
+  CASE WHEN kind = ?11 OR (kind = ?10 AND COALESCE(json_extract(p, '$.reason'), '') NOT LIKE 'Exit code %') OR (kind = ?2 AND json_type(p, '$.tool_response.interrupted') = 'true') THEN 1 ELSE 0 END,
+  CASE WHEN json_type(p, '$.agent_id') = 'text' AND length(json_extract(p, '$.agent_id')) <= 64 THEN json_extract(p, '$.agent_id') END,
+  CASE WHEN kind = ?7 AND json_type(p, '$.notification_type') = 'text' THEN substr(json_extract(p, '$.notification_type'), 1, 40) END
 FROM (SELECT session_id, kind, at, id, CASE WHEN json_valid(payload) THEN payload END AS p FROM events
       WHERE at >= ?5 AND kind IN (?6, ?4, ?1, ?2, ?7, ?3, ?8, ?10, ?11) AND (?9 = '' OR session_id = ?9))
 ORDER BY session_id, id`,
@@ -54,8 +55,8 @@ ORDER BY session_id, id`,
 		var id, kind, at string
 		var tool, cmd, use, task, listed, prompt any
 		var bg, intr int
-		var agent any
-		if err = rows.Scan(&id, &kind, &at, &tool, &cmd, &bg, &use, &task, &listed, &prompt, &intr, &agent); err != nil {
+		var agent, note any
+		if err = rows.Scan(&id, &kind, &at, &tool, &cmd, &bg, &use, &task, &listed, &prompt, &intr, &agent, &note); err != nil {
 			return nil, fmt.Errorf("store: read activity events: %w", err)
 		}
 		t, perr := time.Parse(timeLayout, at)
@@ -69,6 +70,7 @@ ORDER BY session_id, id`,
 		ev.TaskID, _ = task.(string)
 		ev.Prompt, _ = prompt.(string)
 		ev.Agent, _ = agent.(string)
+		ev.Note, _ = note.(string)
 		if l, ok := listed.(string); ok {
 			ev.HasList = true
 			if l != "" {
@@ -81,6 +83,40 @@ ORDER BY session_id, id`,
 		return nil, fmt.Errorf("store: read activity events: %w", err)
 	}
 	return out, nil
+}
+
+// ActivityAsks returns each session's blocking decisions and pending reviews
+// that were open at or after since, as spans (a zero end is still open):
+// the time its turn-end wait is a wait on a decision or a review.
+func (s *Store) ActivityAsks(ctx context.Context, since time.Time) (map[string][]usage.Span, error) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT session_id, ?1, created_at, CASE WHEN status = 'open' THEN NULL ELSE COALESCE(answered_at, closed_at, created_at) END
+FROM decisions WHERE mode = 'blocking' AND session_id != '' AND (status = 'open' OR COALESCE(answered_at, closed_at, created_at) >= ?3)
+UNION ALL
+SELECT session_id, ?2, created_at, CASE WHEN status = 'pending' THEN NULL ELSE COALESCE(closed_at, updated_at) END
+FROM reviews WHERE session_id != '' AND (status = 'pending' OR COALESCE(closed_at, updated_at) >= ?3)`,
+		usage.WaitDecision, usage.WaitReview, formatTime(since))
+	if err != nil {
+		return nil, fmt.Errorf("store: read asks: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string][]usage.Span{}
+	for rows.Next() {
+		var id, why, started string
+		var ended sql.NullString
+		if err = rows.Scan(&id, &why, &started, &ended); err != nil {
+			return nil, fmt.Errorf("store: read asks: %w", err)
+		}
+		sp := usage.Span{Why: why}
+		if sp.Start, err = parseTime(sql.NullString{String: started, Valid: true}); err == nil {
+			sp.End, err = parseTime(ended)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("store: read asks: %w", err)
+		}
+		out[id] = append(out[id], sp)
+	}
+	return out, rows.Err()
 }
 
 // ActivitySubagents returns each session's sub-agent runs that are running

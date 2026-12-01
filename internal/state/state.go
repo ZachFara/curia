@@ -38,13 +38,8 @@ func Apply(s model.Session, ev model.Event, openDecision bool) model.Session {
 	case model.UserPromptSubmit:
 		s.State = model.StateWorking
 		s.SeenAt = ev.At
-	case model.PreToolUse:
-		s.State = model.StateWorking
-		s.LastUpdate = toolUpdate(ev)
-		countSubagent(&s, ev)
-	case model.PostToolUse:
-		s.State = model.StateWorking
-		s.LastUpdate = toolUpdate(ev)
+	case model.PreToolUse, model.PostToolUse:
+		toolCall(&s, ev)
 	case model.Notification:
 		if informational(ev) {
 			// Only for a session first seen now (Ignores covers stored
@@ -63,6 +58,9 @@ func Apply(s model.Session, ev model.Event, openDecision bool) model.Session {
 		}
 	case model.SessionEnd:
 		s.State = model.StateEnded
+		if s.Kind == model.SessionKindApp { // its process stopped (hand-over, restart); the session still resumes
+			s.State = model.StateIdle
+		}
 	}
 	return s
 }
@@ -85,6 +83,19 @@ func Ignores(s model.Session, ev model.Event) bool {
 // session waits for input.
 func informational(ev model.Event) bool {
 	return ev.Kind == model.Notification && (ev.NotificationType == "idle_prompt" || ev.NotificationType == "auth_success")
+}
+
+// toolCall applies a tool event. A sub-agent's call leaves the session as it
+// was: the main agent may have ended its turn while its sub-agents work.
+func toolCall(s *model.Session, ev model.Event) {
+	if ev.FromSubagent {
+		return
+	}
+	s.State = model.StateWorking
+	s.LastUpdate = toolUpdate(ev)
+	if ev.Kind == model.PreToolUse {
+		countSubagent(s, ev)
+	}
 }
 
 func countSubagent(s *model.Session, ev model.Event) {

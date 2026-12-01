@@ -43,6 +43,22 @@ func TestChatEntries(t *testing.T) {
 	}
 }
 
+func TestChatToolInputAndResult(t *testing.T) {
+	c, err := transcript.Chat(tempFile(t, []byte(chatFixture)), 0, 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var edit transcript.Entry
+	for _, e := range c.Entries {
+		if e.Tool == "Edit" {
+			edit = e
+		}
+	}
+	if edit.ID != "t2" || edit.Result != "ok result text" || !strings.Contains(edit.Input, "\"file_path\": \"/r/a.go\"") {
+		t.Errorf("edit = %+v", edit)
+	}
+}
+
 func TestChatWindowAndBefore(t *testing.T) {
 	var b strings.Builder
 	for i := range 10 {
@@ -60,6 +76,22 @@ func TestChatWindowAndBefore(t *testing.T) {
 	c, _ = transcript.Chat(p, c.Earlier, 4)
 	if len(c.Entries) != 2 || c.Entries[0].Text != "m0" || c.Earlier != 0 {
 		t.Errorf("first window = %+v", c)
+	}
+}
+
+func TestChatCommandTagsAndTimestamp(t *testing.T) {
+	fx := `{"type":"user","timestamp":"2026-12-01T01:25:00.123Z","message":{"content":"<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args>haiku</command-args>"}}
+{"type":"user","message":{"content":"<local-command-stdout>Set model to haiku</local-command-stdout>"}}
+`
+	c, err := transcript.Chat(tempFile(t, []byte(fx)), 0, 10)
+	if err != nil || len(c.Entries) != 2 {
+		t.Fatalf("entries %+v, %v", c.Entries, err)
+	}
+	if e := c.Entries[0]; e.Kind != "user" || e.Text != "/model haiku" || e.At.IsZero() {
+		t.Errorf("command entry = %+v", e)
+	}
+	if e := c.Entries[1]; e.Kind != "note" || e.Text != "Set model to haiku" {
+		t.Errorf("stdout entry = %+v", e)
 	}
 }
 
@@ -99,5 +131,39 @@ func TestChatNoteIsOneLine(t *testing.T) {
 	want := []string{`note|Background command "make & test" completed (exit code 0)`, "note|A background task finished"}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("notes = %q", got)
+	}
+}
+
+// A sub-agent's own file has isSidechain:true on every line; it must render.
+func TestChatSubagentFile(t *testing.T) {
+	path := filepath.Join("testdata", "subagent_sidechain.jsonl")
+	want := "user|assistant|tool|assistant"
+	kinds := func(es []transcript.Entry) string {
+		var k []string
+		for _, e := range es {
+			k = append(k, e.Kind)
+		}
+		return strings.Join(k, "|")
+	}
+	c, err := transcript.Chat(path, 0, 200)
+	if err != nil || kinds(c.Entries) != want {
+		t.Errorf("Chat = %q, %v; want %q", kinds(c.Entries), err, want)
+	}
+	blob, err := transcript.ChatTail(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := kinds(transcript.ChatBlob(string(blob), 0, 200).Entries); got != want {
+		t.Errorf("ChatBlob = %q; want %q", got, want)
+	}
+}
+
+// In a main transcript, sidechain lines stay hidden.
+func TestChatMainHidesSidechain(t *testing.T) {
+	src := `{"type":"user","isSidechain":false,"message":{"content":"hi"}}` + "\n" +
+		`{"type":"assistant","isSidechain":true,"message":{"content":"inner"}}` + "\n"
+	c, err := transcript.Chat(tempFile(t, []byte(src)), 0, 200)
+	if err != nil || len(c.Entries) != 1 {
+		t.Errorf("entries = %+v, %v; want only the main line", c.Entries, err)
 	}
 }

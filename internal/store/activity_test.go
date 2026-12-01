@@ -186,3 +186,40 @@ func TestActivitySubagentSpans(t *testing.T) {
 		t.Errorf("spans after 25s = %v, want %v", got["a"], want)
 	}
 }
+
+// A PostToolUseFailure is a failure mark unless its reason is a plain
+// non-zero exit (real payload shapes, MIT-539): a grep with no match, a test
+// that failed by design. An interrupt, a denial and an API error stay marked.
+func TestActivityEventsPlainExitIsNotFailed(t *testing.T) {
+	s := open(t, dbPath(t))
+	ctx := context.Background()
+	t0 := time.Date(2026, 11, 30, 21, 0, 0, 0, time.UTC)
+	add := func(k model.EventKind, sec int, raw string) {
+		t.Helper()
+		if err := s.AppendEvent(ctx, model.Event{Kind: k, SessionID: "a", At: t0.Add(time.Duration(sec) * time.Second)}, []byte(raw)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(model.PostToolUseFailure, 0, `{"tool":"Bash","reason":"Exit code 1 sed: 1: bad flag in substitute command"}`)
+	add(model.PostToolUseFailure, 1, `{"tool":"Bash","reason":"Exit code 1"}`)
+	add(model.PostToolUseFailure, 2, `{"tool":"Bash","reason":"This agent is isolated in the worktree /r/.claude/worktrees/…","tool_use_id":"toolu_x"}`)
+	add(model.PostToolUseFailure, 3, `{"tool":"Bash","reason":"The user doesn't want to proceed with this tool use."}`)
+	add(model.PostToolUseFailure, 4, `{"tool":"Bash","reason":""}`)
+	add(model.StopFailure, 5, `{"tool":"","reason":"rate_limit"}`)
+	got, err := s.ActivityEvents(ctx, t0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []bool{false, false, true, true, true, true}
+	if len(got["a"]) != len(want) {
+		t.Fatalf("events = %+v", got["a"])
+	}
+	for i, e := range got["a"] {
+		if e.Interrupted != want[i] {
+			t.Errorf("event %d Interrupted = %v, want %v", i, e.Interrupted, want[i])
+		}
+	}
+	if got["a"][2].ToolUseID != "toolu_x" {
+		t.Errorf("failure tool_use_id = %q, want toolu_x", got["a"][2].ToolUseID)
+	}
+}

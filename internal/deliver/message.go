@@ -72,6 +72,7 @@ func (r *delivery) message(ctx context.Context, m model.Message) model.MessageOu
 		out.Note = noteNoSession
 		return out
 	}
+	r.midTurn = m.Sender == model.SenderUser
 	it := item{id: m.ID, message: true, requeue: r.requeueMessage(&out.Message), guard: r.senderGuard(m)}
 	if why := r.reconcile(ctx, it); why != "" {
 		out.Note = it.queuedNote(why)

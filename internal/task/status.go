@@ -43,7 +43,8 @@ func Derive(t model.Task, sessions []model.Session, openBlocking int, latest mod
 	switch {
 	case hasLive && needs:
 		return model.TaskNeedsDecision
-	case hasLive:
+	case hasLive, !t.StartedAt.IsZero() && (t.Status == model.TaskBacklog || t.Status == model.TaskReady):
+		// shortcut: a started task stays running until the user moves it, even if the agent ends; upgrade if that shows.
 		return model.TaskRunning
 	}
 	return t.Status

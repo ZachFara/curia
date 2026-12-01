@@ -670,7 +670,7 @@ func (m Model) renderStatus() string {
 		style, text = lipgloss.NewStyle(), m.notice
 	case m.err != nil:
 		style, text = errorStyle, "refresh failed: "+m.err.Error()
-	case m.budget.Status != "":
+	case m.budget.Status != "" || m.budget.Head != "":
 		return m.budgetStatus(text)
 	}
 	return style.Render(m.fitLine(text))
@@ -719,7 +719,7 @@ func (m Model) pausePrompt() string {
 // narrow window cuts the help. The status comes from the Source, so it is
 // cleaned as untrusted text is.
 func (m Model) budgetStatus(help string) string {
-	status, rest := clean(m.budget.Status), "  "+clean(help)
+	status, rest := clean(strings.Join(slices.DeleteFunc([]string{m.budget.Head, m.budget.Status}, func(s string) bool { return s == "" }), " | ")), "  "+clean(help)
 	if m.width > 0 {
 		status = truncate(status, m.width)
 		rest = truncate(rest, m.width-lipgloss.Width(status))

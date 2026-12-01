@@ -339,10 +339,20 @@ func installStatusLine(out io.Writer, settings, bin string) error {
 // installSkill writes the skill; a SKILL.md that is not Curia's is reported
 // and left alone.
 func installSkill(out io.Writer, skills string) error {
-	if err := installOneSkill(out, install.SkillPath(skills), install.WriteSkill(skills)); err != nil {
-		return err
+	for _, name := range install.SkillNames {
+		if err := installOneSkill(out, install.NamedSkillPath(skills, name), install.WriteNamedSkill(skills, name)); err != nil {
+			return err
+		}
 	}
-	return installOneSkill(out, install.CuriaSkillPath(skills), install.WriteCuriaSkill(skills))
+	// The combined curia skill is replaced by the four; a foreign one stays.
+	old := install.NamedSkillPath(skills, "curia")
+	_, statErr := os.Lstat(old)
+	if err := install.RemoveLegacySkill(skills); err != nil && !errors.Is(err, install.ErrForeignSkill) {
+		return err
+	} else if err == nil && statErr == nil {
+		installSay(out, "Skill: removed the old combined %s", old)
+	}
+	return nil
 }
 
 func installOneSkill(out io.Writer, path string, err error) error {
@@ -452,13 +462,18 @@ func uninstallKeys() install.TmuxKeys {
 // uninstallSkill removes the skill if it is ours and says what it found; a
 // SKILL.md that is not Curia's is reported and left alone.
 func uninstallSkill(out io.Writer, skills string) error {
-	p1, p2 := install.SkillPath(skills), install.CuriaSkillPath(skills)
-	_, s1 := os.Lstat(p1)
-	_, s2 := os.Lstat(p2)
-	if err := uninstallOneSkill(out, p1, s1, install.RemoveSkill(skills)); err != nil {
-		return err
+	for _, name := range append([]string{"curia"}, install.SkillNames...) {
+		p := install.NamedSkillPath(skills, name)
+		_, statErr := os.Lstat(p)
+		err := install.RemoveNamedSkill(skills, name)
+		if name == "curia" && statErr != nil {
+			continue // the old combined skill is only worth a line when it was there
+		}
+		if err = uninstallOneSkill(out, p, statErr, err); err != nil {
+			return err
+		}
 	}
-	return uninstallOneSkill(out, p2, s2, install.RemoveCuriaSkill(skills))
+	return nil
 }
 
 func uninstallOneSkill(out io.Writer, path string, statErr, err error) error {

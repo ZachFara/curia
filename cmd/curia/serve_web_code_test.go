@@ -300,8 +300,8 @@ func TestCodePill(t *testing.T) {
 	f, cookie, _ := codeFix(t, true, "")
 	for st, want := range map[model.State]string{model.StateWorking: `data-state="working"`, model.StateNeedsDecision: `data-state="needs"`, model.StateIdle: `data-state="idle"`} {
 		codeState(t, f, st)
-		if body := f.do(http.MethodGet, "/code/s1", cookie, nil).body; !strings.Contains(body, want) {
-			t.Errorf("%s: no %s", st, want)
+		if body := f.do(http.MethodGet, "/code/s1", cookie, nil).body; !strings.Contains(body, want) || !strings.Contains(body, `data-heat="0.`) || !strings.Contains(body, "/h · hotter than 0% of your week · CPU ") {
+			t.Errorf("%s: no %s, heat or tooltip", st, want)
 		}
 	}
 }
@@ -362,5 +362,164 @@ func TestCodeSessionsNeedsYouFirst(t *testing.T) {
 	}
 	if !strings.Contains(body, `name="session" value="s2"`) {
 		t.Error("/code did not open the session that needs you")
+	}
+}
+
+func TestCodeSidebarSubagents(t *testing.T) {
+	f, cookie, _ := codeFix(t, true, "")
+	ctx := context.Background()
+	if err := f.st.UpdateSessionTx(ctx, "s1", func(tx *store.Tx, cur model.Session, _ bool) (model.Session, error) {
+		for _, k := range []string{"old", "run"} {
+			if err := tx.OpenSubagent(ctx, "s1", k, "Agent-"+k, "desc "+k, serveT0); err != nil {
+				return cur, err
+			}
+		}
+		return cur, tx.CloseSubagent(ctx, "s1", "", "Agent-old", model.SubagentStats{TokensIn: 40000, TokensOut: 2500, LastTool: "Grep", Failed: true}, serveT0.Add(time.Minute))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s1, _, _ := f.st.GetSession(ctx, "s1")
+	sd := filepath.Join(filepath.Dir(s1.TranscriptPath), "subagents")
+	if err := os.MkdirAll(sd, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	live := `{"type":"assistant","message":{"usage":{"input_tokens":7000,"output_tokens":500},"content":[{"type":"text","text":"Waiting for store-before.time profile"}]}}` + "\n"
+	if err := os.WriteFile(filepath.Join(sd, "agent-run.jsonl"), []byte(live), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	body := f.do(http.MethodGet, "/code/s1", cookie, nil).body
+	run, old := strings.Index(body, "Agent-run"), strings.Index(body, "Agent-old")
+	if run < 0 || old < 0 || run > old {
+		t.Fatalf("running not listed first (run %d, old %d)", run, old)
+	}
+	checkAgentsSection(t, body, run, old)
+	for _, want := range []string{`data-s="running"`, `data-s="failed"`, "Waiting for store-before.time profile", "7.5k tok", "Last tool: Grep", "43k tok"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("sidebar lacks %q", want)
+		}
+	}
+}
+
+func TestCodeToolCallOpensUp(t *testing.T) {
+	long := strings.Repeat("x", 5000)
+	tr := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/r/a.go"}},{"type":"tool_use","id":"t2","name":"Agent","input":{"description":"dig"}}]}}` + "\n" +
+		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"` + long + `"},{"type":"tool_result","tool_use_id":"t2","content":"done\nagentId: ag1"}]}}` + "\n"
+	f, cookie, _ := codeFix(t, true, tr)
+	s, _, _ := f.st.GetSession(context.Background(), "s1")
+	if err := os.MkdirAll(filepath.Join(filepath.Dir(s.TranscriptPath), "subagents"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(s.TranscriptPath), "subagents", "agent-ag1.jsonl"), []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.UpdateSessionTx(context.Background(), "s1", func(tx *store.Tx, cur model.Session, _ bool) (model.Session, error) {
+		if err := tx.OpenSubagent(context.Background(), "s1", "ag1", "Explore", "has one", serveT0); err != nil {
+			return cur, err
+		}
+		return cur, tx.OpenSubagent(context.Background(), "s1", "ag2", "Explore", "has none", serveT0)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	body := f.do(http.MethodGet, "/code/s1", cookie, nil).body
+	for _, want := range []string{
+		`<details class="call" data-id="t1">`, `<b>Read</b>`, "<h4>Input</h4>", "&#34;file_path&#34;: &#34;/r/a.go&#34;", "<h4>Result</h4>", "show all",
+		`<p><a href="/code/s1?agent=ag1">Open this sub-agent`, `<a class="sa" href="/code/s1?agent=ag1">`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "agent=ag2") || !strings.Contains(body, `<div class="sa">`) {
+		t.Error("a sub-agent without a transcript must not be a link")
+	}
+}
+
+// A send while the pane cannot take typing (a prompt is open) is queued for the
+// agent's next stop, shown as a pending bubble, and can be canceled (MIT-514).
+func TestCodeSendWhileBusyQueuesAndShowsPending(t *testing.T) {
+	f, cookie, csrf := codeFix(t, true, "")
+	f.tm.Screen = codePermScreen
+	f.post("/code/send", cookie, csrf, url.Values{"session": {"s1"}, "text": {"when you can, rebase"}})
+	if got := sent(f); len(got) != 0 {
+		t.Errorf("typed %q into a busy pane", got)
+	}
+	ms := f.messages()
+	if len(ms) != 1 || ms[0].Status != model.MsgQueued || ms[0].TargetSession != "s1" || ms[0].Text != "when you can, rebase" {
+		t.Fatalf("messages = %+v, want one queued for s1", ms)
+	}
+	body := f.do(http.MethodGet, "/code/s1", cookie, nil).body
+	for _, want := range []string{"when you can, rebase", "Queued · not received yet", `action="/code/unqueue"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	f.post("/code/unqueue", cookie, csrf, url.Values{"session": {"s1"}, "id": {ms[0].ID}})
+	if got := f.messages()[0].Status; got != model.MsgCanceled {
+		t.Errorf("status after cancel = %s", got)
+	}
+	if body := f.do(http.MethodGet, "/code/s1", cookie, nil).body; strings.Contains(body, "not received yet") {
+		t.Error("a canceled message is still shown as pending")
+	}
+}
+
+// MIT-558: a slash command the pane cannot take is held (kind command, never
+// text for the agent), shown as waiting to run, and can be canceled.
+func TestCodeSlashWhileBusyIsHeld(t *testing.T) {
+	f, cookie, csrf := codeFix(t, true, "")
+	f.tm.Screen = codePermScreen
+	f.post("/code/send", cookie, csrf, url.Values{"session": {"s1"}, "text": {"/compact"}})
+	if got := sent(f); len(got) != 0 {
+		t.Errorf("typed %q into a busy pane", got)
+	}
+	ms := f.messages()
+	if len(ms) != 1 || ms[0].Kind != model.KindCommand || ms[0].Status != model.MsgQueued || ms[0].Text != "/compact" {
+		t.Fatalf("messages = %+v, want one queued command", ms)
+	}
+	body := f.do(http.MethodGet, "/code/s1", cookie, nil).body
+	for _, want := range []string{"/compact", "Waiting to run", `action="/code/unqueue"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	f.post("/code/unqueue", cookie, csrf, url.Values{"session": {"s1"}, "id": {ms[0].ID}})
+	if got := f.messages()[0].Status; got != model.MsgCanceled {
+		t.Errorf("status after cancel = %s", got)
+	}
+}
+
+// The composer is outside the panel the 10-second refresh swaps, so a draft survives it.
+func TestCodeComposerIsOutsideTheRefreshedPanel(t *testing.T) {
+	f, cookie, _ := codeFix(t, true, "")
+	if body := f.do(http.MethodGet, "/p/code-one/chat?id=s1", cookie, nil).body; strings.Contains(body, "<textarea") {
+		t.Error("the refreshed panel holds the composer")
+	}
+	if body := f.do(http.MethodGet, "/code/s1", cookie, nil).body; !strings.Contains(body, `name="text"`) {
+		t.Error("the page has no composer")
+	}
+}
+
+// checkAgentsSection wants one Agents section with the finished agents folded after the running one.
+func checkAgentsSection(t *testing.T, body string, run, old int) {
+	t.Helper()
+	if strings.Count(body, "<h3>Agents</h3>") != 1 || strings.Contains(body, "Background tasks") || strings.Contains(body, "Sub-agents</h3>") {
+		t.Error("want exactly one Agents section")
+	}
+	for _, want := range []string{`<header class="dh">`, `data-info aria-label="Close session info"`, "1 running", `<span class="dim tk">`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("drawer lacks %q", want)
+		}
+	}
+	if fin := strings.Index(body, `<details class="fin"`); fin < 0 || fin > old || run > fin || !strings.Contains(body, "1 finished") {
+		t.Errorf("finished agents are not folded after the running one (run %d, fold %d, old %d)", run, fin, old)
+	}
+}
+
+// Owner, 2026-11-30: the grid keeps going while sub-agents work after the main
+// agent goes idle, labeled as sub-agents, with no Stop (it would interrupt main).
+func TestCodePillSubagentsWorkingWhileMainIdle(t *testing.T) {
+	var v webCodeView
+	codePillFor(&v, model.Session{ID: "s", State: model.StateIdle, SubagentsActive: 3})
+	if v.Pill != "working" || v.PillLabel != "3 sub-agents working" || v.Working {
+		t.Errorf("pill %q %q working %v", v.Pill, v.PillLabel, v.Working)
 	}
 }

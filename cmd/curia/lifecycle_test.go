@@ -101,7 +101,7 @@ func TestLifecycleCommandsRefuseInsideAgent(t *testing.T) {
 		{"clean", "T-1", "--force"},
 	}
 	// No database yet: refusing must not create one.
-	db := testkit.HookHome(t)
+	db := testkit.HookHomeBare(t)
 	fake := useFakeTmux(t)
 	t.Setenv("CLAUDECODE", "1")
 	for _, args := range commands {

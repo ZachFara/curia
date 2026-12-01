@@ -155,12 +155,13 @@ func serveRunServer(cmd *cobra.Command, ln net.Listener, st *store.Store, cfg co
 	_, stopPush := pushStart(ctx, st, cfg, logger) // nobody kicks: the loop's own timer sends
 	where := ln.Addr().String()
 	deps := serveDeps{Store: st, Tmux: newTmuxClient(), Log: logger, Now: clock}
+	apps := serveApps(ctx, st, cfg, logger)
 	if cfg.Serve.Web {
 		pub := cfg.Serve.PublicURL
 		if pub == "" {
 			pub = "http://" + where
 		}
-		deps.Web = servewebNew(servewebOpts{Store: st, Log: logger, Now: clock, TTL: cfg.Serve.WebSession, PublicURL: pub, Tmux: deps.Tmux, Write: cfg.Serve.WebWrite, Code: cfg.Serve.WebCode, Activity: cfg.Activity})
+		deps.Web = servewebNew(servewebOpts{Store: st, Log: logger, Now: clock, TTL: cfg.Serve.WebSession, PublicURL: pub, Tmux: deps.Tmux, Write: cfg.Serve.WebWrite, Code: cfg.Serve.WebCode, Term: webTermEnabled(cfg.Serve.WebTerminal, serveLoopback(where)), Apps: apps, Activity: cfg.Activity, CtxWarn: cfg.ContextWarnPct, CtxCrit: cfg.ContextCritPct})
 	}
 	h := serveHandler(deps)
 	srv := serveNewServer(h, logger)
@@ -168,6 +169,10 @@ func serveRunServer(cmd *cobra.Command, ln net.Listener, st *store.Store, cfg co
 	serveStartLines(cmd.OutOrStdout(), where)
 	if cfg.Serve.Web {
 		serveWebStartLine(cmd.OutOrStdout(), where, cfg.Serve.WebWrite)
+	}
+	serveAutostartMonitor(cfg, logger)
+	if cfg.Serve.Web {
+		go prsWarm(ctx, st)
 	}
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
@@ -186,8 +191,18 @@ func serveRunServer(cmd *cobra.Command, ln net.Listener, st *store.Store, cfg co
 		logger.Warn("serve: requests still running at the shutdown limit; closing", "err", err.Error())
 		_ = srv.Close()
 	}
+	if deps.Web != nil {
+		deps.Web.Close()
+	}
 	<-pushDone
 	return nil
+}
+
+// serveApps starts the registry of app sessions and its 2 s delivery loop; the children end with ctx (serve stopping).
+func serveApps(ctx context.Context, st *store.Store, cfg config.Config, logger *slog.Logger) *appRegistry {
+	apps := newAppRegistry(ctx, st, logger, clock, appStateDir(cfg.LogPath))
+	go apps.Loop(ctx)
+	return apps
 }
 
 // serveNewServer is the endpoint's http.Server around h (section 4.8):
@@ -218,6 +233,18 @@ func serveStartLines(out io.Writer, where string) {
 	_, _ = fmt.Fprintln(out, "curia serve: plain HTTP, no TLS here: a push's one-time token is the only check, so anyone who can "+
 		"reach this address and holds an unspent token can answer that token's ticket. Keep the ntfy topic private "+
 		"(self-hosted or access-controlled) and this endpoint on your tailnet")
+}
+
+// serveAutostartMonitor starts the monitor as the tmux attach line does, when monitor.autostart is on. It
+// never blocks or fails serve: a monitor that will not start is logged.
+func serveAutostartMonitor(cfg config.Config, logger *slog.Logger) {
+	if !cfg.Monitor.Autostart {
+		return
+	}
+	say := func(format string, args ...any) { logger.Info(fmt.Sprintf(format, args...)) }
+	if err := monitorAutostart(cfg, say); err != nil {
+		logger.Warn("serve: monitor not started", "err", err)
+	}
 }
 
 // serveWebStartLine says the web page is on (spec F26): the same two conditions as the answer buttons.
@@ -301,7 +328,7 @@ func serveHandler(d serveDeps) http.Handler {
 
 // ServeHTTP routes by the exact escaped path, never redirecting.
 func (e *serveEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if e.d.Web != nil && r.URL.EscapedPath() == "/events" { // a stream lives long: it must not hold one of the few in-flight slots
+	if e.d.Web != nil && (r.URL.EscapedPath() == "/events" || r.URL.EscapedPath() == webPTYRoute) { // a stream lives long: it must not hold one of the few in-flight slots
 		e.d.Web.ServeHTTP(w, r)
 		return
 	}
@@ -321,6 +348,8 @@ func (e *serveEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case path == "/healthz" && r.Method == http.MethodGet:
 		rep = serveReply{status: http.StatusOK, body: []byte("ok")}
+	case path == "/buildinfo" && r.Method == http.MethodGet:
+		rep = serveReply{status: http.StatusOK, body: serveBuildBody()}
 	case path == "/v1/answer" && r.Method == http.MethodPost:
 		rep = e.answer(w, r)
 	case path == "/healthz":
@@ -576,6 +605,14 @@ func serveExactMembers(b []byte) bool {
 	return len(seen) == 2
 }
 
+// serveBuildBody is GET /buildinfo: the build stamp of this serve, which curia web compares with its own.
+func serveBuildBody() []byte {
+	b, _ := json.Marshal(struct {
+		Build string `json:"build"`
+	}{buildStamp})
+	return b
+}
+
 // serveNotOpen is the 409 body naming id, which is validated.
 func serveNotOpen(id string) []byte {
 	b, _ := json.Marshal(struct {
@@ -597,4 +634,10 @@ func serveAnswered(out model.Outcome) []byte {
 		Delivery string `json:"delivery"`
 	}{sanitize.Line(out.Decision.ID, 20), sanitize.Line(string(out.Decision.Status), 20), delivery})
 	return b
+}
+
+// serveLoopback reports whether the listener address is a loopback one.
+func serveLoopback(where string) bool {
+	ap, err := netip.ParseAddrPort(where)
+	return err == nil && ap.Addr().IsLoopback()
 }

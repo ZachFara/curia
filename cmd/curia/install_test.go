@@ -154,7 +154,7 @@ func installAllow(t *testing.T, path string) []string {
 var installToolRules = []string{
 	"mcp__curia__search_decisions", "mcp__curia__request_decision",
 	"mcp__curia__check_decision", "mcp__curia__withdraw_decision",
-	"mcp__curia__check_messages", "mcp__curia__complete_task", "mcp__curia__file_task", "mcp__curia__submit_review",
+	"mcp__curia__check_messages", "mcp__curia__complete_task", "mcp__curia__file_task", "mcp__curia__submit_review", "mcp__curia__update_task", "mcp__curia__file_tasks", "mcp__curia__save_project_description", "mcp__curia__review_checklist",
 	"mcp__curia__mark_ready", "mcp__curia__spawn_task", "mcp__curia__pause_task", "mcp__curia__resume_task",
 	"mcp__curia__clean_task", "mcp__curia__approve_review", "mcp__curia__push_branch", "mcp__curia__answer_decision",
 }
@@ -294,8 +294,10 @@ func TestInstallWritesSkillAndRegistersMCP(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Clean(h.skill)); err != nil || !strings.Contains(string(b), "<!-- curia:managed -->") {
 		t.Errorf("skill file = %q, %v", b, err)
 	}
-	if b, err := os.ReadFile(filepath.Clean(install.CuriaSkillPath(filepath.Dir(filepath.Dir(h.skill))))); err != nil || !strings.Contains(string(b), "name: curia\n") {
-		t.Errorf("curia skill file = %q, %v", b, err)
+	for _, name := range install.SkillNames {
+		if b, err := os.ReadFile(filepath.Clean(install.NamedSkillPath(filepath.Dir(filepath.Dir(h.skill)), name))); err != nil || !strings.Contains(string(b), "name: "+name+"\n") {
+			t.Errorf("%s skill file = %q, %v", name, b, err)
+		}
 	}
 	if calls := rec.joined(); !slices.Equal(calls, []string{installAddCall(h.bin)}) {
 		t.Errorf("claude calls = %q, want only the add", calls)
@@ -366,7 +368,7 @@ func TestUninstallReversesPlan2Items(t *testing.T) {
 	if out, err := installRun(t, "install"); err != nil {
 		t.Fatalf("install: %v\n%s", err, out)
 	}
-	if got := installAllow(t, h.settings); len(got) != 17 {
+	if got := installAllow(t, h.settings); len(got) != 21 { // Bash(ls:*) plus the 20 tool rules
 		t.Fatalf("allow after install = %q", got)
 	}
 	// What claude mcp add writes, which the recorder does not.
@@ -382,8 +384,10 @@ func TestUninstallReversesPlan2Items(t *testing.T) {
 	if _, err := os.Stat(filepath.Dir(h.skill)); !os.IsNotExist(err) {
 		t.Errorf("skill dir still there: %v", err)
 	}
-	if _, err := os.Stat(filepath.Dir(install.CuriaSkillPath(filepath.Dir(filepath.Dir(h.skill))))); !os.IsNotExist(err) {
-		t.Errorf("curia skill dir still there: %v", err)
+	for _, name := range install.SkillNames {
+		if _, err := os.Stat(filepath.Dir(install.NamedSkillPath(filepath.Dir(filepath.Dir(h.skill)), name))); !os.IsNotExist(err) {
+			t.Errorf("%s skill dir still there: %v", name, err)
+		}
 	}
 	if got := installAllow(t, h.settings); !slices.Equal(got, []string{"Bash(ls:*)"}) {
 		t.Errorf("allow after uninstall = %q, want as before", got)
@@ -480,7 +484,7 @@ func TestInstallKeepsUsersOwnRules(t *testing.T) {
 		return m.Permissions.Allow
 	}
 	got := read()
-	if len(got) != 20 || got[0] != "mcp__curia" || got[1] != float64(42) || got[4] != "Bash(ls:*)" {
+	if len(got) != 24 || got[0] != "mcp__curia" || got[1] != float64(42) || got[4] != "Bash(ls:*)" {
 		t.Errorf("allow after install = %v", got)
 	}
 	if out, err := installRun(t, "uninstall"); err != nil {
@@ -1135,5 +1139,25 @@ func TestInstallRepairsStaleStatusLine(t *testing.T) {
 	if line := "status line: re-registered curia statusline with " + h.bin +
 		" (the entry named another path for this binary)\n"; strings.Count(out, line) != 1 {
 		t.Errorf("install output lacks %q:\n%s", line, out)
+	}
+}
+
+func TestInstallRemovesOldManagedCuriaSkillOnly(t *testing.T) {
+	installRecord(t)
+	h := installSetup(t, "")
+	old := install.NamedSkillPath(filepath.Dir(filepath.Dir(h.skill)), "curia")
+	for body, wantGone := range map[string]bool{"---\nname: curia\n---\n<!-- curia:managed -->\n": true, "mine\n": false} {
+		if err := os.MkdirAll(filepath.Dir(old), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(old, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := installRun(t, "install"); err != nil {
+			t.Fatalf("install: %v\n%s", err, out)
+		}
+		if _, err := os.Stat(old); os.IsNotExist(err) != wantGone {
+			t.Errorf("body %q: old skill gone = %v, want %v", body, os.IsNotExist(err), wantGone)
+		}
 	}
 }

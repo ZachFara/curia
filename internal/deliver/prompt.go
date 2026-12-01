@@ -166,14 +166,18 @@ func readScreen(screen string, placeholder func(row int) bool) promptState {
 		return s
 	}
 	bottom := lastRule(lines, len(lines))
-	if bottom < 0 || len(lines)-1-bottom > maxFooter {
+	if bottom < 0 {
+		return promptUnknown
+	}
+	footer := beforeAgentList(lines[bottom+1:])
+	if len(footer) > maxFooter {
 		return promptUnknown
 	}
 	top := lastRule(lines, bottom)
 	if top < 0 || top == bottom-1 {
 		return promptUnknown
 	}
-	if s := footerState(lines[bottom+1:]); s != promptEmpty {
+	if s := footerState(footer); s != promptEmpty {
 		return s
 	}
 	s := inputState(lines[top+1 : bottom])
@@ -192,6 +196,88 @@ func readScreen(screen string, placeholder func(row int) bool) promptState {
 	return promptEmpty
 }
 
+// midTurnOK reports whether screen shows a working agent's input box with
+// nothing in the way, so that Claude Code takes a typed line and delivers it
+// at its next tool boundary: no dialog or menu, no feedback survey, an empty
+// input box (a draft would be glued to), and "esc to interrupt" in the
+// footer under the box (the transcript can quote it, so only there). The
+// agent list Claude Code draws under the footer is allowed; it is not a
+// dialog. Anything else is false: the caller queues instead.
+func midTurnOK(screen string) bool {
+	lines := screenLines(screen)
+	if state, wide := screenWide(lines); wide && state != promptManage { // a shell, a dialog, agents offered
+		return false
+	}
+	bottom := lastRule(lines, len(lines))
+	if bottom < 0 {
+		return false
+	}
+	top := lastRule(lines, bottom)
+	if top < 0 || top == bottom-1 || inputState(lines[top+1:bottom]) != promptEmpty || surveyAbove(lines[:top]) {
+		return false
+	}
+	return hasHint(underBox(lines), []string{"esc to interrupt"})
+}
+
+// idleWithAgentsOK reports whether an agent that ended its turn while its
+// background agents run (the footer lists them with "↓ to manage", or
+// "Waiting for N background agent" shows above the box) can take a typed
+// user line: the box is empty and no dialog, numbered choice or survey is on
+// screen. Claude Code sends that line to the main agent. The caller rules out
+// a team lead, whose box may address a teammate.
+func idleWithAgentsOK(state promptState, screen string, subTypes map[string]bool) bool {
+	if (state != promptManage && state != promptSubagents) || len(subTypes) == 0 {
+		return false // no sub-agents of its own on record: the waiting may be a team's
+	}
+	lines := screenLines(screen)
+	if hasHint(lines, dialogHints) || hasNumberedChoice(lines) {
+		return false
+	}
+	// Every listed row must be one of this session's own sub-agent types: a
+	// team's teammates are listed by name the same way ("◯ alpha"), and a team
+	// lead's box may address a teammate.
+	for _, l := range underBox(lines) {
+		if m := listedAgent.FindStringSubmatch(l); m != nil && !subTypes[m[1]] {
+			return false
+		}
+	}
+	top, ok := boxTop(lines)
+	return ok && boxInput(screen) == promptEmpty && !surveyAbove(lines[:top])
+}
+
+// boxTop is the index of the input box's top rule, the last rule pair on
+// screen; ok is false when there is no box with lines inside it.
+func boxTop(lines []string) (top int, ok bool) {
+	bottom := lastRule(lines, len(lines))
+	if bottom < 0 {
+		return 0, false
+	}
+	top = lastRule(lines, bottom)
+	return top, top >= 0 && top != bottom-1
+}
+
+// surveyOverBox reports whether Claude Code's feedback survey sits above the input box.
+func surveyOverBox(screen string) bool {
+	lines := screenLines(screen)
+	top, ok := boxTop(lines)
+	return ok && surveyAbove(lines[:top])
+}
+
+// boxInput reads only what is typed inside the input box (promptEmpty or
+// promptDraft), whatever is listed under it; promptUnknown with no box.
+func boxInput(screen string) promptState {
+	lines := screenLines(screen)
+	top, ok := boxTop(lines)
+	if !ok {
+		return promptUnknown
+	}
+	return inputState(lines[top+1 : lastRule(lines, len(lines))])
+}
+
+// listedAgent is a background agent's or teammate's row under the box, its
+// name (an agent type for a sub-agent, a name for a teammate) in group 1.
+var listedAgent = regexp.MustCompile(`^\s*◯ (\S+)`)
+
 // screenWide is what the whole screen says before the input box is read:
 // a shell prompt on the last line, a dialog's or menu's hint or numbered
 // choice, or agents listed or offered under the box.
@@ -201,7 +287,11 @@ func screenWide(lines []string) (promptState, bool) {
 		return promptShell, true
 	case hasHint(lines, dialogHints) || hasNumberedChoice(lines):
 		return promptDialog, true
-	case hasHint(underBox(lines), manageHints) || slices.ContainsFunc(underBox(lines), agentListed.MatchString):
+	case hasHint(underBox(lines), manageHints):
+		return promptManage, true
+	case slices.ContainsFunc(underBox(lines), agentListed.MatchString) && footerState(beforeAgentList(underBox(lines))) != promptEmpty:
+		// An agent list under an exact idle footer with no "↓ to manage" is an idle agent
+		// waiting on background agents (MIT-547): the box decides. A cut footer stays manage.
 		return promptManage, true
 	case hasHint(underBox(lines), offerHints):
 		return promptAgents, true
@@ -221,6 +311,18 @@ func screenLines(screen string) []string {
 		lines = lines[:len(lines)-1]
 	}
 	return lines
+}
+
+// beforeAgentList is the footer rows above the agent list Claude Code draws
+// under the box ("⏺ main", "◯ ..."), without the blank row before it.
+func beforeAgentList(footer []string) []string {
+	if i := slices.IndexFunc(footer, agentListed.MatchString); i >= 0 {
+		footer = footer[:i]
+	}
+	for len(footer) > 0 && footer[len(footer)-1] == "" {
+		footer = footer[:len(footer)-1]
+	}
+	return footer
 }
 
 // hasHint reports whether the bottom of the screen holds one of hints.

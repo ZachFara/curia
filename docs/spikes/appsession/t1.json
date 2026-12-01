@@ -1,0 +1,4 @@
+[[1, {"type":"user","message":{"role":"user","content":"Run the shell command `sleep 12 && echo FIRST` using Bash, then reply with the single word DONE1."}}],
+ [5, {"type":"user","message":{"role":"user","content":"MIDTURN: also reply with the word BANANA at the end."}}],
+ [40, {"type":"user","message":{"role":"user","content":"IDLE: reply with the word IDLEOK only."}}],
+ [15, null]]

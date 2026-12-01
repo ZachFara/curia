@@ -159,6 +159,15 @@ func TestEndedIgnoresSubagentStopAndSessionEnd(t *testing.T) {
 	}
 }
 
+// MIT-580: an app session whose process stopped is not ended; it resumes on the next message.
+func TestSessionEndKeepsAppSessionIdle(t *testing.T) {
+	s := base()
+	s.Kind, s.State = model.SessionKindApp, model.StateWorking
+	if got := state.Apply(s, model.Event{Kind: model.SessionEnd, SessionID: "s1", At: t1}, false); got.State != model.StateIdle {
+		t.Errorf("app session after SessionEnd = %s, want idle", got.State)
+	}
+}
+
 // TestEndedResumesOnActivity: a session ended by a nested session's start in
 // its pane is alive again when it shows activity (Ruling 27).
 func TestEndedResumesOnActivity(t *testing.T) {
@@ -550,5 +559,20 @@ func TestAgentNeverChangesAfterStart(t *testing.T) {
 				t.Errorf("%s: a %s session given agent %q became %q", tc.name, from.stored, from.other, got.Agent)
 			}
 		}
+	}
+}
+
+// The owner saw the composer's "Thinking" animation while the main agent had
+// ended its turn: its sub-agents' tool calls made the session working.
+func TestSubagentToolCallsLeaveTheMainAgentIdle(t *testing.T) {
+	s := model.Session{ID: "s1", State: model.StateIdle, SubagentsActive: 2, LastUpdate: "done"}
+	for _, k := range []model.EventKind{model.PreToolUse, model.PostToolUse} {
+		got := state.Apply(s, model.Event{Kind: k, SessionID: "s1", ToolName: "Bash", FromSubagent: true, At: t1}, false)
+		if got.State != model.StateIdle || got.LastUpdate != "done" || got.SubagentsActive != 2 {
+			t.Errorf("%v from a sub-agent: state %v, update %q, subs %d", k, got.State, got.LastUpdate, got.SubagentsActive)
+		}
+	}
+	if got := state.Apply(s, model.Event{Kind: model.PreToolUse, SessionID: "s1", ToolName: "Bash", At: t1}, false); got.State != model.StateWorking {
+		t.Errorf("main agent's own call: state %v, want working", got.State)
 	}
 }

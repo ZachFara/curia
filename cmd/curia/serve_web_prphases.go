@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/ZachFara/curia/internal/store"
@@ -31,22 +30,6 @@ type webPRPhaseRow struct {
 type webPRGroup struct {
 	Phase string
 	Rows  []webPRPhaseRow
-}
-
-// webPRsRecord notes the phase of every pull request the page read, then reads the history back.
-func webPRsRecord(ctx context.Context, st *store.Store, page *webPRsPage, now time.Time) error {
-	for _, r := range page.Repos {
-		open := r.Open
-		if r.ChecksNote != "" { // the open phases are unknown, not "open": record nothing
-			open = nil
-		}
-		for _, p := range append(slices.Clone(open), r.Done...) {
-			if err := st.RecordPRPhase(ctx, r.Path, p.Number, p.Phase, now); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }
 
 // webPRsGroups lays the open pull requests' phases on one axis, from the oldest recorded start to now.
@@ -78,23 +61,6 @@ func webPRsGroups(ctx context.Context, st *store.Store, page *webPRsPage, now ti
 		page.Axis = "from " + usage.ActivityDuration(span) + " ago to now"
 	}
 	return nil
-}
-
-// webPRsHistory reads the recorded phases of every repository, by "path/number", and the earliest start.
-func webPRsHistory(ctx context.Context, st *store.Store, repos []webPRRepo, now time.Time) (map[string][]store.PRPhase, time.Time, error) {
-	hist, axis := map[string][]store.PRPhase{}, now
-	for _, r := range repos {
-		ps, err := st.PRPhases(ctx, r.Path)
-		if err != nil {
-			return nil, axis, err
-		}
-		for _, p := range ps {
-			k := fmt.Sprintf("%s/%d", r.Path, p.Number)
-			hist[k] = append(hist[k], p)
-			axis = minTime(axis, p.Start)
-		}
-	}
-	return hist, axis, nil
 }
 
 func webPRBarOf(h store.PRPhase, axis time.Time, span time.Duration, now time.Time) webPRBar {

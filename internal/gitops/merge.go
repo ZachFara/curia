@@ -81,6 +81,20 @@ func BranchHead(ctx context.Context, t model.Task) (string, error) {
 	return "", worktreeGitError(res, GitLimit)
 }
 
+// CurrentBranch is the branch checked out in dir, or "" when HEAD is detached.
+func CurrentBranch(ctx context.Context, dir string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, GitLimit)
+	defer cancel()
+	res := Run(ctx, dir, "symbolic-ref", "-q", "HEAD")
+	switch {
+	case res.err != nil && worktreeExitCode(res) == 1 && res.stderr == "":
+		return "", nil
+	case res.err != nil:
+		return "", worktreeGitError(res, GitLimit)
+	}
+	return strings.TrimPrefix(res.out, "refs/heads/"), nil
+}
+
 // ResolveHead is t's branch head when given (--head) is exactly its full commit id: lower-case hex of
 // the length the repository's object format gives (40 for SHA-1, 64 for SHA-256, asked of git). A prefix is
 // refused, however unique: being unique now does not prove it names the commit the user looked at. Any other
@@ -171,6 +185,22 @@ func Ahead(ctx context.Context, t model.Task, head string) (int, error) {
 		return 0, fmt.Errorf("git rev-list --count printed %q", sanitize.Line(out, 40))
 	}
 	return n, nil
+}
+
+// CommitTime is the commit time of commit head in t's repository.
+func CommitTime(ctx context.Context, t model.Task, head string) (time.Time, error) {
+	if !HeadPattern.MatchString(head) {
+		return time.Time{}, fmt.Errorf("refusing commit %q", sanitize.Line(head, 80))
+	}
+	out, err := Output(ctx, GitLimit, t.Repo, "show", "-s", "--format=%ct", head, "--")
+	if err != nil {
+		return time.Time{}, err
+	}
+	sec, err := strconv.ParseInt(out, 10, 64)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("git show printed %q", sanitize.Line(out, 40))
+	}
+	return time.Unix(sec, 0), nil
 }
 
 // Merge is step 6: it merges t's branch into its base in t.Repo, and aborts a merge that did not complete.

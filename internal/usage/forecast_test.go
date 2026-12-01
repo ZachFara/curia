@@ -494,6 +494,8 @@ func TestBurnsEdges(t *testing.T) {
 		{"bad readings ignored", []model.CostSample{fcCost("s", 10*time.Minute, 1, 1), fcCost("s", 5*time.Minute, math.NaN(), 2), fcCost("s", 4*time.Minute, math.Inf(1), 3), fcCost("s", 3*time.Minute, -9, 4), fcCost("s", time.Minute, 2, 5)}, 3},
 		{"negative and huge newest readings ignored", []model.CostSample{fcCost("s", 10*time.Minute, 1, 1), fcCost("s", 2*time.Minute, 2, 2), fcCost("s", time.Minute, -9, 3), fcCost("s", 30*time.Second, 5e12, 4)}, 3},
 		{"only a sample at the start", []model.CostSample{fcCost("s", BurnWindow, 2, 1)}, 0},
+		// A lower reading under the same id (a fall) counts nothing, but the rises around it do: as CostHist counts them.
+		{"rises around a fall", []model.CostSample{fcCost("s", 30*time.Minute, 1, 1), fcCost("s", 10*time.Minute, 2, 2), fcCost("s", 5*time.Minute, 1, 3), fcCost("s", time.Minute, 2, 4)}, 6},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -18,7 +18,7 @@ func TestWebSplitChart(t *testing.T) {
 	t0 := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
 	it := activityItem{
 		s: model.Session{ID: "sess-aaaa-1"}, agent: 10 * time.Minute,
-		agents: map[string][]usage.Span{"a1": {{Start: t0, End: t0.Add(3 * time.Minute)}}},
+		agents: map[string]usage.ActivityTime{"a1": {Spans: []usage.Span{{Start: t0, End: t0.Add(3 * time.Minute)}}}},
 	}
 	ch := webSplitChart([]activityItem{it, {s: model.Session{ID: "idle"}}},
 		map[string][]model.Subagent{"sess-aaaa-1": {{SubagentStats: model.SubagentStats{TokensIn: 1500, TokensOut: 500}}}},
@@ -31,7 +31,7 @@ func TestWebSplitChart(t *testing.T) {
 		t.Errorf("row = %+v", r)
 	}
 	var buf bytes.Buffer
-	if err := webScreens.byName("charts").tmpl.ExecuteTemplate(&buf, "panel-main", webView{Data: webChartsView{Charts: []webChart{ch}}}); err != nil || !strings.Contains(buf.String(), "Sub-agent tokens") {
+	if err := webScreens.byName("charts").tmpl().ExecuteTemplate(&buf, "panel-main", webView{Data: webChartsView{Charts: []webChart{ch}}}); err != nil || !strings.Contains(buf.String(), "Sub-agent tokens") {
 		t.Errorf("render: %v %s", err, buf.String())
 	}
 }
@@ -101,7 +101,7 @@ func TestChartsEscapeHostileLabels(t *testing.T) {
 	hostile := []string{"<script>alert(1)</script>", "red\x1b[31mtext\x07", "bidi \u202eevil\u202c"}
 	bars := webBarsOf(hostile, []float64{3, 2, 1}, func(float64) string { return "$1.00" })
 	var buf bytes.Buffer
-	if err := webScreens.byName("charts").tmpl.ExecuteTemplate(&buf, "panel-main", webView{Data: webChartsView{Charts: []webChart{{Title: "Cost per task", Bars: bars}}}}); err != nil {
+	if err := webScreens.byName("charts").tmpl().ExecuteTemplate(&buf, "panel-main", webView{Data: webChartsView{Charts: []webChart{{Title: "Cost per task", Bars: bars}}}}); err != nil {
 		t.Fatal(err)
 	}
 	b := buf.String()
@@ -169,11 +169,41 @@ func TestWebCostStackTopFivePlusOther(t *testing.T) {
 	}
 }
 
+func TestWebModelBars(t *testing.T) {
+	now := serveT0
+	sessions := []model.Session{{ID: "a", Model: "claude-opus-5-5"}, {ID: "b", Model: "claude-sonnet-5-5"}}
+	subs := map[string][]model.Subagent{"a": {
+		{StartedAt: now.Add(-time.Hour), SubagentStats: model.SubagentStats{Model: "claude-haiku-4-5", TokensIn: 1500, TokensOut: 500}},
+		{StartedAt: now.Add(-48 * time.Hour), SubagentStats: model.SubagentStats{Model: "claude-haiku-4-5", TokensIn: 9000}},
+	}}
+	ch := webModelBars([]usage.HistRow{{Key: "a", Value: 10}, {Key: "b", Value: 3}}, sessions, subs, now.Add(-24*time.Hour))
+	if len(ch.Bars) != 3 {
+		t.Fatalf("bars = %+v", ch.Bars)
+	}
+	for i, want := range []string{"Opus 5.5", "Sonnet 5.5", "Haiku 4.5"} {
+		if ch.Bars[i].Label != want {
+			t.Errorf("bar %d = %q, want %q", i, ch.Bars[i].Label, want)
+		}
+	}
+	if ch.Bars[0].Value != "$10.00" || ch.Bars[2].Value != "not priced" || !strings.Contains(ch.Bars[2].Note, "2.0k tok") {
+		t.Errorf("bars = %+v", ch.Bars)
+	}
+}
+
 func TestChartsUsageRedirects(t *testing.T) {
 	f := servewebNewFix(t, true, "http")
 	cookie := f.login(f.device("phone"))
 	r := f.do(http.MethodGet, "/usage", cookie, nil)
 	if r.StatusCode != http.StatusFound || r.Header.Get("Location") != "/charts" {
 		t.Errorf("GET /usage = %d, Location %q; want 302 to /charts", r.StatusCode, r.Header.Get("Location"))
+	}
+}
+
+func TestSessionLabelAtSeparatesSameName(t *testing.T) {
+	a := model.Session{ID: "aaaaaaaa", Repo: "/x/curia", Branch: "main", StartedAt: serveT0}
+	b := a
+	b.StartedAt = serveT0.Add(26 * time.Hour)
+	if sessionLabelAt(a) == sessionLabelAt(b) {
+		t.Errorf("same label %q", sessionLabelAt(a))
 	}
 }

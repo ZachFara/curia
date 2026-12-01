@@ -17,6 +17,7 @@ import (
 
 	"github.com/ZachFara/curia/internal/attention"
 	"github.com/ZachFara/curia/internal/config"
+	"github.com/ZachFara/curia/internal/gitops"
 	"github.com/ZachFara/curia/internal/mcp"
 	"github.com/ZachFara/curia/internal/model"
 	"github.com/ZachFara/curia/internal/notify"
@@ -51,7 +52,7 @@ func init() {
 	rootCmd.AddCommand(&cobra.Command{
 		Use:   "mcp",
 		Short: "Serve the decision and message tools over stdio (run by Claude Code)",
-		Long: "A stdio MCP server, one per agent session, with " + mcpToolSummary() + ". The first eight never answer a ticket, send a message or approve a\n" +
+		Long: "A stdio MCP server, one per agent session, with " + mcpToolSummary() + ". The first nine never answer a ticket, send a message or approve a\n" +
 			"review; the last eight act only when you switched the action on ([agent] in the config). With [ntfy] configured it also sends the queued phone pushes. Stdout\n" +
 			"carries protocol messages only; errors go to the log file.",
 		Args: cobra.NoArgs,
@@ -93,11 +94,16 @@ func mcpServe(ctx context.Context, in io.Reader, out io.Writer) int {
 		Name: "curia", Version: version, Instructions: mcp.Instructions, Log: logger,
 		Tools: mcp.Tools(mcp.Deps{
 			Store: st, Cfg: cfg, Now: clock, Log: logger,
-			Caller:   mcpCaller(st, cfg.LogPath, logger),
-			Notify:   mcpNotify(st, cfg, tm, logger, kick),
-			Reviewed: mcpReviewed(st, cfg, tm, logger, kick),
-			Agent:    mcpAgent(),
-			Act:      mcpAct(st, cfg, tm, logger),
+			Caller:        mcpCaller(st, cfg.LogPath, logger),
+			CurrentBranch: gitops.CurrentBranch,
+			Notify:        mcpNotify(st, cfg, tm, logger, kick),
+			Reviewed:      mcpReviewed(st, cfg, tm, logger, kick),
+			Agent:         mcpAgent(),
+			Act:           mcpAct(st, cfg, tm, logger),
+			SkillGate:     mcpSkillGate(st),
+			Cairn:         mcpCairnTasks(cfg.Cairn.CLI),
+			CairnDescribe: mcpCairnDescribe(cfg.Cairn.CLI),
+			AppSession:    os.Getenv("CURIA_APP_SESSION") != "", // set by an app session's MCP config
 		}),
 	}
 	if err := srv.Serve(ctx, in, out); err != nil {

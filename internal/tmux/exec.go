@@ -223,7 +223,7 @@ func (c *execClient) SendKeys(ctx context.Context, pane, text string) error {
 }
 
 // pressKeys are the only keys Press sends.
-var pressKeys = []string{"Escape", "Up", "Down", "Enter"}
+var pressKeys = []string{"Escape", "Up", "Down", "Enter", "Tab", "C-c"}
 
 func (c *execClient) Press(ctx context.Context, pane string, keys ...string) error {
 	if !paneIDPattern.MatchString(pane) {
@@ -402,12 +402,15 @@ const (
 	maxArgBytes   = 4096
 )
 
+// ValidWindowName reports whether NewWindow accepts name as a window name.
+func ValidWindowName(name string) bool { return windowNamePattern.MatchString(name) }
+
 // checkWindow refuses a WindowSpec NewWindow must never pass to tmux.
 func checkWindow(w WindowSpec) error {
 	if !windowNamePattern.MatchString(w.Session) {
 		return fmt.Errorf("tmux new-window: refusing session name %q", w.Session)
 	}
-	if !windowNamePattern.MatchString(w.Name) {
+	if !ValidWindowName(w.Name) {
 		return fmt.Errorf("tmux new-window: refusing window name %q", w.Name)
 	}
 	if !filepath.IsAbs(w.Dir) || filepath.Clean(w.Dir) != w.Dir || !commandText(w.Dir) {

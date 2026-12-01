@@ -943,7 +943,7 @@ func TestSharesPaneIgnoresOtherServer(t *testing.T) {
 			if !c.ok {
 				return
 			}
-			if why, err := s.StillTypable(context.Background(), "s1", "%3"); err != nil || why != store.TypingClaimed {
+			if why, err := s.StillTypable(context.Background(), "s1", "%3", false); err != nil || why != store.TypingClaimed {
 				t.Errorf("StillTypable = %v, %v; want typable", why, err)
 			}
 		})

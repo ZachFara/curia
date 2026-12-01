@@ -503,7 +503,7 @@ func (s *Store) ClaimMessageTyping(ctx context.Context, id string, now time.Time
 		c.Session, _, err = getSession(ctx, tx, m.TargetSession)
 	}
 	if err == nil && typable {
-		c.Refusal, c.Unconfirmed, err = sessionRefusal(ctx, tx, c.Session)
+		c.Refusal, c.Unconfirmed, err = sessionRefusal(ctx, tx, c.Session, m.Sender == model.SenderUser)
 	}
 	if err == nil && c.Refusal == TypingClaimed {
 		c.Message, err = scanMessage(tx.QueryRowContext(ctx, `
@@ -529,6 +529,19 @@ UPDATE messages SET status = 'queued', delivered_via = '', delivered_at = NULL
 WHERE id = ? AND `+msgTyped, id)
 	if err != nil {
 		return failMessage("requeue message", id, err)
+	}
+	return nil
+}
+
+// DeliverCommand marks the queued command id (KindCommand) typed and
+// confirmed at now, so no path hands it over again; a command canceled
+// meanwhile stays canceled.
+func (s *Store) DeliverCommand(ctx context.Context, id string, now time.Time) error {
+	_, err := s.db.ExecContext(ctx, `
+UPDATE messages SET status = 'delivered', delivered_via = 'send_keys', delivered_at = ?, confirmed_at = ?
+WHERE id = ? AND status = 'queued' AND kind = 'command'`, formatTime(now), formatTime(now), id)
+	if err != nil {
+		return failMessage("deliver command", id, err)
 	}
 	return nil
 }
@@ -581,7 +594,7 @@ WHERE target_session = ? AND ` + msgUndelivered + ` AND status = 'queued' AND ki
 	checkConfirmQuery = `UPDATE messages SET confirmed_at = ? WHERE target_session = ? AND ` + msgUndelivered + ` AND ` + msgTyped
 	checkTypedQuery   = selectMessages + `
 WHERE n IN (SELECT value FROM json_each(?))
-   OR (target_session = ? AND status = 'delivered' AND delivered_via = 'send_keys')
+   OR (target_session = ? AND status = 'delivered' AND delivered_via = 'send_keys' AND kind != 'command')
 ORDER BY n`
 )
 

@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	timelineHelp     = "j/k move  Enter in full  o open  n older  w window  / filter  q back"
+	timelineHelp     = "j/k move  Enter in full  o open  n older  w window  f kind  g time  / filter  q back"
 	timelineFullHelp = "j/k scroll  o open  Esc back"
 )
 
@@ -37,7 +37,10 @@ func (m TimelineModel) View() string {
 	if m.task != "" || m.repo != "" {
 		head += " " + sanitize.Line(m.task+m.repo, 60)
 	}
-	lines := []string{head}
+	if m.kind != "" {
+		head += " kind " + sanitize.Line(m.kind, 20)
+	}
+	lines := append([]string{head}, m.pieLines()...)
 	switch {
 	case m.err != nil:
 		lines = append(lines, "read failed: "+sanitize.Line(m.err.Error(), 120))
@@ -62,6 +65,25 @@ func (m TimelineModel) View() string {
 		status = "task id or repo path: " + sanitize.Line(m.input, 120) + "_"
 	}
 	return m.frame(lines, status, w)
+}
+
+// pieLines are the split of agent time, one bar per status (g), or nothing.
+func (m TimelineModel) pieLines() []string {
+	switch {
+	case !m.pie:
+		return nil
+	case m.pieSrc == nil:
+		return []string{"agent time is not available here"}
+	case m.pieErr != nil:
+		return []string{"agent time: read failed: " + sanitize.Line(m.pieErr.Error(), 120)}
+	case len(m.shares) == 0:
+		return []string{"agent time: none in this window"}
+	}
+	out := []string{"agent time: " + sanitize.Line(m.viewNames()[m.view], 40) + " (v changes)"}
+	for _, s := range m.shares {
+		out = append(out, fmt.Sprintf("  %-18s %3d%% %s", sanitize.Line(s.Label, 18), s.Pct, strings.Repeat("#", s.Pct/5)))
+	}
+	return out
 }
 
 // frame pads lines to the window, adds the status line and clips each to w columns.

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -336,8 +337,24 @@ func TestMonitorJobOrder(t *testing.T) {
 	for _, j := range monitorJobs {
 		names = append(names, j.name)
 	}
-	want := []string{"end away", "fire schedules", "auto-spawn", "auto-continue", "pr watch", "sync cairn", "write cairn status", "sample resources", "prune resources", "sample containers"}
+	want := []string{"end away", "fire schedules", "auto-spawn", "auto-continue", "flush messages", "pr watch", "sync cairn", "write cairn status", "sample resources", "prune resources", "sample containers"}
 	if !slices.Equal(names, want) {
 		t.Errorf("job order %v, want %v", names, want)
+	}
+}
+
+// MIT-579: a fired schedule is the owner's text, so a working agent takes it
+// mid-turn, like composer text.
+func TestScheduleTypesIntoWorkingAgent(t *testing.T) {
+	e, _, fake := schedFixture(t, readSession("a", model.StateWorking, "%1"))
+	b, err := os.ReadFile("../../internal/deliver/testdata/prompt/lc7-working-agents-listed.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake.Screen = string(b)
+	sc := schedAdd(t, e.st, nil)
+	e.tickAt(t)
+	if r := schedResults(t, e.st, sc.ID); r["a"] != resDelivered {
+		t.Errorf("results = %v, want a delivered mid-turn", r)
 	}
 }

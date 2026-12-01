@@ -15,7 +15,7 @@ func init() {
 	registerWebScreen(webScreen{
 		Name: "settings", Path: "/settings", Title: "Settings", Order: 80, Tmpl: webTmpl("settings"),
 		Page: webSettings, Panels: map[string]webData{"main": webSettings},
-		Writes: map[string]webWrite{"set": {Prepare: webSettingsPrepare, Run: webSettingsRun}},
+		Writes: map[string]webWrite{"set": {Prepare: webSettingsPrepare, Run: webSettingsRun}, "autoskill": {Prepare: webAutoSkillPrepare, Run: webAutoSkillRun}},
 	})
 }
 
@@ -61,6 +61,7 @@ type webSettingsView struct {
 	Groups []webSettingGroup
 	Count  int
 	Query  string
+	Auto   []webAutoRepo // the per-project skill switches (MIT-511)
 }
 
 // webSettingGroupNames are the plain headings for a key's section (the text
@@ -123,7 +124,7 @@ func servewebKind(key string) (string, []string) {
 
 // webSettings lists the rows grouped under their headings, keeping only the
 // rows whose key or label contains the ?q= text (case-insensitive).
-func webSettings(_ *serveWeb, c *webCtx) (any, error) {
+func webSettings(w *serveWeb, c *webCtx) (any, error) {
 	rows, err := settingsSource{}.Rows(c.Ctx)
 	if err != nil {
 		return nil, err
@@ -146,6 +147,7 @@ func webSettings(_ *serveWeb, c *webCtx) (any, error) {
 		view.Groups[i].Rows = append(view.Groups[i].Rows, row)
 		view.Count++
 	}
+	view.Auto = webAutoRepos(c, w)
 	return view, nil
 }
 

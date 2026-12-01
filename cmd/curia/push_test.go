@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1114,8 +1115,8 @@ func TestMCPHelpNamesEveryRegisteredTool(t *testing.T) {
 		t.Fatal(err)
 	}
 	tools := mcp.Tools(mcp.Deps{})
-	if len(tools) != 16 || !strings.Contains(cmd.Long, "16 tools") {
-		t.Errorf("%d tools registered; mcp help = %q, want 16 tools", len(tools), cmd.Long)
+	if want := strconv.Itoa(len(tools)) + " tools"; !strings.Contains(cmd.Long, want) {
+		t.Errorf("%d tools registered; mcp help = %q, want %q", len(tools), cmd.Long, want)
 	}
 	for _, tl := range tools {
 		if !strings.Contains(cmd.Long, tl.Name) {

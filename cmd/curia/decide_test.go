@@ -88,7 +88,7 @@ func decideOpenSpecs() []decisionsSpec { return decisionsSpecs()[:2] }
 
 func TestDecideRefusesInsideAgent(t *testing.T) {
 	// No database yet: refusing must not create one.
-	db := testkit.HookHome(t)
+	db := testkit.HookHomeBare(t)
 	decideResetFlags(t)
 	t.Setenv("CLAUDECODE", "1")
 	prev := runProgram
@@ -542,7 +542,7 @@ func TestDecidePartialSendTellsTheUser(t *testing.T) {
 }
 
 func TestDecideHelpInsideAgentIsExempt(t *testing.T) {
-	db := testkit.HookHome(t)
+	db := testkit.HookHomeBare(t)
 	decideResetFlags(t)
 	t.Setenv("CLAUDECODE", "1")
 	t.Cleanup(func() {

@@ -17,6 +17,7 @@ import (
 	"github.com/ZachFara/curia/internal/model"
 	"github.com/ZachFara/curia/internal/sanitize"
 	"github.com/ZachFara/curia/internal/store"
+	"github.com/ZachFara/curia/internal/transcript"
 	"github.com/ZachFara/curia/internal/ui"
 	"github.com/ZachFara/curia/internal/usage"
 )
@@ -101,8 +102,8 @@ type activityItem struct {
 	typ   string
 	t     usage.ActivityTime
 	agent time.Duration
-	// agents are the session's sub-agents' own spans, by agent id.
-	agents map[string][]usage.Span
+	// agents are the session's sub-agents' own spans and failures, by agent id.
+	agents map[string]usage.ActivityTime
 }
 
 // activityOpts is the selection of curia time (its flags).
@@ -138,7 +139,15 @@ func activityItems(ctx context.Context, st *store.Store, now, since time.Time, r
 	if err != nil {
 		return nil, err
 	}
+	asks, err := st.ActivityAsks(ctx, since)
+	if err != nil {
+		return nil, err
+	}
 	sessions, err := st.ListSessions(ctx, store.ListFilter{IncludeEnded: true})
+	if err != nil {
+		return nil, err
+	}
+	subs, err := st.ListSubagents(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -147,9 +156,10 @@ func activityItems(ctx context.Context, st *store.Store, now, since time.Time, r
 		if len(evs[s.ID]) == 0 || !activityWanted(s, o) {
 			continue
 		}
+		attributeAgents(evs[s.ID], s, subs[s.ID], since)
 		live := s.State != model.StateEnded && s.State != model.StateStale
 		it := activityItem{s: s, typ: usage.ActivityTaskType(s.Branch, types)}
-		ao := usage.ActivityOpts{IdleCap: idleCap, Since: since, Now: now, Live: live, Tasks: tasks[s.ID]}
+		ao := usage.ActivityOpts{IdleCap: idleCap, Since: since, Now: now, Live: live, Tasks: tasks[s.ID], Asks: asks[s.ID]}
 		it.t = usage.ClassifyActivity(evs[s.ID], rulesFor(s.Repo), ao)
 		it.agents = usage.ClassifyAgents(evs[s.ID], rulesFor(s.Repo), ao)
 		for _, d := range it.t.ByClass {
@@ -158,6 +168,28 @@ func activityItems(ctx context.Context, st *store.Store, now, since time.Time, r
 		items = append(items, it)
 	}
 	return items, nil
+}
+
+// attributeAgents gives the events of a sub-agent's tool calls its agent id
+// when the hook did not (Claude Code leaves agent_id off most of them): a
+// call's tool_use_id is looked up in the transcripts of the session's running
+// or recent sub-agents. An id found in none stays on the session.
+func attributeAgents(evs []usage.ActivityEvent, s model.Session, subs []model.Subagent, since time.Time) {
+	owner := map[string]string{}
+	for _, r := range subs {
+		if r.AgentID == "" || (!r.Running && r.EndedAt.Before(since)) {
+			continue
+		}
+		ids, _ := transcript.ToolUseIDs(transcript.SubagentPath(s.TranscriptPath, r.AgentID)) // an unreadable transcript attributes nothing
+		for _, id := range ids {
+			owner[id] = r.AgentID
+		}
+	}
+	for i := range evs {
+		if evs[i].Agent == "" && evs[i].ToolUseID != "" {
+			evs[i].Agent = owner[evs[i].ToolUseID]
+		}
+	}
 }
 
 // activitySeries is the agent seconds of all items per --over bucket.

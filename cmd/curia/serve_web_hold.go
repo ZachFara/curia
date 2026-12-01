@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ZachFara/curia/internal/sanitize"
@@ -28,7 +29,9 @@ type webHeldAction struct {
 	Exp          time.Time
 }
 
-var webHeldTmpl = template.Must(template.Must(webLayout.Clone()).Parse(webTmpl("held")))
+var webHeldTmpl = sync.OnceValue(func() *template.Template {
+	return template.Must(template.Must(webLayout().Clone()).Parse(webTmpl("held")))
+})
 
 func (w *serveWeb) setFlash(key [32]byte, msg, detail string, now time.Time) {
 	w.mu.Lock()
@@ -65,6 +68,19 @@ func (w *serveWeb) hold(h webHeldAction, now time.Time) (string, bool) {
 	return id, true
 }
 
+// heldPanes maps each pane with a held terminal close of this session to the held id that confirms it.
+func (w *serveWeb) heldPanes(key [32]byte, now time.Time) map[string]string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	panes := map[string]string{}
+	for id, h := range w.held {
+		if h.Session == key && h.Screen == "code-one" && h.Action == "closeterm" && now.Before(h.Exp) {
+			panes[h.Form.Get("pane")] = id
+		}
+	}
+	return panes
+}
+
 // release removes and returns a live held action of this session.
 func (w *serveWeb) release(key [32]byte, id string, now time.Time) (webHeldAction, bool) {
 	w.mu.Lock()
@@ -88,6 +104,7 @@ func (w *serveWeb) heldRoute(rw http.ResponseWriter, r *http.Request, route stri
 		return
 	}
 	c := w.ctx(r, sess, "")
+	c.Key = key
 	if route == "/w/confirm" {
 		w.confirmHeld(rw, r, route, key, c)
 		return
@@ -102,10 +119,7 @@ func (w *serveWeb) heldRoute(rw http.ResponseWriter, r *http.Request, route stri
 		w.text(rw, r, route, http.StatusNotFound, "not found")
 		return
 	}
-	back := s.Path
-	if strings.Contains(back, "{") {
-		back = "/"
-	}
+	back := webHeldBack(s.Path, r.PostForm)
 	text, err := wr.Prepare(w, c, r.PostForm)
 	if err != nil { // the reason goes back on the page, not into a text reply
 		w.setFlash(key, servewebText("not held: "+err.Error(), 300), "", now) // Prepare's reasons are Curia's own words
@@ -118,15 +132,40 @@ func (w *serveWeb) heldRoute(rw http.ResponseWriter, r *http.Request, route stri
 		w.text(rw, r, route, http.StatusTooManyRequests, "too many held actions")
 		return
 	}
-	v := w.view(s, c, struct{ ID, Text, Back string }{id, servewebText(text, 400), back})
+	if r.PostForm.Get("inline") == "1" { // the form asked for the confirmation in place, not on its own page
+		rw.Header().Set("Location", back)
+		w.reply(rw, r, route, http.StatusSeeOther, "", nil)
+		return
+	}
+	w.heldPage(rw, r, route, s, c, id, servewebText(text, 400), back)
+}
+
+// heldPage answers a held write with its confirmation page.
+func (w *serveWeb) heldPage(rw http.ResponseWriter, r *http.Request, route string, s *webScreen, c *webCtx, id, text, back string) {
+	v := w.view(s, c, struct{ ID, Text, Back string }{id, text, back})
 	v.Title, v.Head = "Confirm", w.head(c)
 	var buf bytes.Buffer
-	if err = webHeldTmpl.ExecuteTemplate(&buf, "layout", v); err != nil {
+	if err := webHeldTmpl().ExecuteTemplate(&buf, "layout", v); err != nil {
 		w.Log.Error("serve: web page failed", "path", route, "err", sanitize.Line(err.Error(), 200))
 		w.text(rw, r, route, http.StatusInternalServerError, "internal")
 		return
 	}
 	w.reply(rw, r, route, http.StatusOK, "text/html; charset=utf-8", buf.Bytes())
+}
+
+// webHeldBack is where a held write returns: the screen; "/prs" when the PRs
+// screen's own buttons ask; a Code session's page for a form naming its
+// session; else "/" for a screen with a path parameter. No other target is used.
+func webHeldBack(path string, f url.Values) string {
+	switch {
+	case f.Get("back") == "/prs" || (path == "/timeline" && f.Get("back") == "/sessions"):
+		return f.Get("back")
+	case !strings.Contains(path, "{"):
+		return path
+	case path == "/code/{id}" && f.Get("session") != "":
+		return "/code/" + url.PathEscape(f.Get("session"))
+	}
+	return "/"
 }
 
 func (w *serveWeb) confirmHeld(rw http.ResponseWriter, r *http.Request, route string, key [32]byte, c *webCtx) {

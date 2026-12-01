@@ -9,7 +9,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"time"
 
 	"github.com/ZachFara/curia/internal/sanitize"
 )
@@ -18,14 +20,26 @@ const (
 	chatWindowBytes = 2 << 20 // how much of the file one Chat call reads
 	chatTextRunes   = 8000    // one entry's text
 	chatArgRunes    = 120
+	chatMoreRunes   = 4096 // how much of a tool's input or result shows before "show all"
 )
+
+var agentIDRe = regexp.MustCompile(`agentId: ([A-Za-z0-9_-]{1,64})`)
 
 // Entry is one displayed item of a conversation. Kind is user, assistant,
 // tool (one line: Tool and Text, a short argument), error (a failed tool
 // call) or ask (an AskUserQuestion: Text is the question, Answer the reply).
+//
+// A tool entry also carries what the call did, for the page to open up: ID (the
+// tool_use id), Input (the input as indented JSON) and Result, each cut at
+// chatMoreRunes with the rest in InputMore and ResultMore, and Agent (the
+// sub-agent id an Agent call's result names, "" if none).
 type Entry struct {
 	Kind, Tool, Text, Answer string
 	Error                    bool
+	ID, Input, InputMore     string
+	Result, ResultMore       string
+	Agent                    string
+	At                       time.Time // the line's timestamp; zero when it has none
 }
 
 // Window is a window of a conversation: Entries oldest first, and Earlier, the
@@ -52,24 +66,47 @@ type chatBlock struct {
 // marker and the answer to an AskUserQuestion. A missing or irregular file
 // yields an empty Chat.
 func Chat(path string, before int64, n int) (Window, error) {
-	var out Window
 	data, start, err := chatRead(path, before)
 	if err != nil || data == nil {
-		return out, err
+		return Window{}, err
 	}
+	return chatWindow(data, start, n), nil
+}
+
+// ChatTail is the last chatWindowBytes of the transcript at path, from a
+// line start: what a finished sub-agent keeps (nil for a missing file).
+func ChatTail(path string) ([]byte, error) {
+	data, _, err := chatRead(path, 0)
+	return data, err
+}
+
+// ChatBlob is Chat over a kept ChatTail instead of a file.
+func ChatBlob(blob string, before int64, n int) Window {
+	if before > 0 && before < int64(len(blob)) {
+		blob = blob[:before]
+	}
+	return chatWindow([]byte(blob), 0, n)
+}
+
+// chatWindow is the last n entries of data, whose first byte is at offset start.
+func chatWindow(data []byte, start int64, n int) Window {
+	var out Window
 	type group struct {
 		off int64
 		es  []Entry
 	}
 	var groups []group
-	asks := map[string][2]int{} // tool_use_id -> group, entry
+	calls := map[string][2]int{} // tool_use_id -> group, entry (asks and tool calls)
 	off := start
+	// shortcut: a window with no explicit isSidechain:false line is taken to be a
+	// sub-agent's own file (every line sidechain); upgrade if main files ever omit it.
+	hideSide := bytes.Contains(data, []byte(`"isSidechain":false`))
 	for _, l := range bytes.SplitAfter(data, []byte("\n")) {
-		es := chatLine(l, func(id, answer string) {
-			if a, ok := asks[id]; ok {
-				groups[a[0]].es[a[1]].Answer = answer
+		es := chatLine(l, hideSide, func(id, result string) {
+			if a, ok := calls[id]; ok {
+				groups[a[0]].es[a[1]].setResult(result)
 			}
-		}, func(id string, i int) { asks[id] = [2]int{len(groups), i} })
+		}, func(id string, i int) { calls[id] = [2]int{len(groups), i} })
 		if len(es) > 0 {
 			groups = append(groups, group{off, es})
 		}
@@ -86,7 +123,7 @@ func Chat(path string, before int64, n int) (Window, error) {
 	if first < len(groups) && groups[first].off > 0 {
 		out.Earlier = groups[first].off
 	}
-	return out, nil
+	return out
 }
 
 // chatRead is the bytes of the window ending before byte offset before (0: the
@@ -130,16 +167,17 @@ func chatRead(path string, before int64) ([]byte, int64, error) {
 // chatLine is the entries of one transcript line. ask registers an ask entry
 // (by tool_use_id and its index in the result); answer is called with a tool
 // result's text for a tool_use_id.
-func chatLine(data []byte, answer func(id, text string), ask func(id string, i int)) []Entry {
+func chatLine(data []byte, hideSide bool, answer func(id, text string), ask func(id string, i int)) []Entry {
 	var l struct {
 		Type        string `json:"type"`
 		IsMeta      bool   `json:"isMeta"`
 		IsSidechain bool   `json:"isSidechain"`
+		Timestamp   string `json:"timestamp"`
 		Message     struct {
 			Content json.RawMessage `json:"content"`
 		} `json:"message"`
 	}
-	if json.Unmarshal(data, &l) != nil || l.IsMeta || l.IsSidechain || (l.Type != "user" && l.Type != "assistant") {
+	if json.Unmarshal(data, &l) != nil || l.IsMeta || (l.IsSidechain && hideSide) || (l.Type != "user" && l.Type != "assistant") {
 		return nil
 	}
 	var blocks []chatBlock
@@ -152,9 +190,10 @@ func chatLine(data []byte, answer func(id, text string), ask func(id string, i i
 	var out []Entry
 	for _, b := range blocks {
 		if e, ok := chatBlockEntry(b, l.Type, answer); ok {
-			if e.Kind == "ask" {
+			if e.Kind == "ask" || e.Kind == "tool" {
 				ask(b.ID, len(out))
 			}
+			e.At, _ = time.Parse(time.RFC3339Nano, l.Timestamp) // a bad stamp leaves At zero
 			out = append(out, e)
 		}
 	}
@@ -165,6 +204,8 @@ func chatBlockEntry(b chatBlock, lineType string, answer func(id, text string)) 
 	switch {
 	case b.Type == "text" && lineType == "user" && strings.HasPrefix(b.Text, "<task-notification>"):
 		return Entry{Kind: "note", Text: chatNote(b.Text)}, true
+	case b.Type == "text" && lineType == "user" && strings.HasPrefix(b.Text, "<command-name>"), b.Type == "text" && lineType == "user" && strings.HasPrefix(b.Text, "<local-command-stdout>"):
+		return chatTagged(b.Text)
 	case b.Type == "text":
 		t := chatText(b.Text)
 		return Entry{Kind: lineType, Text: t}, t != ""
@@ -173,9 +214,36 @@ func chatBlockEntry(b chatBlock, lineType string, answer func(id, text string)) 
 	case b.Type == "tool_result" && b.IsError:
 		return Entry{Kind: "error", Text: "tool error", Error: true}, true
 	case b.Type == "tool_result":
-		answer(b.ToolUseID, sanitize.Line(FirstLine(resultText(b.Content)), chatArgRunes))
+		answer(b.ToolUseID, resultText(b.Content))
 	}
 	return Entry{}, false
+}
+
+// chatTagged is a user line Claude Code wrote around a slash command: the command as typed, or its output as a note.
+func chatTagged(s string) (Entry, bool) {
+	if strings.HasPrefix(s, "<command-name>") {
+		t := chatCommand(s)
+		return Entry{Kind: "user", Text: t}, t != ""
+	}
+	t := sanitize.Line(html.UnescapeString(tagBody(s, "local-command-stdout")), chatArgRunes)
+	return Entry{Kind: "note", Text: t}, t != ""
+}
+
+// tagBody is the text between <tag> and </tag> in s ("" if absent).
+func tagBody(s, tag string) string {
+	_, rest, _ := strings.Cut(s, "<"+tag+">")
+	body, _, _ := strings.Cut(rest, "</"+tag+">")
+	return strings.TrimSpace(body)
+}
+
+// chatCommand is a slash command as the owner typed it: Claude Code stores it as
+// <command-name>/model</command-name> ... <command-args>haiku</command-args>.
+func chatCommand(s string) string {
+	name := tagBody(s, "command-name")
+	if name == "" {
+		return ""
+	}
+	return sanitize.Line(html.UnescapeString(strings.TrimSpace(name+" "+tagBody(s, "command-args"))), chatArgRunes)
 }
 
 // chatNote is a background-task notification as one line: its <summary>, or a
@@ -235,5 +303,50 @@ func chatTool(b chatBlock) Entry {
 			break
 		}
 	}
-	return Entry{Kind: "tool", Tool: sanitize.Line(b.Name, 40), Text: sanitize.Line(FirstLine(arg), chatArgRunes)}
+	e := Entry{Kind: "tool", Tool: sanitize.Line(b.Name, 40), Text: sanitize.Line(FirstLine(arg), chatArgRunes), ID: sanitize.Line(b.ID, 80)}
+	var pretty bytes.Buffer
+	if json.Indent(&pretty, b.Input, "", "  ") == nil {
+		e.Input, e.InputMore = cutMore(chatText(pretty.String()))
+	}
+	return e
+}
+
+// setResult records a tool result: an ask's one-line answer, a call's text and
+// the sub-agent an Agent call started.
+func (e *Entry) setResult(result string) {
+	if e.Kind == "ask" {
+		e.Answer = sanitize.Line(FirstLine(result), chatArgRunes)
+	}
+	e.Result, e.ResultMore = cutMore(chatText(result))
+	e.Agent = AgentID(result)
+}
+
+// AgentID is the sub-agent id an Agent call's result text names ("agentId: x"), "" if none.
+func AgentID(result string) string {
+	if m := agentIDRe.FindStringSubmatch(result); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// AgentLinks maps the tool_use id of each Agent call in the recent end of the
+// transcript to the sub-agent id its result named.
+func AgentLinks(path string) map[string]string {
+	w, _ := Chat(path, 0, 400) // an unreadable transcript links nothing
+	out := map[string]string{}
+	for _, e := range w.Entries {
+		if e.ID != "" && e.Agent != "" {
+			out[e.ID] = e.Agent
+		}
+	}
+	return out
+}
+
+// cutMore splits s at chatMoreRunes: what shows at once, and the rest.
+func cutMore(s string) (head, more string) {
+	r := []rune(s)
+	if len(r) <= chatMoreRunes {
+		return s, ""
+	}
+	return string(r[:chatMoreRunes]), string(r[chatMoreRunes:])
 }

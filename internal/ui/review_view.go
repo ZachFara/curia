@@ -206,6 +206,9 @@ func (m ReviewModel) emptyText() string {
 	if m.opts.TaskID != "" {
 		return sanitize.Line(m.opts.TaskID, maxIDCells) + " has no review waiting"
 	}
+	if m.project != "" {
+		return "no review is waiting in " + sanitize.Line(m.project, maxRepoCells)
+	}
 	return "no review is waiting"
 }
 
@@ -287,6 +290,7 @@ func (m ReviewModel) buildBody(w int) (body []bodyLine, alerts int) {
 	}
 	body = append(body, summaryLines(d.Review, w)...)
 	body = append(body, diffLines(d, w)...)
+	body = append(body, skillLines(d.Skills, w)...)
 	body = append(body, decidedLines(d.Decided, w)...)
 	body = append(body, rowLines(linePlain, sessionsText(d), w, 0)...)
 	if pr := m.prs[d.Task.ID].text; pr != "" {
@@ -352,6 +356,18 @@ func diffLines(d ReviewDetail, w int) []bodyLine {
 	}
 	if stat == "" && note == "" {
 		out = append(out, bodyLine{text: "nothing to show", kind: lineFaint})
+	}
+	return append(out, bodyLine{})
+}
+
+// skillLines are "name: ran 5m ago on abc1234", one per pinned skill; none when none is pinned.
+func skillLines(ss []ReviewSkill, w int) []bodyLine {
+	if len(ss) == 0 {
+		return nil
+	}
+	out := []bodyLine{{text: "Skills on the head:", kind: lineHead}}
+	for _, s := range ss {
+		out = append(out, rowLines(linePlain, sanitize.Line(s.Name, 60)+": "+sanitize.Line(s.Text, 80), w, 0)...)
 	}
 	return append(out, bodyLine{})
 }
@@ -529,5 +545,5 @@ func (m ReviewModel) helpLines(w int) []bodyLine {
 			a = "a push and open a pull request"
 		}
 	}
-	return rowLines(lineFaint, a+" · c request changes · x drop · o diff · ]/[ next/prev · j/k scroll · "+q, w, maxHelpLines)
+	return rowLines(lineFaint, a+" · c request changes · x drop · o diff · f project · ]/[ next/prev · j/k scroll · "+q, w, maxHelpLines)
 }

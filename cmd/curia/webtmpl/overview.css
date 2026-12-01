@@ -1,0 +1,21 @@
+/* Overview: the finding, the floor, the needs-you queue. Tokens from web.css; the state colours (--st-*) from timeline.css. */
+.finding{display:flex;align-items:center;gap:16px;margin:-8px 0 16px}
+.finding p{margin:0;font-size:14px;color:var(--muted)}
+.finding .btn{margin-left:auto;flex:none;white-space:nowrap;background:var(--primary);color:var(--on-primary);display:inline-flex;align-items:center;height:var(--ctl);padding:0 14px;border-radius:var(--rc);font-weight:500}
+.finding .btn:hover{text-decoration:none}
+.floor>header{flex-wrap:wrap}
+.floor .key{margin:0 0 0 auto;font-size:12px}
+.frow{display:grid;grid-template-columns:220px minmax(300px,3fr) minmax(0,2fr);gap:16px;align-items:center;min-height:28px;padding:2px 16px}
+.frow .who{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text);font-weight:500}
+.frow .who small{color:var(--muted);font-weight:400}
+.frow.sub .who{padding-left:16px;font-weight:400;color:var(--muted)}
+.frow .line{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.strip{display:grid;grid-template-columns:repeat(60,minmax(0,1fr));gap:1px;height:14px}
+.strip .c{border-radius:1px;background:var(--k,var(--raised))}
+.strip .c.k-idle{background:var(--raised)}
+.strip .c.none{background:transparent}
+.floor .empty,.floor>.frow:last-child{margin-bottom:12px}
+table.needs td.kind{color:var(--muted);width:1%}
+.panel>header .tools{display:flex;align-items:center;gap:10px;margin-left:auto}
+.panel>header .tools form{margin:0}
+@media(max-width:1000px){.frow{grid-template-columns:160px minmax(0,1fr)}.frow .line{display:none}}

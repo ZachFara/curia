@@ -1,0 +1,10 @@
+✽ Flowing… (3m 23s · ↓ 109.2k tokens)
+
+───────────────────────────────────────────────────────── Some task title ─
+❯ Message @general-purpose…
+───────────────────────────────────────────────────────────────────────────────────────────
+  Opus 5.5 · ctx 76% · $43.80 · 5h 64%
+  ⏵⏵ auto mode on (shift+tab to cycle) · esc to stop · ↓ to manage
+
+  ◯ main
+  ◯ general-purpose  Rerunning make check-fast                    3m 22s · ↓ 110.3k tokens

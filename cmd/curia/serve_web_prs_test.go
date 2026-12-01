@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ZachFara/curia/internal/model"
 	"github.com/ZachFara/curia/internal/review"
@@ -29,7 +30,7 @@ func TestServewebPRsListsPullRequestsAndPrePR(t *testing.T) {
 	webPRsCache.Clear()
 	cookie := f.login(f.device("phone"))
 	body := f.do(http.MethodGet, "/prs", cookie, nil).body
-	for _, want := range []string{"Add &lt;b&gt;login", `href="https://github.com/o/api/pull/7"`, "checks: 1 failure", "approved", "Old fix", "Before the PR", "the task", "8 characters", "17 characters", "2 lines", "passed", r.TaskID} {
+	for _, want := range []string{"Add &lt;b&gt;login", `href="https://github.com/o/api/pull/7"`, "checks: 1 failure", "approved", "Old fix", "Before the PR", "the task", "Title 8 / 72", "17 characters", "2 lines", "passed", r.TaskID} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q: %s", want, body)
 		}
@@ -40,6 +41,26 @@ func TestServewebPRsListsPullRequestsAndPrePR(t *testing.T) {
 	f.do(http.MethodGet, "/prs", cookie, nil)
 	if calls.Load() != 2 {
 		t.Errorf("gh called %d times for two page loads, want 2 (list, then checks; cached)", calls.Load())
+	}
+}
+
+func TestServewebPRsPendingRowHasApproveAndSendBack(t *testing.T) {
+	f := servewebWFix(t)
+	r := webReviewSeed(t, f, "x")
+	var none error
+	webPRsFakeGH(t, &none, &none)
+	cookie := f.login(f.device("phone"))
+	body := f.do(http.MethodGet, "/prs", cookie, nil).body
+	for _, want := range []string{`action="/w/review/approve"`, `action="/w/review/changes"`, `aria-label="Approve ` + r.ID + `"`, `name="back" value="/prs"`, `name="note"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("pending row lacks %q: %s", want, body)
+		}
+	}
+	if _, _, err := f.st.CloseReview(context.Background(), r.ID, store.ReviewClose{Status: model.ReviewApproved, How: model.ApprovePR}, serveT0); err != nil {
+		t.Fatal(err)
+	}
+	if body = f.do(http.MethodGet, "/prs", cookie, nil).body; strings.Contains(body, "/w/review/") {
+		t.Errorf("closed review still has controls: %s", body)
 	}
 }
 
@@ -70,13 +91,13 @@ func TestServewebPRsListSurvivesSlowChecksAndRetries(t *testing.T) {
 			t.Errorf("page lacks %q: %s", want, body)
 		}
 	}
-	checks = nil // not cached: the next load asks again and gets the checks
-	if body = f.do(http.MethodGet, "/prs", cookie, nil).body; !strings.Contains(body, "checks: 1 failure") || strings.Contains(body, "Could not read CI checks") {
-		t.Errorf("failure was cached: %s", body)
+	checks = nil // the failure is served from the cache until webPRsTTL passes, gh is not waited on again
+	if body = f.do(http.MethodGet, "/prs", cookie, nil).body; !strings.Contains(body, "Could not read CI checks") {
+		t.Errorf("the failure was not served from the cache: %s", body)
 	}
 }
 
-func TestServewebPRsListFailureIsPlainAndNotCached(t *testing.T) {
+func TestServewebPRsListFailureIsPlainAndCached(t *testing.T) {
 	f := servewebWFix(t)
 	f.addTask(model.TaskReady, "a task")
 	var list, checks error = errors.New("signal: terminated"), nil
@@ -86,9 +107,9 @@ func TestServewebPRsListFailureIsPlainAndNotCached(t *testing.T) {
 	if !strings.Contains(body, "Could not read pull requests from GitHub") || !strings.Contains(body, "<details>") || !strings.Contains(body, "signal: terminated") {
 		t.Errorf("want a plain message with the raw text under details: %s", body)
 	}
-	list = nil
-	if body := f.do(http.MethodGet, "/prs", cookie, nil).body; !strings.Contains(body, "Old fix") {
-		t.Errorf("failure was cached: %s", body)
+	list = nil // gh works again, but the failure is served from the cache until webPRsTTL passes
+	if body := f.do(http.MethodGet, "/prs", cookie, nil).body; !strings.Contains(body, "Could not read pull requests from GitHub") {
+		t.Errorf("the failure was not served from the cache: %s", body)
 	}
 }
 
@@ -112,8 +133,57 @@ func TestServewebPRAndReviewRowsShowCost(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := f.do(http.MethodGet, "/prs", cookie, nil).body
-	if strings.Count(body, want) != 1 || !strings.Contains(body, "no task linked") || !strings.Contains(body, other.TaskID) {
+	if strings.Count(body, want) != 1 || strings.Contains(body, "no task linked") || !strings.Contains(body, other.TaskID) {
 		t.Errorf("prs page cost cells wrong: %s", body)
+	}
+}
+
+// A stale cache entry is served at once; gh is read again in the background (MIT-570).
+func TestWebPRsRepoServesStaleWhileRefreshing(t *testing.T) {
+	release := make(chan struct{})
+	prev := review.GH
+	review.GH = func(context.Context, string, ...string) ([]byte, error) { <-release; return []byte(webPRsJSON), nil }
+	t.Cleanup(func() { review.GH = prev; webPRsCache.Clear() })
+	webPRsCache.Clear()
+	old := time.Now().Add(-time.Hour)
+	webPRsCache.Store("/r/api", webPRCached{old, webPRRepo{Repo: "api"}})
+	done := make(chan webPRRepo)
+	go func() { done <- webPRsRepo(t.Context(), "/r/api", time.Now()) }()
+	select {
+	case got := <-done:
+		if got.Repo != "api" {
+			t.Errorf("got %+v, want the stale entry", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a stale entry waited for gh")
+	}
+	close(release)
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if v, ok := webPRsCache.Load("/r/api"); ok && webPRsAt(v).After(old) {
+			return
+		}
+	}
+	t.Error("the background read never refreshed the cache")
+}
+
+// A failed gh read is cached too, so the page shows its note at once instead of waiting on gh again (MIT-570).
+func TestWebPRsRepoCachesAFailedRead(t *testing.T) {
+	var calls atomic.Int32
+	prev := review.GH
+	review.GH = func(context.Context, string, ...string) ([]byte, error) {
+		calls.Add(1)
+		return nil, errors.New("gh is slow")
+	}
+	t.Cleanup(func() { review.GH = prev; webPRsCache.Clear() })
+	webPRsCache.Clear()
+	webPRsRepo(t.Context(), "/r/api", time.Now())
+	n := calls.Load()
+	got := webPRsRepo(t.Context(), "/r/api", time.Now())
+	if calls.Load() != n {
+		t.Errorf("gh read again at once after a failure: %d calls, want %d", calls.Load(), n)
+	}
+	if got.Note == "" {
+		t.Error("the failure note is lost")
 	}
 }
 
@@ -125,4 +195,76 @@ func TestWebPRsPreFlagsALongTitle(t *testing.T) {
 			t.Errorf("title of %d: got %+v", n, p)
 		}
 	}
+}
+
+// A 73-rune title is long; both screens read "Title 73 / 72, long" and "1,840 characters".
+func TestServewebCharCountsMarkLongTitle(t *testing.T) {
+	f := servewebWFix(t)
+	tk := f.addTask(model.TaskReady, strings.Repeat("é", 73))
+	r, _, err := f.st.CompleteTask(t.Context(), model.Review{TaskID: tk.ID, SessionID: "s1", Summary: strings.Repeat("x", 1840), Tests: model.TestsPassed, CreatedAt: serveT0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list, checks error
+	webPRsFakeGH(t, &list, &checks)
+	cookie := f.login(f.device("phone"))
+	pages := map[string]string{
+		"review": f.do(http.MethodGet, "/review/"+r.ID, cookie, nil).body,
+		"prs":    f.do(http.MethodGet, "/prs", cookie, nil).body,
+	}
+	for name, body := range pages {
+		for _, want := range []string{"Title 73 / 72, long", "1,840 characters"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s page lacks %q", name, want)
+			}
+		}
+	}
+}
+
+// The project filter keeps one repository's rows in all three lists; an unknown project is ignored.
+func TestServewebPRsProjectFilterKeepsOneProject(t *testing.T) {
+	f := servewebWFix(t)
+	webReviewSeed(t, f, "api summary")
+	wt, err := f.st.CreateTask(t.Context(), model.Task{Title: "web task", Repo: "/r/web", Status: model.TaskReady, CreatedAt: serveT0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.st.CompleteTask(t.Context(), model.Review{TaskID: wt.ID, SessionID: "s1", Summary: "web summary", Tests: model.TestsPassed, CreatedAt: serveT0}); err != nil {
+		t.Fatal(err)
+	}
+	prev := review.GH
+	review.GH = func(_ context.Context, repo string, _ ...string) ([]byte, error) {
+		if repo == "/r/web" {
+			return []byte(`[{"number":9,"title":"Web change","state":"OPEN","mergeable":"MERGEABLE","url":"https://github.com/o/web/pull/9","updatedAt":"2026-11-28T10:00:00Z","statusCheckRollup":[]}]`), nil
+		}
+		return []byte(webPRsJSON), nil
+	}
+	t.Cleanup(func() { review.GH = prev; webPRsCache.Clear() })
+	webPRsCache.Clear()
+	cookie := f.login(f.device("phone"))
+	all := servewebGet(t, f, cookie, "/prs")
+	for _, want := range []string{`<form class="prs-filter" method="get" action="/prs">`, `<option value="api">api</option>`, `<option value="web">web</option>`, "Web change", "Add &lt;b&gt;login", "web task"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("unfiltered PRs page lacks %q", want)
+		}
+	}
+	web := servewebGet(t, f, cookie, "/prs?project=web")
+	for _, want := range []string{`<option value="web" selected>web</option>`, "Web change", "web task"} {
+		if !strings.Contains(web, want) {
+			t.Errorf("?project=web lacks %q", want)
+		}
+	}
+	for _, not := range []string{"Add &lt;b&gt;login", "Old fix", "Newer closed", `<option value="api" selected>`} {
+		if strings.Contains(web, not) {
+			t.Errorf("?project=web still shows %q", not)
+		}
+	}
+	if bogus := servewebGet(t, f, cookie, "/prs?project=nope"); !strings.Contains(bogus, "Add &lt;b&gt;login") || !strings.Contains(bogus, "Web change") {
+		t.Error("an unknown project must be ignored and show every row")
+	}
+}
+
+func webPRsAt(v any) time.Time {
+	e, _ := v.(webPRCached)
+	return e.at
 }

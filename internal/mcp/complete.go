@@ -19,7 +19,7 @@ const (
 	// completeSchema states the limits complete_task checks (task.MaxSummary,
 	// task.MaxTestsDetail, in characters), so an agent need not learn them from
 	// a refusal (live check defect 4; TestCompleteSchemaStatesLimits).
-	completeSchema = `{"type":"object","required":["summary","tests_status"],"properties":{"summary":{"type":"string","maxLength":2000},"tests_status":{"type":"string","enum":["passed","failed","not_run"]},"tests_detail":{"type":"string","maxLength":200}}}`
+	completeSchema = `{"type":"object","required":["summary","tests_status"],"properties":{"summary":{"type":"string","maxLength":2000},"tests_status":{"type":"string","enum":["passed","failed","not_run"]},"tests_detail":{"type":"string","maxLength":200},"skills_skipped_reason":{"type":"string","maxLength":300}}}`
 
 	instrComplete = "The review is waiting for the user. Make sure everything is committed, then end your turn. Do not merge or push. If the user asks for changes, their note arrives as a message."
 	msgDoneLead   = "You are a teammate in an agent team. Tell your team lead you are done; only the lead completes the task."
@@ -41,6 +41,8 @@ type completeArgs struct {
 	Summary     string `json:"summary"`
 	TestsStatus string `json:"tests_status"`
 	TestsDetail string `json:"tests_detail"`
+	// SkillsSkipped is why the required review skills did not run (MIT-510).
+	SkillsSkipped string `json:"skills_skipped_reason"`
 }
 
 // completeResult is complete_task's result.
@@ -74,12 +76,17 @@ func (t *tools) complete(ctx context.Context, args json.RawMessage, now time.Tim
 	done := task.NormalizeCompletion(task.Completion{
 		Summary: a.Summary, Tests: model.TestsStatus(a.TestsStatus), TestsDetail: a.TestsDetail,
 	})
-	if ps := task.ValidateCompletion(done); ps != nil {
-		return nil, invalidArguments(toProblems(ps))
+	ps := toProblems(task.ValidateCompletion(done))
+	gate, skipped, terr := t.skillProblems(ctx, a.SkillsSkipped)
+	if terr != nil {
+		return nil, terr
+	}
+	if ps = append(ps, gate...); len(ps) > 0 {
+		return nil, invalidArguments(ps)
 	}
 	r, updated, err := t.Store.CompleteTask(ctx, model.Review{
 		TaskID: c.TaskID, SessionID: c.SessionID, Summary: done.Summary,
-		Tests: done.Tests, TestsDetail: done.TestsDetail, CreatedAt: now,
+		Tests: done.Tests, TestsDetail: done.TestsDetail, CreatedAt: now, SkillsSkipped: skipped,
 	})
 	if errors.Is(err, store.ErrNoTask) {
 		return nil, &ToolError{

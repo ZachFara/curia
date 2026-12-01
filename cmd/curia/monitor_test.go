@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ZachFara/curia/internal/config"
 	"github.com/ZachFara/curia/internal/model"
 	"github.com/ZachFara/curia/internal/store"
 	"github.com/ZachFara/curia/internal/testkit"
@@ -438,5 +439,40 @@ func TestStopNeverSignalsAnUnrelatedPid(t *testing.T) {
 	}
 	if syscall.Kill(sleeper.Process.Pid, 0) != nil {
 		t.Error("the unrelated process is gone")
+	}
+}
+
+// MIT-546: autostart replaces a monitor of another build once, leaves one of this build alone, and
+// never signals a pid that is not the monitor. All fakes: the owner's real monitor is never touched.
+func TestMonitorAutostartRestartsAnotherBuild(t *testing.T) {
+	spawn, sig, args := monitorSpawn, monitorSignal, monitorProcArgs
+	t.Cleanup(func() { monitorSpawn, monitorSignal, monitorProcArgs = spawn, sig, args })
+	exe, _ := os.Executable()
+	for _, tc := range []struct {
+		name, build        string
+		wantSignals, spawn int
+	}{{"older build", "old@1", 1, 1}, {"no stamp", "", 1, 1}, {"this build", buildStamp, 0, 0}} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := config.Config{DBPath: filepath.Join(t.TempDir(), "curia.db")}
+			path := monitorLockPath(cfg)
+			lock, _, err := takeMonitorLock(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer lock.release()
+			if err = os.WriteFile(path, []byte(strconv.Itoa(os.Getpid()+1)+"\n"+exe+"\n"+tc.build+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			signals, spawns := 0, 0
+			monitorProcArgs = func(int) (string, error) { return exe + " monitor start --foreground", nil }
+			monitorSignal = func(int) error { signals++; lock.release(); return nil }
+			monitorSpawn = func() error { spawns++; return nil }
+			if err = monitorAutostart(cfg, func(string, ...any) {}); err != nil {
+				t.Fatal(err)
+			}
+			if signals != tc.wantSignals || spawns != tc.spawn {
+				t.Errorf("signals %d spawns %d, want %d and %d", signals, spawns, tc.wantSignals, tc.spawn)
+			}
+		})
 	}
 }

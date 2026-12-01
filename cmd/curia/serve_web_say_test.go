@@ -8,10 +8,32 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ZachFara/curia/internal/config"
 	"github.com/ZachFara/curia/internal/lifecycle"
 	"github.com/ZachFara/curia/internal/model"
 	"github.com/ZachFara/curia/internal/testkit"
 )
+
+// TestTalkPageIsUsableWithDefaultConfig pins MIT-429: with the shipped defaults
+// the Talk page has an enabled text box and a Route button.
+func TestTalkPageIsUsableWithDefaultConfig(t *testing.T) {
+	f := servewebNewFixW(t, true, "http", config.Default().Serve.WebWrite)
+	cookie := f.login(f.device("phone"))
+	r := f.do(http.MethodGet, "/say", cookie, nil)
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("GET /say = %d, want 200", r.StatusCode)
+	}
+	for _, want := range []string{`<form method="post" action="/say/route">`, `<fieldset>`, `id="say-text"`, `>Route it<`} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("default Talk page lacks %q", want)
+		}
+	}
+	for _, bad := range []string{"<fieldset disabled", "serve.web_write true"} {
+		if strings.Contains(r.body, bad) {
+			t.Errorf("default Talk page has %q", bad)
+		}
+	}
+}
 
 func TestTalkTabShowsDisabledWithWriteOff(t *testing.T) {
 	f := servewebNewFix(t, true, "http")

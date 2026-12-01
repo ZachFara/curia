@@ -21,7 +21,8 @@ func init() {
 		Long: "Prints D<n> Q<n> W<n> R<n> (open blocking decisions, answers and\n" +
 			"instructions not yet delivered to their agent, waiting sessions, reviews)\n" +
 			"with zero parts left out, then \"auto-off\" while auto-send is tripped off,\n" +
-			"and no newline. Prints nothing when nothing needs you or on any error.",
+			"and no newline. Prints nothing when nothing needs you or on any error.\n" +
+			"With --head it prints the header line instead: needs, reviews, decisions, spend today, burn.",
 		Args: cobra.ArbitraryArgs,
 		// Bad flags or arguments are errors, which print nothing.
 		DisableFlagParsing: true,
@@ -38,6 +39,9 @@ func runStatus(cmd *cobra.Command, args []string) {
 }
 
 func statusBadge(ctx context.Context, args []string) (string, error) {
+	if len(args) == 1 && args[0] == "--head" {
+		return statusHead(ctx)
+	}
 	if len(args) != 0 {
 		return "", fmt.Errorf("status takes no arguments, got %q", args)
 	}
@@ -100,4 +104,33 @@ func statusForecast(ctx context.Context, st *store.Store, now time.Time) string 
 		return usage.BadgeText(w, now)
 	}
 	return ""
+}
+
+// headLine is the header badges of the web header and the dashboard: what
+// needs the owner, today's spend and the burn; "" when there is nothing to say.
+func headLine(h headInfo) string {
+	if h.Decisions+h.Reviews == 0 && h.SpendToday == 0 && h.Burn == 0 {
+		return ""
+	}
+	return fmt.Sprintf("needs %d | review %d | decisions %d | spend today %s | burn %s/h",
+		h.Decisions+h.Reviews, h.Reviews, h.Decisions, usage.CostCell(h.SpendToday, true), usage.CostCell(h.Burn, true))
+}
+
+// statusHead is `curia status --head`: headLine, for a status line that wants
+// the spend too. The default badge stays cheap because it runs every few seconds.
+func statusHead(ctx context.Context) (string, error) {
+	cfg, err := loadConfig()
+	if err != nil {
+		return "", err
+	}
+	st, err := openStore(cfg)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = st.Close() }()
+	h, err := headData(ctx, st, clock())
+	if err != nil {
+		return "", err
+	}
+	return headLine(h), nil
 }

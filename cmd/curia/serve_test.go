@@ -888,6 +888,7 @@ func TestServeRefusesPublicAddress(t *testing.T) {
 func TestServeNeedsPublicURLOffLoopback(t *testing.T) {
 	listened := serveNoListen(t)
 	db := serveConfig(t, "", "100.64.0.1:8787")
+	_ = os.Remove(db) // the test is that the refusal never creates it
 	err := serveRun(t)
 	if err == nil || !strings.Contains(err.Error(), "[serve] public_url") {
 		t.Errorf("serve on a Tailscale address with no public_url = %v, want an error naming [serve] public_url", err)
@@ -932,6 +933,7 @@ func TestServeLoopbackNeedsNoPublicURL(t *testing.T) {
 func TestServeRefusesInsideAgent(t *testing.T) {
 	listened := serveNoListen(t)
 	db := serveConfig(t, "https://curia.example.ts.net", "127.0.0.1:8787")
+	_ = os.Remove(db) // the test is that the refusal never creates it
 	t.Setenv("CLAUDECODE", "1")
 	err := serveRun(t, "--listen", "127.0.0.1:0")
 	if err == nil || !strings.Contains(err.Error(), "inside an agent session") {
@@ -1253,4 +1255,23 @@ func serveWaitAddr(t *testing.T, out *pushLogBuffer, done <-chan error) string {
 	}
 	t.Fatalf("no listening line in %q", out.String())
 	return ""
+}
+
+// serve's start-up starts the monitor once when monitor.autostart is on, and not at all when it is off.
+func TestServeAutostartsMonitorOnce(t *testing.T) {
+	saved := monitorSpawn
+	t.Cleanup(func() { monitorSpawn = saved })
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	for _, tc := range []struct {
+		on   bool
+		want int
+	}{{true, 1}, {false, 0}} {
+		spawns := 0
+		monitorSpawn = func() error { spawns++; return nil }
+		cfg := config.Config{DBPath: filepath.Join(t.TempDir(), "curia.db"), Monitor: config.Monitor{Autostart: tc.on}}
+		serveAutostartMonitor(cfg, logger)
+		if spawns != tc.want {
+			t.Errorf("autostart=%v: monitor spawned %d times, want %d", tc.on, spawns, tc.want)
+		}
+	}
 }

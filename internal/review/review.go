@@ -170,9 +170,13 @@ func approveForeign(ctx context.Context, p Approval, r model.Review, t model.Tas
 	if target == "" {
 		return r.ID + " approved; " + t.ID + " has no agent session to tell to open the pull request." + reviewExpired(expired), nil
 	}
-	text := fmt.Sprintf("Review %s of %s was approved at commit %s. Push exactly that commit and open the pull request yourself now "+
-		"(nothing was pushed): git push origin %s:refs/heads/%s. Do not add commits first; if something must change, submit it for review again. "+
-		"Title %s. Description %s", r.ID, t.ID, head, head, t.Branch, sanitize.Line(t.Title, 120), sanitize.Text(r.Summary, 1500))
+	push := fmt.Sprintf("Push exactly that commit and open the pull request yourself now (nothing was pushed): git push origin %s:refs/heads/%s.", head, t.Branch)
+	if t.Branch == t.BaseBranch { // a review of the base itself: never name it as the push target (MIT-484)
+		push = fmt.Sprintf("Create a branch at that commit (git branch <name> %s), push that branch and open the pull request from it yourself now "+
+			"(nothing was pushed). Never push %s.", head, t.BaseBranch)
+	}
+	text := fmt.Sprintf("Review %s of %s was approved at commit %s. %s Do not add commits first; if something must change, submit it for review again. "+
+		"Title %s. Description %s", r.ID, t.ID, head, push, sanitize.Line(t.Title, 120), sanitize.Text(r.Summary, 1500))
 	m, err := st.CreateMessage(ctx, model.Message{
 		Text: text, Kind: model.KindInstruction, Sender: model.SenderUser, TargetSession: target, TargetTask: t.ID,
 		TargetRepo: t.Repo, RoutedBy: model.RoutedAddress, Status: model.MsgQueued, CreatedAt: p.Now,

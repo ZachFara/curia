@@ -76,7 +76,16 @@ type Session struct {
 	// on or unknown; "" reads as off), how Curia knows it and when it looked.
 	RC, RCHow   string
 	RCCheckedAt time.Time
+	// Kind is how the session is driven (MIT-564): SessionKindApp (a claude child owned by curia serve)
+	// or "" (SessionKindTerminal, a tmux pane, the default; the store reads it back as ""). Written only by store.SetSessionKind.
+	Kind string
 }
+
+// Session kinds.
+const (
+	SessionKindTerminal = "terminal"
+	SessionKindApp      = "app"
+)
 
 // F20 permission modes.
 const (
@@ -126,6 +135,10 @@ type Event struct {
 	// subagent_type and description; AgentID and SubagentType are a
 	// SubagentStop's agent_id and agent_type.
 	ToolUseID, AgentID, SubagentType, SubagentDesc string
+	// FromSubagent: a tool event a sub-agent made (its payload carries agent_id), not the main agent.
+	FromSubagent bool
+	// CallerAgent is that sub-agent's agent_id (untrusted).
+	CallerAgent string
 	// AgentTranscript is a SubagentStop's agent_transcript_path (untrusted).
 	AgentTranscript string
 }
@@ -141,6 +154,8 @@ type Subagent struct {
 	SubagentStats
 	// Outcome is "" while running, then "done", "failed" or "ended" (no stop seen).
 	Outcome string
+	// HasChat: the finished transcript is kept in the store (MIT-567).
+	HasChat bool
 }
 
 // SubagentStats is what a stopped sub-agent's transcript says (MIT-433):
@@ -150,4 +165,14 @@ type SubagentStats struct {
 	TokensIn, TokensOut int64
 	ToolCalls           int
 	Failed              bool
+	// Chat is the raw transcript tail kept at stop; written, never listed.
+	Chat string
+}
+
+// FileID names the sub-agent's transcript file: its agent id once known, else its key.
+func (s Subagent) FileID() string {
+	if s.AgentID != "" {
+		return s.AgentID
+	}
+	return s.Key
 }

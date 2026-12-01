@@ -59,6 +59,7 @@ type BoardModel struct {
 	loaded   bool                      // a read has succeeded
 
 	showDone    bool      // the done column is shown (D)
+	table       bool      // v: one row per task, as the narrow list, with its agents
 	doneToggled time.Time // when D last toggled it, or last came too soon
 
 	shownSince time.Time     // when the selected card, as it is now, came on screen
@@ -352,6 +353,9 @@ func (m BoardModel) commandKey(msg tea.KeyMsg) (BoardModel, tea.Cmd) {
 		return m.askSpawn(), nil
 	case "D":
 		return m.toggleDone(), nil
+	case "v":
+		m.table = !m.table
+		return m, nil
 	}
 	if msg.Type == tea.KeyRunes || msg.Type == tea.KeySpace {
 		return m.typedText(), nil

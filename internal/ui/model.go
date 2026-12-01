@@ -65,6 +65,8 @@ type Source interface {
 
 // Budget is what the dashboard shows about usage. Every string in it is already rendered by Curia.
 type Budget struct {
+	// Head is the header badges (needs you, reviews, decisions, spend today, burn), "" when unknown.
+	Head   string
 	Status string             // the forecast warning or the API projection; "" when there is none
 	Burn   map[string]float64 // USD per hour by session id; nil when unknown
 	// Res is each session's CPU/RAM cell by session id (F19), only for a
@@ -119,8 +121,8 @@ const (
 
 // ContextLevel grades the whole percentage of limit (the context window's
 // size) that used fills, rounded down as the dashboard shows it: LevelOK
-// under warnPct, LevelWarn from warnPct to critPct inclusive, LevelCrit
-// above critPct, and LevelUnknown when limit is not positive.
+// under warnPct, LevelWarn from warnPct, LevelCrit from critPct (both
+// inclusive, as servewebCtxLevel), and LevelUnknown when limit is not positive.
 func ContextLevel(used, limit, warnPct, critPct int) Level {
 	if limit <= 0 {
 		return LevelUnknown
@@ -128,12 +130,12 @@ func ContextLevel(used, limit, warnPct, critPct int) Level {
 	switch pct := contextPct(used, limit); {
 	case pct > 100: // the window is wrong or unknown; no color
 		return LevelUnknown
-	case pct < warnPct:
-		return LevelOK
-	case pct <= critPct:
+	case pct >= critPct:
+		return LevelCrit
+	case pct >= warnPct:
 		return LevelWarn
 	default:
-		return LevelCrit
+		return LevelOK
 	}
 }
 
@@ -680,9 +682,7 @@ func (m Model) updateChild(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.chain++
 		return m, m.refresh()
 	case DetailJumpMsg:
-		m.child, m.chain = nil, m.chain+1
-		next, cmd := m.jump()
-		return next, tea.Batch(cmd, next.refresh())
+		return m.fromDetail(msg)
 	case childClosed:
 		m.child, m.notice, m.reviewWait.since, m.reviewWait.wait = nil, "", m.now(), dwell
 		m.chain++

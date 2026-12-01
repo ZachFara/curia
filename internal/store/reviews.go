@@ -71,7 +71,7 @@ func failReview(op, id string, err error) error {
 // scanReview's order.
 const selectReviews = `
 SELECT n, id, task_id, session_id, summary, tests_status, tests_detail, status, approved_how,
-  diff_stat, head, pr_url, my_notes, note_message, closed_via, created_at, updated_at, closed_at
+  diff_stat, head, pr_url, my_notes, note_message, closed_via, created_at, updated_at, closed_at, skills_skipped
 FROM reviews`
 
 // scanReview reads one row of selectReviews.
@@ -80,7 +80,7 @@ func scanReview(sc scanner) (model.Review, error) {
 	var created, updated, closed sql.NullString
 	err := sc.Scan(&r.N, &r.ID, &r.TaskID, &r.SessionID, &r.Summary, &r.Tests, &r.TestsDetail, &r.Status,
 		&r.ApprovedHow, &r.DiffStat, &r.Head, &r.PRURL, &r.Notes, &r.NoteMessage, &r.ClosedVia,
-		&created, &updated, &closed)
+		&created, &updated, &closed, &r.SkillsSkipped)
 	if err != nil {
 		return model.Review{}, err
 	}
@@ -154,15 +154,15 @@ func commitReview(ctx context.Context, tx *sql.Tx, id string) (model.Review, err
 // session, summary, tests status and detail, updated_at, then the task id
 // (by the reviews_one_pending index). insertReview allocates R-<n> under
 // the write lock, as insertTask does; its parameters: the task, session,
-// summary, tests status and detail, then created_at twice.
+// summary, tests status and detail, then created_at twice, then skills_skipped.
 const (
 	updatePendingReview = `
-UPDATE reviews SET session_id = ?, summary = ?, tests_status = ?, tests_detail = ?, updated_at = ?
+UPDATE reviews SET session_id = ?, summary = ?, tests_status = ?, tests_detail = ?, updated_at = ?, skills_skipped = ?
 WHERE task_id = ? AND status = 'pending'
 RETURNING id`
 	insertReview = `
-INSERT INTO reviews (id, task_id, session_id, summary, tests_status, tests_detail, status, created_at, updated_at)
-VALUES ('R-' || (SELECT COALESCE(MAX(n), 0) + 1 FROM reviews), ?, ?, ?, ?, ?, 'pending', ?, ?)
+INSERT INTO reviews (id, task_id, session_id, summary, tests_status, tests_detail, status, created_at, updated_at, skills_skipped)
+VALUES ('R-' || (SELECT COALESCE(MAX(n), 0) + 1 FROM reviews), ?, ?, ?, ?, ?, 'pending', ?, ?, ?)
 RETURNING id`
 )
 
@@ -203,7 +203,7 @@ func completeIn(ctx context.Context, tx *sql.Tx, r model.Review) (string, bool, 
 	}
 	at := formatTime(r.CreatedAt)
 	var id string
-	err = tx.QueryRowContext(ctx, updatePendingReview, r.SessionID, r.Summary, r.Tests, r.TestsDetail, at, r.TaskID).
+	err = tx.QueryRowContext(ctx, updatePendingReview, r.SessionID, r.Summary, r.Tests, r.TestsDetail, at, r.SkillsSkipped, r.TaskID).
 		Scan(&id)
 	if err == nil {
 		return id, true, nil
@@ -211,7 +211,7 @@ func completeIn(ctx context.Context, tx *sql.Tx, r model.Review) (string, bool, 
 	if !errors.Is(err, sql.ErrNoRows) {
 		return "", false, err
 	}
-	err = tx.QueryRowContext(ctx, insertReview, r.TaskID, r.SessionID, r.Summary, r.Tests, r.TestsDetail, at, at).
+	err = tx.QueryRowContext(ctx, insertReview, r.TaskID, r.SessionID, r.Summary, r.Tests, r.TestsDetail, at, at, r.SkillsSkipped).
 		Scan(&id)
 	return id, false, err
 }

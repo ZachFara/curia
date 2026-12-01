@@ -1798,6 +1798,28 @@ func TestApproveSubmittedHandStarted(t *testing.T) {
 	}
 }
 
+// TestApproveNeverNamesBaseAsPushTarget: a task whose branch is its base (a review submitted from main) gets
+// the message to create a branch at the approved commit, not a push to main (MIT-484).
+func TestApproveNeverNamesBaseAsPushTarget(t *testing.T) {
+	f := reviewNew(t)
+	reviewUseGH(t, "")
+	f.Update("T-1", func(tk *model.Task) { tk.Worktree, tk.Branch = f.Repo, "main" })
+	head := f.Head(f.Repo, "main")
+	if _, err := Approve(context.Background(), Approval{
+		Store: f.St, Config: f.Cfg, ReviewID: "R-1", How: model.ApprovePR, Via: model.AnsweredCLI, Now: f.Now,
+		Tmux: f.Fake, Logger: testLoggerOnly(), Seen: head,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ms, err := f.St.ListMessages(context.Background(), store.MessageFilter{})
+	if err != nil || len(ms) != 1 {
+		t.Fatalf("messages = %+v, %v", ms, err)
+	}
+	if strings.Contains(ms[0].Text, ":refs/heads/main") || !strings.Contains(ms[0].Text, "Create a branch at that commit") {
+		t.Errorf("message = %q, want a new branch and no push to main", ms[0].Text)
+	}
+}
+
 // A foreign approval binds to the commit the user looked at: without --head it is refused, naming the head.
 func TestApproveSubmittedHandStartedNeedsHead(t *testing.T) {
 	f := reviewNew(t)

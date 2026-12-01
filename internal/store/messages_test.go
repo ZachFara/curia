@@ -426,13 +426,17 @@ func TestClaimMessageTypingRefusals(t *testing.T) {
 	cases := []typingCase{
 		{name: "idle", state: model.StateIdle, pane: "%3", why: store.TypingClaimed},
 		{name: "needs_decision", state: model.StateNeedsDecision, pane: "%3", why: store.TypingClaimed},
-		{name: "working", state: model.StateWorking, pane: "%3", why: store.TypingWorking},
+		{name: "working (the user's message goes in mid-turn)", state: model.StateWorking, pane: "%3", why: store.TypingClaimed},
 		{name: "waiting", state: model.StateWaiting, pane: "%3", why: store.TypingWaiting},
 		{name: "ended", state: model.StateEnded, pane: "%3", why: store.TypingEnded},
 		{name: "no pane", state: model.StateIdle, why: store.TypingNoPane},
 		{name: "stale", state: model.StateStale, pane: "%3", why: store.TypingNoPane},
 		{name: "no session row", why: store.TypingNoPane},
-		{name: "subagents", state: model.StateIdle, pane: "%3", subagents: 1, why: store.TypingSubagents},
+		{name: "subagents (the user's message goes in; the pane capture decides)", state: model.StateIdle, pane: "%3", subagents: 1, why: store.TypingClaimed},
+		{
+			name: "subagents, an agent's message", state: model.StateIdle, pane: "%3", subagents: 1, why: store.TypingSubagents,
+			msg: func(m model.Message) model.Message { m.Sender = model.SenderAgent; return m },
+		},
 		{name: "shared pane", state: model.StateIdle, pane: "%3", peer: model.StateWaiting, why: store.TypingSharedPane},
 		{
 			name: "not queued", state: model.StateIdle, pane: "%3", why: store.TypingNotQueued,

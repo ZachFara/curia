@@ -37,28 +37,25 @@ BOUNDARY_LINTERS   := depguard
 # Every tracked or untracked-but-not-ignored Go file (skips .scratch/ etc.).
 GO_FILES = $$(git ls-files --cached --others --exclude-standard -- '*.go')
 
-.PHONY: shard-matrices test-unit-store test-unit-rest check check-local check-fast check-gates check-static size-report latency-names test-unit test-latency test-unit-cmd check-shards test-staged tools fmt fmt-check lint complexity boundaries suppressions vet staticcheck deadcode layout install-script test build mac-app release-snapshot clean
+.PHONY: check-local-run shard-matricestest-unit-store test-unit-rest check check-local check-fast check-gates check-static size-report latency-names test-unit test-latency test-unit-cmd check-shards test-staged tools fmt fmt-check lint complexity boundaries suppressions vet staticcheck deadcode layout install-script test build mac-app release-snapshot clean
 
 ## check: run every gate, in order, under the lock. CI runs this; run it by hand for the full gate.
 check:
 	@scripts/with-test-lock.sh $(MAKE) --no-print-directory check-gates
 
 ## check-local: the integrator's local gate: every CI step in order on this Mac (check-static, test-unit-store, test-unit-rest, each test-unit-cmd shard, test-latency), stopping at the first failure; logs in .scratch/check-local/. The plain `check` hits Go's 10-minute timeout here.
-SUBMAKE = $(MAKE) --no-print-directory
+# CHECK_JOBS unit steps (store, rest, the cmd shards) run at once: each is one sequential test binary, so a few fit the Mac's 8 cores. The lock is taken once for the whole run; the latency gates still run alone, last.
+CHECK_JOBS ?= 2
 check-local:
+	@scripts/with-test-lock.sh $(MAKE) --no-print-directory check-local-run
+
+check-local-run:
 	@mkdir -p .scratch/check-local; \
-	step() { \
-		log=".scratch/check-local/$$1.log"; label="$$2"; shift 2; \
-		if $(SUBMAKE) "$$@" >"$$log" 2>&1; then echo "PASS $$label"; \
-		else echo "FAIL $$label (log: $$log)"; grep -E -e '--- FAIL' -e '^FAIL' -e 'panic' "$$log" || true; exit 1; fi; \
-	}; \
-	step check-static check-static check-static; \
-	step test-unit-store test-unit-store test-unit-store; \
-	step test-unit-rest test-unit-rest test-unit-rest; \
-	for i in $$(seq 0 $$(($(CMD_SHARDS) - 1))); do \
-		step test-unit-cmd-$$i "test-unit-cmd SHARD=$$i" test-unit-cmd SHARD=$$i; \
-	done; \
-	step test-latency test-latency test-latency; \
+	scripts/check-local-step.sh check-static check-static || exit 1; \
+	{ echo "test-unit-store test-unit-store"; echo "test-unit-rest test-unit-rest"; \
+	for i in $$(seq 0 $$(($(CMD_SHARDS) - 1))); do echo "test-unit-cmd-$$i test-unit-cmd SHARD=$$i"; done; } \
+	| xargs -L1 -P $(CHECK_JOBS) scripts/check-local-step.sh || exit 1; \
+	scripts/check-local-step.sh test-latency test-latency || exit 1; \
 	echo "==> make check-local: all steps passed"
 
 ## check-fast: the pre-commit gate, no lock: static checks and build only. No tests: run `make test-staged` or a narrow `go test -run` yourself; CI runs every test and is required to merge.
@@ -274,3 +271,7 @@ release-snapshot:
 ## clean: remove the built binary and installed tools
 clean:
 	rm -rf curia dist $(BIN)
+
+## check-layout-web: prove in a real Chrome that the Code page never scrolls as a document (MIT-542); skips without Chrome
+check-layout-web:
+	node scripts/check-layout-web.mjs

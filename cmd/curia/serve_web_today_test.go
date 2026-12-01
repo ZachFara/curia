@@ -29,6 +29,17 @@ func TestServewebTodayShowsAgentWork(t *testing.T) {
 	}
 }
 
+// MIT-573: a main agent idle while its sub-agents work is working, as the Code view and Overview say.
+func TestServewebTodayShowsSubagentWork(t *testing.T) {
+	f := servewebNewFix(t, true, "http")
+	cookie := f.login(f.device("phone"))
+	servewebSeedSession(t, f, model.Session{ID: "si", State: model.StateIdle, SubagentsActive: 1, Repo: "/r/api", Branch: "main", UpdatedAt: serveT0, StartedAt: serveT0})
+	page := servewebGet(t, f, cookie, "/")
+	if !strings.Contains(page, "api@main") {
+		t.Errorf("today does not list the session whose sub-agents work")
+	}
+}
+
 // MIT-462: Today names the needs-you session that has waited longest.
 func TestServewebTodayLongestWait(t *testing.T) {
 	f := servewebNewFix(t, true, "http")

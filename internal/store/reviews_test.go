@@ -1220,7 +1220,7 @@ func TestReviewQueriesUseIndexes(t *testing.T) {
 		{"TaskDecisions", store.TaskDecisionsQuery, []any{"T-1"}, []string{"decisions_task"}},
 		{"TaskRun", store.TaskRunQuery, []any{"T-1"}, []string{"sessions_task"}},
 		{"expiry", store.ExpireTaskAssumptionsQuery, []any{"x", "T-1", "x"}, []string{"decisions_task", "decisions_status_created"}},
-		{"pending review of a task", store.PendingReviewOfTaskQuery, []any{"x", "x", "x", "x", "x", "T-1"}, []string{"reviews_one_pending"}},
+		{"pending review of a task", store.PendingReviewOfTaskQuery, []any{"x", "x", "x", "x", "x", "x", "T-1"}, []string{"reviews_one_pending"}},
 	}
 	for name, f := range map[string]store.ReviewFilter{
 		"list by task":            {TaskID: "T-1"},

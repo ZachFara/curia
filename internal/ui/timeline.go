@@ -3,6 +3,7 @@ package ui
 import (
 	"cmp"
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,6 +16,9 @@ import (
 // timelinePage is how many events one read returns.
 const timelinePage = 100
 
+// timelineViews are the agent-time views v cycles through until WithViews gives the saved ones: the web View menu's built-in views.
+var timelineViews = []string{"Simple", "Kinds of work", "Kinds of waiting", "Everything"}
+
 // timelineWindows are the spans `w` cycles through; the first is the default.
 var timelineWindows = []time.Duration{24 * time.Hour, 6 * time.Hour, 7 * 24 * time.Hour}
 
@@ -22,6 +26,7 @@ var timelineWindows = []time.Duration{24 * time.Hour, 6 * time.Hour, 7 * 24 * ti
 type TimelineFilter struct {
 	Since        time.Time
 	Repo, TaskID string
+	View         string // the name of the agent-time view (v)
 }
 
 // TimelineSource reads one page of events newest first: the events of f after the cursor event in the order (a zero cursor: from now), at most limit. The cursor is the last event of the page before, so events that share a time are neither skipped nor repeated.
@@ -29,6 +34,15 @@ type TimelineSource func(ctx context.Context, f TimelineFilter, after model.Time
 
 // TimelineTextFunc reads the whole stored text of one event (the list holds only its cut line); the view cleans and bounds it.
 type TimelineTextFunc func(ctx context.Context, e model.TimelineEvent) (string, error)
+
+// PieShare is one status's share of the agents' time in the window, in whole percent.
+type PieShare struct {
+	Label string
+	Pct   int
+}
+
+// TimelinePieFunc reads how the agents' time in the window of f splits among statuses (the web timeline's donut); no shares: no time.
+type TimelinePieFunc func(ctx context.Context, f TimelineFilter) ([]PieShare, error)
 
 // TimelineOpenMsg asks the dashboard to open the existing view for an event: the agent detail for a session entry, the decide view for a ticket, the review view for a review.
 type TimelineOpenMsg struct{ Event model.TimelineEvent }
@@ -93,12 +107,20 @@ type TimelineModel struct {
 	repo   string
 	task   string
 
-	evs    []model.TimelineEvent // newest first, pages appended
-	more   bool                  // the last page was full
-	top    int                   // index of the first event on screen; Enter and o act on it
-	full   bool                  // the full view of evs[top] is shown
-	body   []string              // its wrapped text, once read
-	bodyAt int                   // first body line on screen
+	all    []model.TimelineEvent // every page read, newest first
+	evs    []model.TimelineEvent // all of the shown kind (every kind when kind is "")
+	kind   string                // the kind f shows
+	pie    bool                  // g: the split of agent time is shown
+	view   int                   // v: the index in views the split is read for
+	views  []string              // the view names v cycles through
+	pieSrc TimelinePieFunc
+	shares []PieShare
+	pieErr error
+	more   bool     // the last page was full
+	top    int      // index of the first event on screen; Enter and o act on it
+	full   bool     // the full view of evs[top] is shown
+	body   []string // its wrapped text, once read
+	bodyAt int      // first body line on screen
 	notice string
 	gen    int  // the read in flight or last applied; older results are dropped
 	typing bool // typing a filter
@@ -117,6 +139,33 @@ func NewTimeline(src TimelineSource, now func() time.Time) TimelineModel {
 func (m TimelineModel) WithText(f TimelineTextFunc) TimelineModel {
 	m.text = f
 	return m
+}
+
+// WithPie returns m whose g key shows how the agents' time splits among statuses, read through f.
+func (m TimelineModel) WithPie(f TimelinePieFunc) TimelineModel {
+	m.pieSrc = f
+	return m
+}
+
+// WithViews returns m whose v key cycles through the named views (the saved ones), starting at current.
+func (m TimelineModel) WithViews(names []string, current string) TimelineModel {
+	if len(names) > 0 {
+		m.views, m.view = names, max(slices.Index(names, current), 0)
+	}
+	return m
+}
+
+func (m TimelineModel) viewNames() []string {
+	if len(m.views) == 0 {
+		return timelineViews
+	}
+	return m.views
+}
+
+type timelinePieMsg struct {
+	gen    int
+	shares []PieShare
+	err    error
 }
 
 type timelineTextMsg struct {
@@ -138,8 +187,8 @@ func (m TimelineModel) Init() tea.Cmd { return m.load(false) }
 func (m TimelineModel) load(more bool) tea.Cmd {
 	f := TimelineFilter{Since: m.now().Add(-timelineWindows[m.window]), Repo: m.repo, TaskID: m.task}
 	var after model.TimelineEvent
-	if more && len(m.evs) > 0 {
-		after = m.evs[len(m.evs)-1]
+	if more && len(m.all) > 0 {
+		after = m.all[len(m.all)-1]
 	}
 	src, gen := m.src, m.gen
 	return func() tea.Msg {
@@ -153,8 +202,51 @@ func (m TimelineModel) load(more bool) tea.Cmd {
 // reload starts a fresh read from the top, dropping any read in flight.
 func (m TimelineModel) reload() (TimelineModel, tea.Cmd) {
 	m.gen++
-	m.evs, m.top, m.more = nil, 0, false
-	return m, m.load(false)
+	m.all, m.evs, m.top, m.more = nil, nil, 0, false
+	return m, tea.Batch(m.load(false), m.loadPie())
+}
+
+// loadPie reads the split of agent time when it is shown.
+func (m TimelineModel) loadPie() tea.Cmd {
+	if !m.pie || m.pieSrc == nil {
+		return nil
+	}
+	f := TimelineFilter{Since: m.now().Add(-timelineWindows[m.window]), Repo: m.repo, TaskID: m.task, View: m.viewNames()[m.view]}
+	src, gen := m.pieSrc, m.gen
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), refreshTimeout)
+		defer cancel()
+		shares, err := src(ctx, f)
+		return timelinePieMsg{gen: gen, shares: shares, err: err}
+	}
+}
+
+// nextKind is the kind after m.kind among the kinds read, or "" (every kind) after the last.
+func (m TimelineModel) nextKind() string {
+	var kinds []string
+	for _, e := range m.all {
+		if !slices.Contains(kinds, e.Kind) {
+			kinds = append(kinds, e.Kind)
+		}
+	}
+	slices.Sort(kinds)
+	i := slices.Index(kinds, m.kind)
+	if m.kind != "" && i < 0 || i+1 >= len(kinds) {
+		return ""
+	}
+	return kinds[i+1]
+}
+
+// refilter fills evs from all by the shown kind.
+func (m TimelineModel) refilter() TimelineModel {
+	m.evs = nil
+	for _, e := range m.all {
+		if m.kind == "" || e.Kind == m.kind {
+			m.evs = append(m.evs, e)
+		}
+	}
+	m.top = min(m.top, max(len(m.evs)-1, 0))
+	return m
 }
 
 // Update handles one message.
@@ -168,8 +260,13 @@ func (m TimelineModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.err = msg.err
 		if msg.err == nil {
-			m.evs = append(m.evs, msg.evs...)
+			m.all = append(m.all, msg.evs...)
+			m = m.refilter()
 			m.more = len(msg.evs) == timelinePage
+		}
+	case timelinePieMsg:
+		if msg.gen == m.gen {
+			m.shares, m.pieErr = msg.shares, msg.err
 		}
 	case timelineNoticeMsg:
 		m.notice = msg.text
@@ -218,6 +315,16 @@ func (m TimelineModel) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.reload()
 	case "r":
 		return m.reload()
+	case "f": // the next kind of the events read
+		m.kind = m.nextKind()
+		m.top = 0
+		m = m.refilter()
+	case "v": // the next view of the agent time
+		m.view = (m.view + 1) % len(m.viewNames())
+		return m, m.loadPie()
+	case "g":
+		m.pie = !m.pie
+		return m, m.loadPie()
 	case "/":
 		m.typing, m.input = true, ""
 	}

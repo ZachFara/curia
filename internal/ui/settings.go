@@ -26,6 +26,21 @@ type SettingsSource interface {
 	Set(ctx context.Context, key, value string) (string, error) // the line to show
 }
 
+// AutoSkillRow is one repository's switch under a pinned skill: whether
+// agents run it before submitting a review (review.auto_repos).
+type AutoSkillRow struct {
+	Repo, Skill string
+	On          bool
+}
+
+// AutoSkillSource is the optional second half of a SettingsSource: the
+// per-repository skill switches and the write that flips one. The view asks
+// with a type assertion, so a source without it shows only the keys.
+type AutoSkillSource interface {
+	AutoSkills(ctx context.Context) ([]AutoSkillRow, error)
+	SetAutoSkill(ctx context.Context, repo, skill string, on bool) (string, error) // the line to show
+}
+
 // SettingsClosedMsg is sent when the settings view closes.
 type SettingsClosedMsg struct{}
 
@@ -38,6 +53,7 @@ type SettingsModel struct {
 	readOnly string // why editing is unavailable; "": it is available
 
 	rows   []SettingRow
+	auto   []AutoSkillRow // listed after the keys; the cursor runs on into them
 	cursor int
 	notice string
 	err    error
@@ -59,6 +75,7 @@ func NewSettings(src SettingsSource, now func() time.Time, readOnly string) Sett
 
 type settingsLoadedMsg struct {
 	rows []SettingRow
+	auto []AutoSkillRow
 	err  error
 }
 
@@ -76,7 +93,11 @@ func (m SettingsModel) load() tea.Cmd {
 	src := m.src
 	return call(settingsTimeout, func(ctx context.Context) tea.Msg {
 		rows, err := src.Rows(ctx)
-		return settingsLoadedMsg{rows: rows, err: err}
+		var auto []AutoSkillRow
+		if as, ok := src.(AutoSkillSource); ok && err == nil {
+			auto, _ = as.AutoSkills(ctx) // a failure here leaves the section out; the keys still show
+		}
+		return settingsLoadedMsg{rows: rows, auto: auto, err: err}
 	})
 }
 
@@ -87,6 +108,18 @@ func (m SettingsModel) row() (SettingRow, bool) {
 	return m.rows[m.cursor], true
 }
 
+// autoRow is the switch under the cursor, when the cursor is past the keys.
+func (m SettingsModel) autoRow() (AutoSkillRow, bool) {
+	i := m.cursor - len(m.rows)
+	if i < 0 || i >= len(m.auto) {
+		return AutoSkillRow{}, false
+	}
+	return m.auto[i], true
+}
+
+// last is the index of the last line the cursor may reach.
+func (m SettingsModel) last() int { return max(len(m.rows)+len(m.auto)-1, 0) }
+
 // Update handles one message.
 func (m SettingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
@@ -96,8 +129,8 @@ func (m SettingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.err = msg.err
 		if msg.err == nil {
 			first := m.rows == nil
-			m.rows = msg.rows
-			m.cursor = min(m.cursor, max(len(m.rows)-1, 0))
+			m.rows, m.auto = msg.rows, msg.auto
+			m.cursor = min(m.cursor, m.last())
 			if first { // start on something that can be changed
 				for i, r := range m.rows {
 					if r.Editable {
@@ -139,7 +172,7 @@ func (m SettingsModel) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "q", "esc":
 		return m, func() tea.Msg { return SettingsClosedMsg{} }
 	case "j", "down":
-		m.cursor = min(m.cursor+1, max(len(m.rows)-1, 0))
+		m.cursor = min(m.cursor+1, m.last())
 	case "k", "up":
 		m.cursor = max(m.cursor-1, 0)
 	case "r":
@@ -153,12 +186,16 @@ func (m SettingsModel) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // edit opens the value prompt for the selected key, or says why not.
 func (m SettingsModel) edit() SettingsModel {
 	r, ok := m.row()
+	a, isAuto := m.autoRow()
 	switch {
-	case !ok:
+	case !ok && !isAuto:
 	case m.readOnly != "":
 		m.notice = m.readOnly
 	case m.busy:
 		m.notice = "still saving"
+	case isAuto: // a switch flips after the confirmation, with no value to type
+		m.asking, m.input, m.notice = true, onOff(!a.On), ""
+		m.gate.open(m.now())
 	case !r.Editable:
 		m.notice = cleanLine(r.Key, 60) + " is not changed from here: use curia config set or edit"
 	default:
@@ -220,15 +257,29 @@ func (m SettingsModel) keyAfterConfirm() (tea.Model, tea.Cmd) {
 
 func (m SettingsModel) startSet() (tea.Model, tea.Cmd) {
 	r, ok := m.row()
-	if !ok {
+	a, isAuto := m.autoRow()
+	if !ok && !isAuto {
 		return m, nil
 	}
 	m.gate.confirmAt, m.asking, m.busy = time.Time{}, false, true
 	src, key, value := m.src, r.Key, m.input
+	if as, can := m.src.(AutoSkillSource); isAuto && can {
+		return m, call(settingsTimeout, func(ctx context.Context) tea.Msg {
+			line, err := as.SetAutoSkill(ctx, a.Repo, a.Skill, value == "on")
+			return settingsSetMsg{line: line, err: err}
+		})
+	}
 	return m, call(settingsTimeout, func(ctx context.Context) tea.Msg {
 		line, err := src.Set(ctx, key, value)
 		return settingsSetMsg{line: line, err: err}
 	})
+}
+
+func onOff(on bool) string {
+	if on {
+		return "on"
+	}
+	return "off"
 }
 
 // cleanLine is a bounded single line of untrusted text.

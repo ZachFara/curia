@@ -14,7 +14,7 @@ There is no daemon you must manage and no cloud service. Everything is on the us
 
 ## What an agent does with it
 
-The agent talks to Curia through its MCP server (`curia mcp`, registered by `curia install`) and two skills that `curia install` writes to `~/.claude/skills/`.
+The agent talks to Curia through its MCP server (`curia mcp`, registered by `curia install`) and four skills (`curia-decisions`, `curia-tasks`, `curia-review`, `curia-tmux`) that `curia install` writes to `~/.claude/skills/`.
 
 | When | Do | Tool |
 | --- | --- | --- |
@@ -66,6 +66,7 @@ The tmux keys (after the tmux prefix): `a` dashboard, `A` decision queue, `N` ju
 | `curia say` | send a message, make a rule or a task |
 | `curia web`, `serve` | open the web app; serve it and the phone buttons |
 | `curia usage`, `time`, `timeline` | cost and limits, where time goes, what happened |
+| `curia plan ls`, `start`; `curia skill ls`, `run` | the plans and skills the dashboard (`N`, `K`) shows; `curia status --head` prints the header badges for a status line |
 | `curia config` | show and change settings |
 
 `curia --help` lists the rest; `curia <command> --help` explains one.

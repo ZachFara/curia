@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -69,7 +70,11 @@ type servewebOpts struct {
 	Tmux      tmux.Client     // delivers a confirmed message
 	Write     bool            // serve.web_write
 	Code      bool            // serve.web_code: the Code screen
+	Apps      *appRegistry    // app sessions (MIT-564); nil in tests that have none
+	Term      bool            // the real terminal is on (serve.web_terminal and the listener, see webTermEnabled)
 	Activity  config.Activity // the timeline classifies time as `curia time` does
+	CtxWarn   int             // context_warn_pct and context_crit_pct; 0 means 70 and 90
+	CtxCrit   int
 }
 
 type servewebSession struct {
@@ -94,13 +99,22 @@ type serveWeb struct {
 	mu       sync.Mutex
 	sessions map[[32]byte]servewebSession // by SHA-256 of the cookie value
 	held     map[string]webHeldAction     // by id; see serve_web_hold.go
+
+	ptyCtx   context.Context // ends every open terminal
+	ptyStop  context.CancelFunc
+	ptyWG    sync.WaitGroup
+	ptyN     map[string]int // open terminals by device
+	ptyStart webPTYStart
+	heatSrc  webHeat
 }
 
 func servewebNew(o servewebOpts) *serveWeb {
 	w := &serveWeb{
 		servewebOpts: o, lim: servewebNewLimiter(servewebMaxFailures), wlim: servewebNewLimiter(servewebMaxWrites), rlim: servewebNewLimiter(servewebMaxReads),
 		reg: webScreens, beat: 5 * time.Second, sessions: map[[32]byte]servewebSession{}, held: map[string]webHeldAction{},
+		ptyN: map[string]int{}, ptyStart: webPTYTmux,
 	}
+	w.ptyCtx, w.ptyStop = context.WithCancel(context.Background())
 	if u, err := url.Parse(o.PublicURL); err == nil {
 		w.host, w.origin, w.secure = u.Host, u.Scheme+"://"+u.Host, u.Scheme == "https"
 	}
@@ -110,7 +124,7 @@ func servewebNew(o servewebOpts) *serveWeb {
 // handles reports whether path is one of the web routes.
 func (w *serveWeb) handles(path string) bool {
 	switch {
-	case path == "/login", strings.HasPrefix(path, "/login/"), path == "/events", path == "/usage", strings.HasPrefix(path, "/static/"), strings.HasPrefix(path, "/p/"):
+	case path == "/login", strings.HasPrefix(path, "/login/"), path == "/events", path == webPTYRoute, path == "/usage", strings.HasPrefix(path, "/static/"), strings.HasPrefix(path, "/p/"):
 		return true
 	case strings.HasPrefix(path, "/w/"):
 		return w.Write
@@ -174,6 +188,10 @@ func (w *serveWeb) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	key, sess, ok := w.authed(r)
 	if !ok {
 		w.text(rw, r, route, http.StatusUnauthorized, "unauthorized: log in at /login")
+		return
+	}
+	if route == webPTYRoute && r.Method == http.MethodGet {
+		w.ptyRoute(rw, r, sess)
 		return
 	}
 	w.read(rw, r, route, key, sess)

@@ -27,22 +27,7 @@ func (m SettingsModel) View() string {
 	if w <= 0 {
 		w = defaultWidth
 	}
-	var lines []string
-	cursorLine, group := 0, ""
-	for i, r := range m.rows {
-		if g := settingsGroup(r.Key); g != group {
-			group = g
-			lines = append(lines, "["+group+"]")
-		}
-		mark := "  "
-		if i == m.cursor {
-			mark, cursorLine = "> ", len(lines)
-		}
-		lines = append(lines, fmt.Sprintf("%s%s = %s  (%s)", mark, cleanLine(r.Key, 40), cleanLine(r.Value, 60), cleanLine(r.Source, 10)))
-		if r.Refused != "" {
-			lines = append(lines, "    repository value refused: "+cleanLine(r.Refused, 160))
-		}
-	}
+	lines, cursorLine := m.lines()
 	head := "SETTINGS"
 	if m.readOnly != "" {
 		head += " (read-only: " + cleanLine(m.readOnly, 80) + ")"
@@ -68,13 +53,53 @@ func (m SettingsModel) View() string {
 	return strings.Join(out, "\n")
 }
 
+// lines is the keys grouped by section, then the auto-skill switches, and
+// the line the cursor is on.
+func (m SettingsModel) lines() (lines []string, cursorLine int) {
+	group := ""
+	for i, r := range m.rows {
+		if g := settingsGroup(r.Key); g != group {
+			group = g
+			lines = append(lines, "["+group+"]")
+		}
+		mark := "  "
+		if i == m.cursor {
+			mark, cursorLine = "> ", len(lines)
+		}
+		lines = append(lines, fmt.Sprintf("%s%s = %s  (%s)", mark, cleanLine(r.Key, 40), cleanLine(r.Value, 60), cleanLine(r.Source, 10)))
+		if r.Refused != "" {
+			lines = append(lines, "    repository value refused: "+cleanLine(r.Refused, 160))
+		}
+	}
+	if len(m.auto) > 0 {
+		lines = append(lines, "[agents run a skill before submitting]")
+	}
+	for i, a := range m.auto {
+		mark := "  "
+		if len(m.rows)+i == m.cursor {
+			mark, cursorLine = "> ", len(lines)
+		}
+		lines = append(lines, fmt.Sprintf("%s%s  %s  %s", mark, cleanLine(a.Repo, 50), cleanLine(a.Skill, 30), onOff(a.On)))
+	}
+	return lines, cursorLine
+}
+
+// cursorLabel names what the cursor is on, for the confirmation.
+func (m SettingsModel) cursorLabel() string {
+	if a, ok := m.autoRow(); ok {
+		return cleanLine(a.Repo, 20) + " " + cleanLine(a.Skill, 20)
+	}
+	r, _ := m.row()
+	return cleanLine(r.Key, 30)
+}
+
 func (m SettingsModel) status() string {
 	r, _ := m.row()
 	switch {
 	case m.typing:
 		return cleanLine(r.Key, 40) + " = " + cleanLine(m.input, 120) + "_"
 	case m.asking:
-		return "y sets " + cleanLine(r.Key, 30) + " = " + cutValue(m.input) + ", any key cancels. " + cleanLine(m.notice, 80)
+		return "y sets " + m.cursorLabel() + " = " + cutValue(m.input) + ", any key cancels. " + cleanLine(m.notice, 80)
 	case m.notice != "":
 		return cleanLine(m.notice, 200)
 	}

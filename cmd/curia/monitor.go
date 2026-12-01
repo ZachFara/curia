@@ -48,6 +48,7 @@ var monitorJobs = []monitorJob{
 	{"fire schedules", (*monitorEnv).fireSchedules},
 	{"auto-spawn", (*monitorEnv).autoSpawn},
 	{"auto-continue", (*monitorEnv).autoContinue},
+	{"flush messages", (*monitorEnv).flushMessages},
 	{"pr watch", (*monitorEnv).prWatch},
 	{"sync cairn", (*monitorEnv).cairnSync},
 	{"write cairn status", (*monitorEnv).cairnWriteStatus},
@@ -184,10 +185,19 @@ func (e *monitorEnv) pruneResources(ctx context.Context) error {
 	return nil
 }
 
+// monitorJobLimit is the deadline of one job. The Cairn sync makes one CLI call per issue and keeps its own
+// cairnLimit; under the shared 20 seconds it was killed before its closing pass, so Done issues never closed (MIT-526).
+func monitorJobLimit(j monitorJob) time.Duration {
+	if j.name == "sync cairn" {
+		return cairnLimit
+	}
+	return monitorJobTimeout
+}
+
 // tick runs every job once.
 func (e *monitorEnv) tick(ctx context.Context) {
 	for _, j := range monitorJobs {
-		jctx, cancel := context.WithTimeout(ctx, monitorJobTimeout)
+		jctx, cancel := context.WithTimeout(ctx, monitorJobLimit(j))
 		if err := j.run(e, jctx); err != nil && ctx.Err() == nil {
 			e.log.Warn("monitor: job failed", "job", j.name, "err", sanitize.Line(err.Error(), 300))
 		}
@@ -256,7 +266,7 @@ func takeMonitorLock(path string) (lock monitorLock, held bool, err error) {
 	}
 	if err = f.Truncate(0); err == nil {
 		exe, _ := os.Executable()
-		_, err = f.WriteAt([]byte(strconv.Itoa(os.Getpid())+"\n"+exe+"\n"), 0)
+		_, err = f.WriteAt([]byte(strconv.Itoa(os.Getpid())+"\n"+exe+"\n"+buildStamp+"\n"), 0)
 	}
 	if err != nil {
 		_ = f.Close()
@@ -267,22 +277,23 @@ func takeMonitorLock(path string) (lock monitorLock, held bool, err error) {
 
 // monitorRunning reports whether a monitor holds the lock, and its pid.
 func monitorRunning(path string) (running bool, pid int) {
-	running, pid, _ = monitorHolder(path)
+	running, pid, _, _ = monitorHolder(path)
 	return running, pid
 }
 
 // monitorHolder reports whether a monitor holds the lock, the pid the file
 // names (an integer above 1; anything else is 0) and the binary path it
-// recorded. It only reads: a shared, non-blocking lock attempt that is
+// recorded and the build stamp it recorded (empty for a monitor of a build
+// that did not record one). It only reads: a shared, non-blocking lock attempt that is
 // released at once.
-func monitorHolder(path string) (running bool, pid int, exe string) {
+func monitorHolder(path string) (running bool, pid int, exe, build string) {
 	f, err := os.Open(filepath.Clean(path))
 	if err != nil {
-		return false, 0, ""
+		return false, 0, "", ""
 	}
 	defer func() { _ = f.Close() }()
 	if err = syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); err == nil || !errors.Is(err, syscall.EWOULDBLOCK) {
-		return false, 0, ""
+		return false, 0, "", ""
 	}
 	b := make([]byte, 4096)
 	n, _ := f.Read(b)
@@ -290,8 +301,9 @@ func monitorHolder(path string) (running bool, pid int, exe string) {
 	if p, perr := strconv.Atoi(strings.TrimSpace(first)); perr == nil && p > 1 {
 		pid = p
 	}
-	exe, _, _ = strings.Cut(rest, "\n")
-	return true, pid, exe
+	exe, rest, _ = strings.Cut(rest, "\n")
+	build, _, _ = strings.Cut(rest, "\n")
+	return true, pid, exe, build
 }
 
 // monitorProcArgs is the full command line of process pid (`ps -p pid -o
@@ -330,7 +342,7 @@ func isMonitorProcess(pid int, exe string) bool {
 // happened and an error when a monitor runs and was not stopped.
 func stopMonitor(cfg config.Config) (string, error) {
 	path := monitorLockPath(cfg)
-	running, pid, exe := monitorHolder(path)
+	running, pid, exe, _ := monitorHolder(path)
 	if !running {
 		return "monitor: not running", nil
 	}
@@ -425,11 +437,27 @@ func runMonitorStart(cmd *cobra.Command, _ []string) error {
 	if monitorForeground {
 		return runMonitorLoop(cmd.Context(), cfg, say)
 	}
-	if running, pid := monitorRunning(monitorLockPath(cfg)); running {
-		say("monitor: already running%s", pidNote(pid))
-		return nil
+	return monitorAutostart(cfg, say)
+}
+
+// monitorAutostart starts the detached monitor unless one already holds the lock; say reports which.
+// A monitor of another build (an older one, or one that recorded none) is stopped first and replaced
+// once (MIT-546); one that cannot be stopped safely keeps running. The tmux attach line and curia
+// serve both start the monitor through it.
+func monitorAutostart(cfg config.Config, say func(string, ...any)) error {
+	if running, pid, _, build := monitorHolder(monitorLockPath(cfg)); running {
+		if build == buildStamp {
+			say("monitor: already running%s", pidNote(pid))
+			return nil
+		}
+		line, err := stopMonitor(cfg)
+		if err != nil {
+			say("monitor: running another build%s and not restarted: %v", pidNote(pid), err)
+			return nil
+		}
+		say("monitor: another build%s; %s", pidNote(pid), line)
 	}
-	if err = monitorSpawn(); err != nil {
+	if err := monitorSpawn(); err != nil {
 		return fmt.Errorf("monitor: could not start: %w", err)
 	}
 	say("monitor: started")
@@ -479,15 +507,12 @@ func runMonitorLoop(ctx context.Context, cfg config.Config, say func(string, ...
 	}
 	monitorLoopEnv(env)
 	logger.Info("monitor: started", "pid", os.Getpid(), "interval", cfg.Resources.Interval.String())
-	tick := time.NewTicker(cfg.Resources.Interval)
-	defer tick.Stop()
 	for {
 		env.tick(ctx)
-		select {
-		case <-ctx.Done():
+		env.waitTick(ctx, cfg.Resources.Interval, monitorFastRecheck)
+		if ctx.Err() != nil {
 			logger.Info("monitor: stopping")
 			return nil
-		case <-tick.C:
 		}
 	}
 }

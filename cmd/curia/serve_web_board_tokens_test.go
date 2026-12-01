@@ -33,7 +33,7 @@ func TestServewebBoardTokensDashAndSort(t *testing.T) {
 	}
 	cookie := f.login(f.device("phone"))
 	tab := servewebGet(t, f, cookie, "/board?view=table")
-	if !strings.Contains(tab, "1.5k tok") || !strings.Contains(tab, `<td class="n">—</td>`) {
+	if !strings.Contains(tab, "1.5k tok") || !strings.Contains(tab, `<td class="n z">–</td>`) {
 		t.Error("table lacks tokens for the task with a transcript or a dash for the other")
 	}
 	if !strings.Contains(tab, "sort=tokens") {
