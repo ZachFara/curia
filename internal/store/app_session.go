@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"time"
 
 	"github.com/ZachFara/curia/internal/model"
@@ -46,6 +48,24 @@ func (s *Store) SetAppIdle(ctx context.Context, id string) error {
 	if _, err := s.db.ExecContext(ctx, `UPDATE sessions SET state = ? WHERE id = ? AND kind = 'app' AND state = ?`,
 		model.StateIdle, id, model.StateWorking); err != nil {
 		return fail("mark idle", id, err)
+	}
+	return nil
+}
+
+// SessionEffort is the effort app session id runs with ("" is claude's default, also for an unknown session).
+func (s *Store) SessionEffort(ctx context.Context, id string) (string, error) {
+	var e string
+	err := s.db.QueryRowContext(ctx, `SELECT effort FROM sessions WHERE id = ?`, id).Scan(&e)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", fail("read effort of", id, err)
+	}
+	return e, nil
+}
+
+// SetSessionEffort records the effort of session id, so a resumed process runs with it again.
+func (s *Store) SetSessionEffort(ctx context.Context, id, effort string) error {
+	if _, err := s.db.ExecContext(ctx, `UPDATE sessions SET effort = ? WHERE id = ?`, effort, id); err != nil {
+		return fail("set effort of", id, err)
 	}
 	return nil
 }

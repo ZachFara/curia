@@ -14,6 +14,7 @@ import (
 	"github.com/ZachFara/curia/internal/model"
 	"github.com/ZachFara/curia/internal/review"
 	"github.com/ZachFara/curia/internal/store"
+	"github.com/ZachFara/curia/internal/ui"
 )
 
 // The data of the PRs screen, for the web page and the tmux UI alike: each
@@ -48,10 +49,37 @@ func prsFetchAll(ctx context.Context, repos []string, now time.Time) []webPRRepo
 
 // prsWarm reads every repository's pull requests once, so the first open of the PRs screen is cached.
 func prsWarm(ctx context.Context, st *store.Store) {
+	var wg sync.WaitGroup
+	wg.Go(func() { _, _ = webTaskCosts(ctx, st, clock()) })
 	if repos, err := prsRepos(ctx, st); err == nil {
 		prsFetchAll(ctx, repos, clock())
-		_, _ = webTaskCosts(ctx, st, clock())
 	}
+	wg.Wait()
+}
+
+// prsFetchNow is each repository's cached pull requests without waiting for gh: one never read
+// starts its read in the background and shows a note, and the page reloads itself until it is there.
+// The reads are detached from the request (context.Background): they outlive it.
+func prsFetchNow(repos []string, now time.Time) (out []webPRRepo, loading bool) {
+	for _, r := range repos {
+		e, ok := webPRsCached(r)
+		if !ok || now.Sub(e.at) >= webPRsTTL {
+			webPRsRefresh(context.Background(), r)
+		}
+		if !ok {
+			out, loading = append(out, webPRRepo{Repo: servewebText(filepath.Base(r), 120), Path: r, Note: "Loading pull requests…"}), true
+			continue
+		}
+		out = append(out, e.repo)
+	}
+	return out, loading
+}
+
+// webPRsCached is repo's cache entry, if it has one.
+func webPRsCached(repo string) (webPRCached, bool) {
+	v, _ := webPRsCache.Load(repo)
+	e, ok := v.(webPRCached)
+	return e, ok
 }
 
 // prsPair is one waiting review and its task.
@@ -123,6 +151,26 @@ type webPRRepo struct {
 	ChecksNote   string // the list is shown but the checks could not be read
 	ChecksDetail string // the raw error behind ChecksNote
 	Open, Done   []webPR
+	// ShowReview, ShowChecks and ShowCost: the column has a value in some row (webPRsColumns).
+	ShowReview, ShowChecks, ShowCost bool
+}
+
+// webPRsByNumber orders pull requests newest first.
+func webPRsByNumber(a, b webPR) int { return cmp.Compare(b.Number, a.Number) }
+
+// webPRsColumns sets which of a repository's optional columns some row fills; an empty column is hidden.
+// Review and Summary hold ui.Cell's dash for an empty value.
+func webPRsColumns(r *webPRRepo) {
+	dash := ui.Cell("")
+	for _, rows := range [][]webPR{r.Open, r.Done} {
+		for _, p := range rows {
+			r.ShowReview = r.ShowReview || p.Review != dash
+			r.ShowCost = r.ShowCost || p.Cost != ""
+		}
+	}
+	for _, p := range r.Open { // only open rows have checks
+		r.ShowChecks = r.ShowChecks || p.Summary != dash
+	}
 }
 
 type webPRCached struct {
@@ -230,6 +278,8 @@ func webPRsFetch(ctx context.Context, repo string) webPRRepo {
 	}
 	slices.SortStableFunc(out.Done, func(a, b webPR) int { return cmp.Compare(b.updated, a.updated) })
 	out.Open, out.Done = out.Open[:min(len(out.Open), webPRsPerRepo)], out.Done[:min(len(out.Done), webPRsPerRepo)]
+	slices.SortFunc(out.Open, webPRsByNumber)
+	slices.SortFunc(out.Done, webPRsByNumber)
 	if len(out.Open) > 0 {
 		webPRsChecks(ctx, repo, &out)
 	}

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -81,6 +82,29 @@ func (w *serveWeb) heldPanes(key [32]byte, now time.Time) map[string]string {
 	return panes
 }
 
+// dropHeld drops one held action of this session and goes back to where it was asked.
+func (w *serveWeb) dropHeld(rw http.ResponseWriter, r *http.Request, route string, key [32]byte, c *webCtx) {
+	back := "/"
+	if h, found := w.release(key, r.PostForm.Get("id"), c.Now); found {
+		back = h.Back
+	}
+	rw.Header().Set("Location", back)
+	w.reply(rw, r, route, http.StatusSeeOther, "", nil)
+}
+
+// heldFor is the latest live held action of this session on a screen: its id and text.
+func (w *serveWeb) heldFor(key [32]byte, screen string, now time.Time) (id, text string, ok bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var exp time.Time
+	for k, h := range w.held {
+		if h.Session == key && h.Screen == screen && now.Before(h.Exp) && h.Exp.After(exp) {
+			id, text, exp, ok = k, h.Text, h.Exp, true
+		}
+	}
+	return
+}
+
 // release removes and returns a live held action of this session.
 func (w *serveWeb) release(key [32]byte, id string, now time.Time) (webHeldAction, bool) {
 	w.mu.Lock()
@@ -107,6 +131,10 @@ func (w *serveWeb) heldRoute(rw http.ResponseWriter, r *http.Request, route stri
 	c.Key = key
 	if route == "/w/confirm" {
 		w.confirmHeld(rw, r, route, key, c)
+		return
+	}
+	if route == "/w/cancel" { // drops a held action: the inline confirm's Cancel
+		w.dropHeld(rw, r, route, key, c)
 		return
 	}
 	name, act, _ := strings.Cut(strings.TrimPrefix(route, "/w/"), "/")
@@ -137,12 +165,15 @@ func (w *serveWeb) heldRoute(rw http.ResponseWriter, r *http.Request, route stri
 		w.reply(rw, r, route, http.StatusSeeOther, "", nil)
 		return
 	}
-	w.heldPage(rw, r, route, s, c, id, servewebText(text, 400), back)
+	w.heldPage(rw, r, route, s, c, id, servewebText(text, 400), back, name == "endsession" && w.endWorking(c, r.PostForm))
 }
 
 // heldPage answers a held write with its confirmation page.
-func (w *serveWeb) heldPage(rw http.ResponseWriter, r *http.Request, route string, s *webScreen, c *webCtx, id, text, back string) {
-	v := w.view(s, c, struct{ ID, Text, Back string }{id, text, back})
+func (w *serveWeb) heldPage(rw http.ResponseWriter, r *http.Request, route string, s *webScreen, c *webCtx, id, text, back string, anyway bool) {
+	v := w.view(s, c, struct {
+		ID, Text, Back string
+		Anyway         bool // the confirm page offers End anyway (a working session)
+	}{id, text, back, anyway})
 	v.Title, v.Head = "Confirm", w.head(c)
 	var buf bytes.Buffer
 	if err := webHeldTmpl().ExecuteTemplate(&buf, "layout", v); err != nil {
@@ -153,15 +184,25 @@ func (w *serveWeb) heldPage(rw http.ResponseWriter, r *http.Request, route strin
 	w.reply(rw, r, route, http.StatusOK, "text/html; charset=utf-8", buf.Bytes())
 }
 
+// webSettingsBack is the one back target a settings form may name: its own category.
+var webSettingsBack = regexp.MustCompile(`^/settings\?cat=[a-z0-9-]+$`)
+
+// webCodeBack is the one back target an End form may name: a Code session page.
+var webCodeBack = regexp.MustCompile(`^/code/[A-Za-z0-9._~%-]+$`)
+
 // webHeldBack is where a held write returns: the screen; "/prs" when the PRs
 // screen's own buttons ask; a Code session's page for a form naming its
 // session; else "/" for a screen with a path parameter. No other target is used.
 func webHeldBack(path string, f url.Values) string {
 	switch {
-	case f.Get("back") == "/prs" || (path == "/timeline" && f.Get("back") == "/sessions"):
+	case f.Get("back") == "/prs" || f.Get("back") == "/inbox" || ((path == "/timeline" || path == "/endsession/{id}") && f.Get("back") == "/sessions"):
+		return f.Get("back")
+	case path == "/settings" && webSettingsBack.MatchString(f.Get("back")):
 		return f.Get("back")
 	case !strings.Contains(path, "{"):
 		return path
+	case path == "/endsession/{id}" && webCodeBack.MatchString(f.Get("back")):
+		return f.Get("back")
 	case path == "/code/{id}" && f.Get("session") != "":
 		return "/code/" + url.PathEscape(f.Get("session"))
 	}
@@ -173,6 +214,9 @@ func (w *serveWeb) confirmHeld(rw http.ResponseWriter, r *http.Request, route st
 	back, result, detail := "/", "that action is not waiting for a confirmation", ""
 	if ok {
 		back = h.Back
+		if h.Screen == "endsession" && r.PostForm.Get("force") == "1" { // the End anyway button
+			h.Form.Set("force", "1")
+		}
 		wr := w.reg.byName(h.Screen).Writes[h.Action]
 		out, err := wr.Run(w, c, h.Form)
 		result = servewebText(out, 300)

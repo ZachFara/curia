@@ -9,6 +9,7 @@ import (
 )
 
 func TestResourceSamplesLatestPerSession(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -33,6 +34,7 @@ func TestResourceSamplesLatestPerSession(t *testing.T) {
 // TestPruneResources: age and the row cap both delete, and AddResourceSamples itself never deletes (the
 // cap check is off the insert's path).
 func TestPruneResources(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -78,6 +80,7 @@ func resourceRows(t *testing.T, path string) int {
 }
 
 func TestContainersReplacedWholeAndVMKept(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	at := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
@@ -97,6 +100,7 @@ func TestContainersReplacedWholeAndVMKept(t *testing.T) {
 }
 
 func TestDockerVMKeptOffTheSessionSamples(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	at := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)

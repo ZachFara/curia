@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/ZachFara/curia/internal/model"
 	"github.com/ZachFara/curia/internal/sanitize"
@@ -42,6 +43,7 @@ type CairnIssue struct {
 	Points                  *float64 // nil when Cairn has none
 	Status                  string   // Cairn's status name, "" when the CLI gave none
 	Archived                bool
+	UpdatedAt               time.Time // Cairn's updated_at, zero when the CLI gave none
 }
 
 // Closed reports whether Cairn has closed the issue: Done, Canceled, Duplicate or archived. Cairn closing wins over Curia.
@@ -57,9 +59,9 @@ func (c CairnIssue) Stored() model.TaskStatus {
 		return model.TaskDropped
 	case c.Status == "Done":
 		return model.TaskDone
-	case slices.Contains([]string{"Next", "Reminder", "In Progress", "Delegated", "In Review"}, c.Status):
+	case slices.Contains([]string{"Next", "Todo", "Reminder", "In Progress", "Delegated", "In Review"}, c.Status):
 		return model.TaskReady
-	case slices.Contains([]string{"Backlog", "Inbox", "Someday", "Consideration", "Todo"}, c.Status):
+	case slices.Contains([]string{"Backlog", "Inbox", "Someday", "Consideration"}, c.Status):
 		return model.TaskBacklog
 	}
 	return ""
@@ -95,20 +97,21 @@ func contains(l []string, s string) bool {
 // ParseCairnIssue reads `issue get` output.
 func ParseCairnIssue(data []byte) (CairnIssue, error) {
 	var w struct {
-		ID          int64    `json:"id"`
-		Key         string   `json:"key"`
-		Title       string   `json:"title"`
-		Description string   `json:"description"`
-		Priority    int      `json:"priority"`
-		Labels      []string `json:"labels"`
-		Points      *float64 `json:"points"`
-		Status      string   `json:"status"`
-		ArchivedAt  *string  `json:"archived_at"`
+		ID          int64     `json:"id"`
+		Key         string    `json:"key"`
+		Title       string    `json:"title"`
+		Description string    `json:"description"`
+		Priority    int       `json:"priority"`
+		Labels      []string  `json:"labels"`
+		Points      *float64  `json:"points"`
+		Status      string    `json:"status"`
+		ArchivedAt  *string   `json:"archived_at"`
+		UpdatedAt   time.Time `json:"updated_at"`
 	}
 	if len(data) > CairnMaxOutput || json.Unmarshal(data, &w) != nil {
 		return CairnIssue{}, errCairn
 	}
-	return CairnIssue{ID: w.ID, Key: w.Key, Title: w.Title, Description: w.Description, Priority: w.Priority, Labels: w.Labels, Points: w.Points, Status: w.Status, Archived: w.ArchivedAt != nil}, nil
+	return CairnIssue{ID: w.ID, Key: w.Key, Title: w.Title, Description: w.Description, Priority: w.Priority, Labels: w.Labels, Points: w.Points, Status: w.Status, Archived: w.ArchivedAt != nil, UpdatedAt: w.UpdatedAt}, nil
 }
 
 // ParseCairnBlocks returns the [from, to] issue ids of the "blocks" relations in `api call relations_for_issue` output.

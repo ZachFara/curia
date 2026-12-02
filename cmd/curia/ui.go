@@ -46,7 +46,7 @@ func init() {
 			"inside an agent session), i a read-only detail of the session (curia show),\n" +
 			"t opens\n" +
 			"the task board (n there spawns a task), / filters on repo, branch, last\n" +
-			"update and member name, x then y kills the pane, q or Esc quits. From 100\n" +
+			"update and member name, x then y stops Claude (the pane stays), q or Esc quits. From 100\n" +
 			"columns COST and CACHE show each session's cost and prompt cache; b sorts\n" +
 			"by burn (dollars an hour) and back, and the status line shows a usage\n" +
 			"limit warning or, on the API, the spend projected for the next two hours.\n" +
@@ -206,6 +206,12 @@ func (s storeSource) Sessions(ctx context.Context) ([]model.Session, error) {
 		return nil, err
 	}
 	return fleet.RecentFirst(sessions), nil
+}
+
+// EndSession marks a session ended after the dashboard's x stopped Claude in its pane (the pane stays, so no hook says so).
+func (s storeSource) EndSession(ctx context.Context, id string) error {
+	_, err := s.st.MarkSessionEnded(ctx, id, "stopped_by_owner", clock())
+	return err
 }
 
 // OpenDecisions expires the assume tickets that are due, then counts the

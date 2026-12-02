@@ -11,7 +11,7 @@ Design in decision 0045. Code lives in `cmd/curia/serve_web*.go` (package main) 
 | Session zoom | `/session/{id}` | W3 | state and agent settings, tasks as a kanban (ready, running, done), its decisions, recent transcript, sub-agents | assign a task, send a message, answer a ticket |
 | Review | `/review` (queue) and `/review/{id}` (one review) | W4 | the review queue; one review's pull request CI checks (ciwatch style), diff, comments | comment, approve, request changes |
 | Charts | `/charts` | W5 | cost and time histograms as server-drawn SVG | none |
-| Timeline | `/timeline` | W6 | lanes (one per task, and per session without a task) of working, waiting and idle bars from `curia time`, ticket and review markers, a now line, grouped by derived status (`?since=6h`, `24h`, `7d`); a text table and the event table below | none |
+| Timeline | `/timeline` | W6 | lanes (one per task, and per session without a task) of working, waiting and idle bars from `curia time`, ticket and review markers, a now line, grouped by derived status (`?since=1h`, `6h`, `24h`, `7d`); a text table and the event table below | none |
 | Board | `/board` | existing | backlog, ready, dropped (100 cards a column) | move a task, spawn a ready task |
 | Decisions | `/decisions` | existing | decision log and open tickets | answer a ticket |
 | Settings | `/settings` | existing | values, `(set)` for paths and commands | change an allowed key |

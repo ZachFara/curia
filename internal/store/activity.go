@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ZachFara/curia/internal/model"
@@ -21,6 +22,49 @@ import (
 // backgroundTaskId, a Stop's background_tasks ids, and the first 400 bytes
 // of a prompt (a task notification names its id there). Nothing is written.
 func (s *Store) ActivityEvents(ctx context.Context, since time.Time, sessionID string) (map[string][]usage.ActivityEvent, error) {
+	c := &s.activity
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var minID int64
+	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(min(id), 0) FROM events`).Scan(&minID); err != nil {
+		return nil, fmt.Errorf("store: read activity events: %w", err)
+	}
+	// An earlier since than the cache holds, or a prune (the oldest id moved), starts it over.
+	if !c.loaded || since.Before(c.since) || minID > c.minID {
+		c.rows, c.lastID, c.since, c.minID, c.loaded = nil, 0, since, minID, true
+	}
+	if err := s.readActivityEvents(ctx, c); err != nil {
+		c.loaded = false
+		return nil, err
+	}
+	out := map[string][]usage.ActivityEvent{}
+	for _, r := range c.rows {
+		if (sessionID == "" || r.session == sessionID) && !r.ev.At.Before(since) {
+			out[r.session] = append(out[r.session], r.ev)
+		}
+	}
+	return out, nil
+}
+
+// activityCache is the extracted events a Store has read so far: rows with
+// id above lastID are still to read. shortcut: it only grows until a prune
+// moves the oldest id, then it is read again.
+type activityCache struct {
+	mu     sync.Mutex
+	loaded bool
+	since  time.Time
+	minID  int64
+	lastID int64
+	rows   []activityRow
+}
+
+type activityRow struct {
+	session string
+	ev      usage.ActivityEvent
+}
+
+// readActivityEvents appends to c the events newer than c.lastID and not before c.since.
+func (s *Store) readActivityEvents(ctx context.Context, c *activityCache) error {
 	// p is the payload when it is JSON, else NULL (every json_ call on NULL
 	// is NULL). Every field is typed and bounded here: a hostile value of
 	// another type or length reads as absent.
@@ -39,29 +83,30 @@ func (s *Store) ActivityEvents(ctx context.Context, since time.Time, sessionID s
   CASE WHEN kind = ?4 AND json_type(p, '$.prompt') = 'text' THEN substr(json_extract(p, '$.prompt'), 1, 400) END,
   CASE WHEN kind = ?11 OR (kind = ?10 AND COALESCE(json_extract(p, '$.reason'), '') NOT LIKE 'Exit code %') OR (kind = ?2 AND json_type(p, '$.tool_response.interrupted') = 'true') THEN 1 ELSE 0 END,
   CASE WHEN json_type(p, '$.agent_id') = 'text' AND length(json_extract(p, '$.agent_id')) <= 64 THEN json_extract(p, '$.agent_id') END,
-  CASE WHEN kind = ?7 AND json_type(p, '$.notification_type') = 'text' THEN substr(json_extract(p, '$.notification_type'), 1, 40) END
+  COALESCE(CASE WHEN kind = ?7 AND json_type(p, '$.notification_type') = 'text' THEN substr(json_extract(p, '$.notification_type'), 1, 40) END, CASE WHEN kind = ?10 AND json_type(p, '$.reason') = 'text' THEN substr(json_extract(p, '$.reason'), 1, 100) END),
+  id
 FROM (SELECT session_id, kind, at, id, CASE WHEN json_valid(payload) THEN payload END AS p FROM events
-      WHERE at >= ?5 AND kind IN (?6, ?4, ?1, ?2, ?7, ?3, ?8, ?10, ?11) AND (?9 = '' OR session_id = ?9))
-ORDER BY session_id, id`,
-		model.PreToolUse, model.PostToolUse, model.Stop, model.UserPromptSubmit, formatTime(since),
-		model.SessionStart, model.Notification, model.SessionEnd, sessionID,
+      WHERE id > ?9 AND at >= ?5 AND kind IN (?6, ?4, ?1, ?2, ?7, ?3, ?8, ?10, ?11))
+ORDER BY id`,
+		model.PreToolUse, model.PostToolUse, model.Stop, model.UserPromptSubmit, formatTime(c.since),
+		model.SessionStart, model.Notification, model.SessionEnd, c.lastID,
 		model.PostToolUseFailure, model.StopFailure)
 	if err != nil {
-		return nil, fmt.Errorf("store: read activity events: %w", err)
+		return fmt.Errorf("store: read activity events: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
-	out := map[string][]usage.ActivityEvent{}
 	for rows.Next() {
 		var id, kind, at string
+		var rowID int64
 		var tool, cmd, use, task, listed, prompt any
 		var bg, intr int
 		var agent, note any
-		if err = rows.Scan(&id, &kind, &at, &tool, &cmd, &bg, &use, &task, &listed, &prompt, &intr, &agent, &note); err != nil {
-			return nil, fmt.Errorf("store: read activity events: %w", err)
+		if err = rows.Scan(&id, &kind, &at, &tool, &cmd, &bg, &use, &task, &listed, &prompt, &intr, &agent, &note, &rowID); err != nil {
+			return fmt.Errorf("store: read activity events: %w", err)
 		}
 		t, perr := time.Parse(timeLayout, at)
 		if perr != nil {
-			return nil, fmt.Errorf("store: read activity events: %w", perr)
+			return fmt.Errorf("store: read activity events: %w", perr)
 		}
 		ev := usage.ActivityEvent{Kind: model.EventKind(kind), At: t, Background: bg == 1, Interrupted: intr == 1}
 		ev.Tool, _ = tool.(string)
@@ -77,12 +122,12 @@ ORDER BY session_id, id`,
 				ev.Listed = strings.Split(l, "\x1f")
 			}
 		}
-		out[id] = append(out[id], ev)
+		c.rows, c.lastID = append(c.rows, activityRow{id, ev}), rowID
 	}
 	if err = rows.Err(); err != nil {
-		return nil, fmt.Errorf("store: read activity events: %w", err)
+		return fmt.Errorf("store: read activity events: %w", err)
 	}
-	return out, nil
+	return nil
 }
 
 // ActivityAsks returns each session's blocking decisions and pending reviews

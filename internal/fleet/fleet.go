@@ -274,13 +274,16 @@ func Next(s []model.Session) (model.Session, bool) {
 	return model.Session{}, false
 }
 
-// RecentFirst is the dashboard's order: the sessions that need the user (the
-// groups Next jumps to) keep Rank's order, and the rest follow newest
-// UpdatedAt first. Rank itself, and so curia ls and curia next, is unchanged.
+// RecentFirst is the dashboard's order: the sessions waiting on an answer
+// (a decision, a prompt, a review) keep Rank's order at the top, and the rest
+// follow newest UpdatedAt first. A finished turn you have not looked at is not
+// pinned: the owner wants the newest sessions on top, and pinning those put a
+// 14-hour-old idle session first (2026-12-01). Rank, and so curia ls and
+// curia next, is unchanged.
 func RecentFirst(s []model.Session) []model.Session {
 	out := Rank(s)
 	n := 0
-	for n < len(out) && group(out[n]) <= groupJump {
+	for n < len(out) && group(out[n]) < groupIdleUnseen {
 		n++
 	}
 	slices.SortStableFunc(out[n:], func(a, b model.Session) int { return b.UpdatedAt.Compare(a.UpdatedAt) })

@@ -6,6 +6,7 @@ import (
 )
 
 func TestSetupApprovalPerRepository(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := open(t, dbPath(t))
 	get := func(repo string) string {

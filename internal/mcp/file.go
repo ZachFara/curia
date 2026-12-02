@@ -21,7 +21,7 @@ const (
 	fileSchema      = `{"type":"object","required":["title","reason"],"properties":{"title":{"type":"string","maxLength":120},"body":{"type":"string","maxLength":49152},"reason":{"type":"string","maxLength":300}}}`
 
 	maxFileReason = 300 // characters
-	instrFiled    = "Filed. Do not start work on it: only the user can mark it ready or start it. Carry on with your own task."
+	instrFiled    = "Filed. Only the user can mark it ready or start it; do not begin it yourself unless the owner asked you to in chat, and then mark it running with update_task. Carry on with your own task."
 )
 
 func (t *tools) fileTool() Tool {

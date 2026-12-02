@@ -59,8 +59,8 @@ func TestActivityCommandByClass(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// agent: sa 120s, sb 40s = 160s; waiting 30s = 19%; wall: 0..120 union 50..90 = 120s.
-	for _, want := range []string{"waiting on me: 19% of 3m agent time (wall 2m)", "testing", "git", "waiting on me"} {
+	// agent: sa 90s, sb 40s = 130s; the 30s turn end is idle, not agent time; wall: 0..70, 100..120 and 50..90 = 110s.
+	for _, want := range []string{"waiting on me: 0% of 2m agent time (wall 2m)", "testing", "git", "waiting on me"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
@@ -77,10 +77,10 @@ func TestActivityCommandJSONByTypeAndFilters(t *testing.T) {
 	if err = json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatalf("%v in %q", err, out)
 	}
-	if got.AgentSecs != 160 || got.WallSecs != 120 || got.WaitShare == nil || got.ByClass["testing"] != 60 || got.ByClass["git"] != 40 {
+	if got.AgentSecs != 130 || got.WallSecs != 110 || got.WaitShare == nil || got.ByClass["testing"] != 60 || got.ByClass["git"] != 40 {
 		t.Errorf("report = %+v", got)
 	}
-	if len(got.Rows) != 2 || got.Rows[0].Key != "feat" || got.Rows[0].AgentSecs != 120 || got.Rows[1].Key != "untyped" || len(got.Sessions) != 2 {
+	if len(got.Rows) != 2 || got.Rows[0].Key != "feat" || got.Rows[0].AgentSecs != 90 || got.Rows[1].Key != "untyped" || len(got.Sessions) != 2 {
 		t.Errorf("rows = %+v", got.Rows)
 	}
 	activityFilters(t)
@@ -228,7 +228,7 @@ func TestActivityHostileRepositoryRulesCannotBreakTime(t *testing.T) {
 func TestConfigListShowsActivityKeys(t *testing.T) {
 	configTestEnv(t)
 	out := configRun(t, "list")
-	for _, k := range []string{"activity.idle_cap = 30m0s  (default)", "activity.rules = (0 entries)  (default)", "activity.task_types = (7 entries)  (default)"} {
+	for _, k := range []string{"activity.idle_cap = 15m0s  (default)", "activity.rules = (0 entries)  (default)", "activity.task_types = (7 entries)  (default)"} {
 		if !strings.Contains(out, k) {
 			t.Errorf("list lacks %q:\n%s", k, out)
 		}

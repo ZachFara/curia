@@ -10,7 +10,7 @@ struct LaunchError: Error { let message: String }
 final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, UNUserNotificationCenterDelegate {
     private let window = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
-        styleMask: [.titled, .closable, .miniaturizable, .resizable],
+        styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
         backing: .buffered, defer: false)
     private let webView = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
     private var origin: URL?  // the Curia UI's login URL; scheme, host and port decide "same origin"
@@ -23,12 +23,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         NSApp.mainMenu = makeMenu()
         webView.navigationDelegate = self
         webView.uiDelegate = self
+        webView.configuration.userContentController.add(self, name: "pickFolder")  // New session's "Choose a folder"
         webView.configuration.userContentController.add(self, name: "curia")  // {needs, title} from app.js
         UserDefaults.standard.register(defaults: ["notifications": true])
         UNUserNotificationCenter.current().delegate = self
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
         registerQuickSpeakHotKey()
         window.title = "Curia"
+        // No white title bar: the page runs to the top edge and the traffic lights sit over its sidebar
+        // (like VS Code or Obsidian). The page adds room for them when <html> has class mac-app.
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        webView.configuration.userContentController.addUserScript(WKUserScript(
+            source: "document.documentElement.classList.add('mac-app')", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         window.isReleasedWhenClosed = false
         window.contentView = webView
         window.center()  // the saved frame, when there is one, replaces this
@@ -92,6 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     // The web page posts {needs: Int, title: String[, path: String]} after each refresh: badge the Dock,
     // and notify when the count rises (the first post only sets the baseline).
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.name == "pickFolder" { return pickFolder() }
         guard let body = message.body as? [String: Any], let n = body["needs"] as? Int else { return }
         NSApp.dockTile.badgeLabel = n > 0 ? String(n) : nil
         let before = needs
@@ -103,6 +111,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         content.sound = .default
         content.userInfo = ["path": body["path"] as? String ?? "/sessions"]
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+    }
+
+    // The native folder panel; the chosen path goes back to the page's curiaFolder, JSON-encoded so no quoting can break it.
+    private func pickFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose"
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let path = panel.url?.path,
+                  let data = try? JSONSerialization.data(withJSONObject: [path]),
+                  let arr = String(data: data, encoding: .utf8) else { return }
+            self?.webView.evaluateJavaScript("curiaFolder(\(arr)[0])")
+        }
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,

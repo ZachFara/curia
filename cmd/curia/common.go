@@ -12,6 +12,7 @@ import (
 
 	"github.com/ZachFara/curia/internal/attention"
 	"github.com/ZachFara/curia/internal/config"
+	"github.com/ZachFara/curia/internal/deliver"
 	"github.com/ZachFara/curia/internal/fleet"
 	"github.com/ZachFara/curia/internal/model"
 	"github.com/ZachFara/curia/internal/store"
@@ -53,6 +54,7 @@ func openLog(path string) (*slog.Logger, func() error, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("open log: %w", err)
 	}
+	deliver.SetUnknownScreens(filepath.Join(filepath.Dir(p), "unknown-screens"))
 	return slog.New(slog.NewTextHandler(f, nil)), f.Close, nil
 }
 

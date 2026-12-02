@@ -1,0 +1,12 @@
+{{define "body"}}<div class="newsess"><form class="card" method="post" action="/code/start" data-newsess>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<h2>What do you want to work on?</h2>
+<div class="composer"><textarea name="text" rows="4" maxlength="2000" required placeholder="Describe a task or ask a question" aria-label="Task"></textarea>
+<div class="meta"><input class="chip" name="folder" required placeholder="/path/to/the/folder" aria-label="Folder" autocomplete="off"{{with .Data.Folders}} value="{{(index . 0).Path}}" title="{{(index . 0).Path}}"{{end}}>
+<span class="pick"><label for="ns-model">Model</label><select id="ns-model" name="model"><option value="">default</option>{{range .Data.Models}}<option>{{.}}</option>{{end}}</select></span>
+<span class="pick"><label for="ns-effort">Effort</label><select id="ns-effort" name="effort"><option value="">default</option>{{range .Data.Efforts}}<option>{{.}}</option>{{end}}</select></span>
+<button type="submit" class="primary">Start</button></div></div>
+<h3>Recent folders</h3>
+<ul class="folders">{{range $i, $f := .Data.Folders}}<li><button type="button" data-folder="{{$f.Path}}" title="{{$f.Path}}"{{if eq $i 0}} class="on" aria-pressed="true"{{else}} aria-pressed="false"{{end}}><b>{{$f.Name}}</b><span class="dim">{{$f.Parent}}</span>{{with $f.Age}}<span class="age dim">{{.}}</span>{{end}}</button></li>{{else}}<li class="dim">No recent folders yet.</li>{{end}}</ul>
+<button type="button" class="choose" data-choose>Choose a folder&hellip;</button>
+</form></div>{{end}}

@@ -6,7 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/ZachFara/curia/internal/latency"
 	"github.com/ZachFara/curia/internal/transcript"
 )
 
@@ -166,4 +168,65 @@ func TestChatMainHidesSidechain(t *testing.T) {
 	if err != nil || len(c.Entries) != 1 {
 		t.Errorf("entries = %+v, %v; want only the main line", c.Entries, err)
 	}
+}
+
+func TestChatMidTurnMessageShows(t *testing.T) {
+	fx := `{"type":"queue-operation","operation":"enqueue","content":"also check the survey"}
+{"type":"attachment","isSidechain":false,"timestamp":"2026-12-01T14:13:37.686Z","attachment":{"type":"queued_command","prompt":"also check the survey","commandMode":"prompt","origin":{"kind":"human"}}}
+{"type":"attachment","isSidechain":false,"attachment":{"type":"queued_command","prompt":"<task-notification>x</task-notification>","commandMode":"task-notification"}}
+{"type":"attachment","isSidechain":false,"attachment":{"type":"skill_listing","content":"skills"}}
+`
+	c, err := transcript.Chat(tempFile(t, []byte(fx)), 0, 10)
+	if err != nil || len(c.Entries) != 1 {
+		t.Fatalf("entries %+v, %v", c.Entries, err)
+	}
+	if e := c.Entries[0]; e.Kind != "user" || e.Text != "also check the survey" || e.At.IsZero() {
+		t.Errorf("mid-turn entry = %+v", e)
+	}
+}
+
+// chatImageFixture is `pairs` tool calls, each result a base64 screenshot of imgBytes.
+func chatImageFixture(pairs, imgBytes int) []byte {
+	img := strings.Repeat("A", imgBytes)
+	var b strings.Builder
+	for i := range pairs {
+		fmt.Fprintf(&b, `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t%d","name":"Shot","input":{}}]}}`+"\n", i)
+		fmt.Fprintf(&b, `{"type":"user","message":{"content":[{"tool_use_id":"t%d","type":"tool_result","content":[{"type":"image","source":{"type":"base64","data":"%s"}}]}]}}`+"\n", i, img)
+		fmt.Fprintf(&b, `{"type":"assistant","message":{"content":"done %d"}}`+"\n", i)
+	}
+	return []byte(b.String())
+}
+
+func TestChatSkipsImageLines(t *testing.T) {
+	p := tempFile(t, chatImageFixture(30, 1<<20)) // 30 MB of screenshots, 60 entries
+	w, err := transcript.Chat(p, 0, 40)
+	if err != nil || len(w.Entries) != 40 || w.Earlier == 0 {
+		t.Fatalf("first window = %d entries, earlier %d, %v", len(w.Entries), w.Earlier, err)
+	}
+	if w.Entries[39].Text != "done 29" || w.Entries[38].Tool != "Shot" || w.Entries[38].Result != "[image]" {
+		t.Errorf("tail = %+v, %+v", w.Entries[38], w.Entries[39])
+	}
+	w2, err := transcript.Chat(p, w.Earlier, 40)
+	if err != nil || len(w2.Entries) != 20 || w2.Entries[19].Text != "done 9" || w2.Earlier != 0 {
+		t.Fatalf("earlier window = %d entries, earlier %d, %v", len(w2.Entries), w2.Earlier, err)
+	}
+}
+
+func TestChatFirstWindowLatency(t *testing.T) {
+	if testing.Short() {
+		t.Skip("50 MB fixture")
+	}
+	p := tempFile(t, chatImageFixture(25, 2<<20))
+	// D-48: 1.5 s is the budget under -race, which every make and CI run uses (0.3 s without it).
+	// One read per batch: each sample scans the whole 50 MB file.
+	latency.Gate(t, "first chat window of a 50 MB transcript", 1500*time.Millisecond, func() time.Duration {
+		start := time.Now()
+		w, err := transcript.Chat(p, 0, 40)
+		if err != nil || len(w.Entries) != 40 {
+			t.Fatalf("window = %d entries, %v", len(w.Entries), err)
+		}
+		d := time.Since(start)
+		t.Logf("first window: %v", d)
+		return d
+	})
 }

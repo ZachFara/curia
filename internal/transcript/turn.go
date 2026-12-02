@@ -1,9 +1,6 @@
 package transcript
 
-import (
-	"bytes"
-	"encoding/json"
-)
+import "encoding/json"
 
 // CalledThisTurn reports whether the assistant called the tool named tool
 // since the user's last prompt, reading the same bounded window Chat does. A
@@ -11,12 +8,13 @@ import (
 // tool results. It errs towards true: a missing file, an unreadable one, or
 // a window that cut the turn's start report only what they can see.
 func CalledThisTurn(path, tool string) bool {
-	data, _, err := chatRead(path, 0)
+	lines, err := chatRead(path, 0)
 	if err != nil {
 		return true
 	}
 	called := false
-	for _, l := range bytes.Split(data, []byte("\n")) {
+	for _, rl := range lines {
+		l := rl.b
 		var e struct {
 			Type        string `json:"type"`
 			IsMeta      bool   `json:"isMeta"`

@@ -95,6 +95,7 @@ func claimStopLocked(s *store.Store, session string, now time.Time, locked func(
 }
 
 func TestClaimTypingRequiresIdleOrNeedsDecision(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name      string
 		state     model.State // "" for no session row
@@ -168,6 +169,7 @@ func checkClaimTyping(t *testing.T, state model.State, pane string, subagents in
 // name the decision (the user's own next prompt after a lost line). An
 // answer typed and then requeued (nothing was typed) blocks nothing.
 func TestDefect3TypedAnswerUnconfirmedUntilPromptNamesIt(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	liveSession(t, s, "s1", "%3", model.StateIdle)
 	liveSession(t, s, "s2", "%4", model.StateIdle)
@@ -223,6 +225,7 @@ func TestDefect3TypedAnswerUnconfirmedUntilPromptNamesIt(t *testing.T) {
 // Re-review N4: a refusal for an unconfirmed typed answer names it, the
 // oldest when there are several, so the user can unblock the session.
 func TestClaimTypingNamesTheUnconfirmedAnswer(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	liveSession(t, s, "s1", "%3", model.StateIdle)
@@ -241,6 +244,7 @@ func TestClaimTypingNamesTheUnconfirmedAnswer(t *testing.T) {
 // Ruling 86: the asking session's own check_decision confirms a typed
 // answer; another session's, or an unknown caller's, does not.
 func TestDefect3CheckDecisionConfirmsTypedAnswer(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	liveSession(t, s, "s1", "%3", model.StateIdle)
@@ -292,6 +296,7 @@ func confirmTyped(t *testing.T, s *store.Store, prompt string, at time.Time) int
 }
 
 func TestClaimTypingNothingToClaim(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	sess := liveSession(t, s, "s1", "%3", model.StateIdle)
@@ -311,6 +316,7 @@ func TestClaimTypingNothingToClaim(t *testing.T) {
 // Ruling 73: the claim succeeds only when the asking session is the one
 // session row bound to its pane that is neither ended nor stale.
 func TestClaimTypingRefusesSharedPane(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		other model.State // state of a second row in pane %3; "" for none
@@ -354,6 +360,7 @@ func TestClaimTypingRefusesSharedPane(t *testing.T) {
 }
 
 func TestRequeueOnlyUndoesTyping(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	liveSession(t, s, "s1", "%3", model.StateIdle)
@@ -386,6 +393,7 @@ func TestRequeueOnlyUndoesTyping(t *testing.T) {
 }
 
 func TestCheckDecisionClaimsForOwnerOnly(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	d := queued(t, s, "Checked by its owner?", "s1")
@@ -423,6 +431,7 @@ func TestCheckDecisionClaimsForOwnerOnly(t *testing.T) {
 }
 
 func TestTxClaimDeliveriesReturnsAndMarks(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	a := queued(t, s, "First for s1?", "s1")
@@ -450,6 +459,7 @@ func TestTxClaimDeliveriesReturnsAndMarks(t *testing.T) {
 }
 
 func TestTxClaimDeliveriesMixedStatusesInIDOrder(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	// The overridden row comes first by id but sorts after answered by
 	// status, the order the (session_id, status) index reads them in.
@@ -665,6 +675,7 @@ FROM decisions WHERE id = ?`, fmt.Sprintf("-%d", i), src.ID)
 }
 
 func TestClaimDeliveriesCappedAcrossStops(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	total := 2*store.ClaimCap + 5
@@ -778,6 +789,7 @@ func longest(k int) []model.Decision {
 }
 
 func TestClaimCapIsWhatOneStopReasonNames(t *testing.T) {
+	t.Parallel()
 	named := func(ds []model.Decision) int {
 		reason := decision.StopReason(ds)
 		if n := utf8.RuneCountInString(reason); n > 4000 {
@@ -823,6 +835,7 @@ func txConfirmTyped(s *store.Store, prompt string, at time.Time) (int64, error) 
 // the moment between the claim and a refused pane check, the requeue
 // leaves it alone, so the Stop hook does not hand it over a second time.
 func TestRequeueLeavesAnAnswerCheckConfirmed(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	liveSession(t, s, "s1", "%3", model.StateIdle)
@@ -844,6 +857,7 @@ func TestRequeueLeavesAnAnswerCheckConfirmed(t *testing.T) {
 // Ruling 86 across kinds: a session has at most one typed line, answer or
 // message, unconfirmed at a time, and the refusal names that line.
 func TestOneUnconfirmedLineAcrossKinds(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	liveSession(t, s, "s1", "%3", model.StateIdle)
@@ -887,6 +901,7 @@ func TestOneUnconfirmedLineAcrossKinds(t *testing.T) {
 // Ruling 102: a prompt Claude Code builds itself, a subagent's report or a
 // background notification, confirms no typed answer, whatever it quotes.
 func TestConfirmTypedIgnoresAgentBuiltPrompts(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	liveSession(t, s, "s1", "%3", model.StateIdle)
 	d := queued(t, s, "Typed?", "s1")
@@ -916,6 +931,7 @@ func TestConfirmTypedIgnoresAgentBuiltPrompts(t *testing.T) {
 // another tmux server does not block typing (it is another pane); one on
 // the same server, or with no recorded server on either side, still does.
 func TestSharesPaneIgnoresOtherServer(t *testing.T) {
+	t.Parallel()
 	const a, b = "/tmp/tmux-501/a", "/tmp/tmux-501/b"
 	for _, c := range []struct {
 		name       string

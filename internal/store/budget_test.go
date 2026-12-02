@@ -12,6 +12,7 @@ import (
 )
 
 func TestTaskBudgetRoundTripAndSpend(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -66,6 +67,7 @@ func TestTaskBudgetRoundTripAndSpend(t *testing.T) {
 // indexed read. The plan is asserted; the time is only logged (no latency
 // percentile is asserted here).
 func TestTaskBudgetIsOneIndexedRead(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()

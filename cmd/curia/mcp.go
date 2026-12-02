@@ -86,7 +86,7 @@ func mcpServe(ctx context.Context, in io.Reader, out io.Writer) int {
 		return 1
 	}
 	defer func() { _ = st.Close() }()
-	mcpPrune(ctx, st, clock(), logger)
+	mcpPrune(ctx, st, clock(), cfg.Activity, logger)
 	kick, stopPush := pushStart(ctx, st, cfg, logger)
 	defer stopPush() // before the store closes
 	tm := newTmuxClient()
@@ -114,8 +114,14 @@ func mcpServe(ctx context.Context, in io.Reader, out io.Writer) int {
 }
 
 // mcpPrune deletes events older than mcpPruneAge, a batch at a time, until
-// a batch deletes fewer than a full batch or mcpPruneBatches have run.
-func mcpPrune(ctx context.Context, st *store.Store, now time.Time, logger *slog.Logger) {
+// a batch deletes fewer than a full batch or mcpPruneBatches have run. The
+// days they hold are rolled up first (day_rollups); when that fails nothing
+// is pruned, and the next start tries again.
+func mcpPrune(ctx context.Context, st *store.Store, now time.Time, act config.Activity, logger *slog.Logger) {
+	if err := rollupRun(ctx, st, now, act); err != nil {
+		logger.Error("mcp: roll up days", "err", err.Error())
+		return
+	}
 	for range mcpPruneBatches {
 		n, err := st.PruneEvents(ctx, now.Add(-mcpPruneAge), mcpPruneBatch)
 		if err != nil {

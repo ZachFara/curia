@@ -73,6 +73,8 @@ type webView struct {
 	Write         bool
 	CSRF, Flash   string
 	FlashDetail   string // the raw error behind Flash, under details
+	Palette       string // palette name when not curia, else ""
+	Theme         string // "light" or "dark" when the setting forces one, else ""
 	Refresh       bool   // no script: refetch every 5 s
 	CSS, JS       []string
 	Data          any
@@ -83,7 +85,7 @@ type webNav struct{ Path, Title string }
 
 var (
 	webLayout = sync.OnceValue(func() *template.Template {
-		return template.Must(template.ParseFS(servewebFiles, "webtmpl/layout.html"))
+		return template.Must(template.New("layout.html").Funcs(template.FuncMap{"figure": sessionFigure}).ParseFS(servewebFiles, "webtmpl/layout.html"))
 	})
 	webScreens = &webRegistry{}
 	webPathRe  = regexp.MustCompile(`^/[a-z0-9/_-]*(/\{[a-z]+\})?$`)
@@ -202,6 +204,14 @@ func (w *serveWeb) ctx(r *http.Request, sess servewebSession, param string) *web
 
 func (w *serveWeb) view(s *webScreen, c *webCtx, data any) webView {
 	v := webView{Title: s.Title, Active: s.Path, Nav: w.navOn(), Write: w.Write, CSRF: c.CSRF, Refresh: len(s.Panels) > 0, Data: data}
+	if cfg, err := loadConfig(); err == nil {
+		if cfg.Web.Theme != "system" {
+			v.Theme = cfg.Web.Theme
+		}
+		if cfg.Web.Palette != "curia" {
+			v.Palette = cfg.Web.Palette
+		}
+	}
 	v.Jobs, v.Job, v.Tabs = webJobs(v.Nav, s.Path)
 	v.Speak = slices.ContainsFunc(v.Nav, func(n webNav) bool { return n.Path == webQuickSpeak })
 	for _, a := range s.Assets {

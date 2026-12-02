@@ -9,6 +9,7 @@ import (
 )
 
 func TestProjectDescriptionKeepsTrackerAndUpdates(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx, at := context.Background(), time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	if _, ok, err := s.GetProject(ctx, "/r/app"); ok || err != nil {
@@ -38,6 +39,7 @@ func TestProjectDescriptionKeepsTrackerAndUpdates(t *testing.T) {
 }
 
 func TestPlanSessionMark(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	if ok, _ := s.IsPlanSession(ctx, "S1"); ok {

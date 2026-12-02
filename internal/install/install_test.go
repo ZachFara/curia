@@ -20,6 +20,7 @@ var defaultKeys = TmuxKeys{Dashboard: "a", Decisions: "A", Next: "N", Message: "
 var expectedEvents = []string{
 	"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse",
 	"Notification", "Stop", "SubagentStop", "SessionEnd", "PostToolUseFailure", "StopFailure",
+	"PermissionRequest",
 }
 
 var testNow = time.Unix(1700000000, 0)

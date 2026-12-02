@@ -49,3 +49,9 @@ func GroupAttach(socket, name string) *exec.Cmd {
 	cmd.Env = append(cmd.Env, "TERM=xterm-256color")
 	return cmd
 }
+
+// DefaultShell is the shell tmux opens new panes with: its default-shell option, else $SHELL, else /bin/sh.
+func DefaultShell(ctx context.Context, socket string) string {
+	c, _ := NewExec(socket).(*execClient)
+	return c.defaultShell(ctx)
+}

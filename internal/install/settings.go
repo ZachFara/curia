@@ -28,6 +28,7 @@ import (
 var hookEvents = []string{
 	"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse",
 	"Notification", "Stop", "SubagentStop", "SessionEnd", "PostToolUseFailure", "StopFailure",
+	"PermissionRequest",
 }
 
 // Hooks adds Curia's hook entry for each event to the settings file at

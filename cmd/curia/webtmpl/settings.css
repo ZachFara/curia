@@ -1,0 +1,41 @@
+/* Settings: a category list on the left, the chosen category's rows on the right (tokens only, every palette) */
+.sets{display:grid;grid-template-columns:220px minmax(0,1fr);gap:0 32px;align-items:start;grid-template-rows:auto 1fr;max-width:980px}
+.sets>form.filter{grid-column:1;margin:0 0 12px;flex-wrap:wrap}
+.sets>form.filter input{width:100%}
+.sets>form.filter .count{font-size:12px;color:var(--faint)}
+.s-nav{grid-column:1}
+.s-pane{grid-column:2;grid-row:1/span 2;min-width:0}
+.s-nav ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.s-nav a{display:block;padding:6px 10px;border-radius:var(--rc);color:var(--muted);text-decoration:none}
+.s-nav a:hover{background:var(--hover);color:var(--text)}
+.s-nav a[aria-current=page]{background:var(--active);color:var(--text)}
+.s-group{margin:0 0 28px}
+.s-group h2{margin:0 0 4px;font-size:16px}
+.s-group h3{margin:16px 0 0}
+.s-note{margin:0 0 4px;color:var(--muted);font-size:13px}
+ul.srows{list-style:none;margin:0;padding:0}
+.srow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 24px;align-items:center;padding:12px 0;border-top:1px solid var(--rule)}
+.srow:first-child{border-top:0}
+.s-main b{font-weight:500}
+.s-main p{margin:2px 0 0;color:var(--muted);font-size:12.5px}
+.s-main small{font:11.5px/1.5 var(--mono);color:var(--faint);opacity:0;transition:opacity .12s}
+.srow:hover small,.srow:focus-within small{opacity:1}
+.s-tag{font-size:11.5px;color:var(--muted);border:1px solid var(--border);border-radius:var(--rc);padding:0 6px;font-style:normal}
+form.s-reset{display:inline;margin:0}
+button.link{background:none;border:0;padding:0;color:var(--accent);font-size:12px;cursor:pointer}
+button.link:hover{text-decoration:underline;background:none}
+.s-ctl form{display:flex;align-items:center;gap:6px;margin:0}
+.s-ctl input[type=text]{width:120px;text-align:right}
+.s-val{color:var(--muted);overflow-wrap:anywhere}
+.s-held{margin:0 0 20px;padding:12px 16px;background:var(--surface);border:1px solid var(--accent);border-radius:var(--r)}
+.s-held p{margin:0 0 6px}
+.s-held blockquote{margin:0 0 10px;padding-left:12px;border-left:2px solid var(--border)}
+.s-held .actions{display:flex;gap:8px}
+.s-held form{margin:0}
+@media(max-width:760px){
+  .sets{grid-template-columns:minmax(0,1fr);gap:8px}
+  .s-nav,.s-pane{grid-column:1;grid-row:auto}
+  .s-nav ul{flex-direction:row;overflow-x:auto;scrollbar-width:none}
+  .s-nav a{white-space:nowrap}
+  .s-main small{opacity:1}
+}

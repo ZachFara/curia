@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ZachFara/curia/internal/message"
 	"github.com/ZachFara/curia/internal/model"
 	"github.com/ZachFara/curia/internal/store"
 	"github.com/ZachFara/curia/internal/ui"
@@ -23,6 +24,7 @@ const overviewMinutes = 60
 type servewebCell struct{ Class string } // "none" before the agent began or when hidden, else "k-" and its bucket
 
 type servewebFloorRow struct {
+	ID, EndLabel           string // EndLabel: the small x's title ("End session" or "Remove from list"); "" for a sub-agent row
 	Name, Task, Href, Line string
 	Kind                   string // App or Terminal (MIT-564); "" for a sub-agent row
 	Sub                    bool
@@ -37,6 +39,7 @@ type servewebOverview struct {
 	Finding string
 	Oldest  *servewebNeed // the first of Queue: the one primary action
 	Queue   []servewebNeed
+	Stuck   []webCodePending // queued messages waiting over a minute
 	Floor   []servewebFloorRow
 }
 
@@ -48,13 +51,19 @@ func (w *serveWeb) fillOverview(c *webCtx, out *servewebSessions, sessions []mod
 	view := loadView(c.Query.Get("view"), w.Activity)
 	floor, ferr := w.overviewFloor(c, live, view)
 	out.Queue, out.Floor = needs, floor
+	if w.Code {
+		for _, s := range live {
+			ps, _ := w.codePending(c.Ctx, s, c.Now)
+			out.Stuck = append(out.Stuck, slices.DeleteFunc(ps, func(p webCodePending) bool { return !p.Stuck })...)
+		}
+	}
 	out.Menu = viewMenuOf(c, view, "/sessions")
 	out.Legend = floorLegend(floor, view)
 	if len(needs) > 0 {
 		out.Oldest = &needs[0]
 	}
 	spend, _, _ := strings.Cut(w.head(c).Spend, " · ")
-	out.Finding = overviewFinding(needs, out.Working, overviewLongest(live, c.Now), spend)
+	out.Finding = overviewFinding(needs, out.Working, w.overviewLongest(c, live), spend)
 	return cmp.Or(nerr, ferr)
 }
 
@@ -88,12 +97,25 @@ func (w *serveWeb) overviewNeeds(c *webCtx, live []model.Session) ([]servewebNee
 	return out, cmp.Or(err, rerr)
 }
 
-// overviewLongest is the age of the oldest working session.
-func overviewLongest(live []model.Session, now time.Time) time.Duration {
+// overviewLongest is the age of the longest running turn (a read failure shows none).
+func (w *serveWeb) overviewLongest(c *webCtx, live []model.Session) time.Duration {
+	evs, _ := w.Store.ActivityEvents(c.Ctx, c.Now.Add(-24*time.Hour), "")
+	return overviewTurnAge(live, evs, c.Now)
+}
+
+// overviewTurnAge is how long the working sessions' current turns have run: since the
+// owner's last prompt, not since the session began (MIT-634).
+func overviewTurnAge(live []model.Session, evs map[string][]usage.ActivityEvent, now time.Time) time.Duration {
 	var d time.Duration
 	for _, s := range live {
-		if s.State == model.StateWorking {
-			d = max(d, now.Sub(s.StartedAt))
+		if s.State != model.StateWorking {
+			continue
+		}
+		for _, e := range slices.Backward(evs[s.ID]) {
+			if e.Kind == model.UserPromptSubmit && e.Agent == "" && !message.SystemTurn(e.Prompt) {
+				d = max(d, now.Sub(e.At))
+				break
+			}
 		}
 	}
 	return d
@@ -138,7 +160,7 @@ func overviewCount(n int, noun string) string {
 func (w *serveWeb) overviewFloor(c *webCtx, live []model.Session, view tlView) ([]servewebFloorRow, error) {
 	act := w.Activity
 	since := c.Now.Add(-overviewMinutes * time.Minute)
-	items, err := activityItems(c.Ctx, w.Store, c.Now, since, activityRulesFor(act.Rules), max(cmp.Or(act.IdleCap, 30*time.Minute), time.Minute), act.TaskTypes, activityOpts{})
+	items, err := activityItems(c.Ctx, w.Store, c.Now, since, activityRulesFor(act.Rules), max(cmp.Or(act.IdleCap, 15*time.Minute), time.Minute), act.TaskTypes, activityOpts{})
 	agents, aerr := w.Store.ListSubagents(c.Ctx)
 	byID := map[string]activityItem{}
 	for _, it := range items {
@@ -148,7 +170,7 @@ func (w *serveWeb) overviewFloor(c *webCtx, live []model.Session, view tlView) (
 	for _, s := range live {
 		it := byID[s.ID]
 		rows = append(rows, servewebFloorRow{
-			Name: sessionLabel(s), Kind: codeKind(s), Task: s.TaskID, Href: "/code/" + url.PathEscape(s.ID), Line: servewebText(s.LastUpdate, 160),
+			ID: s.ID, EndLabel: endLabel(s), Name: sessionLabel(s), Kind: codeKind(s), Task: s.TaskID, Href: "/code/" + url.PathEscape(s.ID), Line: servewebText(s.LastUpdate, 160),
 			Cells: overviewCells(it.t.Spans, s.StartedAt, c.Now, view),
 		})
 		rows = append(rows, overviewSubRows(s, it, agents[s.ID], c.Now, view)...)

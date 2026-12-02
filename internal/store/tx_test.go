@@ -23,6 +23,7 @@ import (
 )
 
 func TestUpdateSessionTxRollsBackOnError(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	orig := liveSession(t, s, "s1", "%3", model.StateWorking)
 	d := queued(t, s, "Rolled back?", "s1")
@@ -52,6 +53,7 @@ func TestUpdateSessionTxRollsBackOnError(t *testing.T) {
 }
 
 func TestUpdateSessionTxChangedIDRollsBack(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	liveSession(t, s, "s1", "%3", model.StateWorking)
@@ -71,6 +73,7 @@ func TestUpdateSessionTxChangedIDRollsBack(t *testing.T) {
 }
 
 func TestTxClaimDeliveriesErrorClaimsNothing(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -161,6 +164,7 @@ func incrementSharedTx(ctx context.Context, s *store.Store) error {
 }
 
 func TestReturnedColumnsAreDecisionColumns(t *testing.T) {
+	t.Parallel()
 	// RETURNING takes no alias, so tx.go repeats the column list by hand.
 	got := strings.Fields(store.ReturnedDecision)
 	want := strings.Fields(strings.ReplaceAll(store.DecisionColumns, "d.", ""))
@@ -173,6 +177,7 @@ func TestReturnedColumnsAreDecisionColumns(t *testing.T) {
 // OpenBlocking counts them, and whether an answer is queued (this was
 // StopCheck's test before StopState replaced it).
 func TestTxStopStateDecisions(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	now := t0.Add(time.Hour)
@@ -207,6 +212,7 @@ func TestTxStopStateDecisions(t *testing.T) {
 // StopState agrees with OpenBlocking, and claims in the same transaction
 // leave the count as it was and clear what they claimed.
 func TestTxStopStateAroundClaims(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	liveSession(t, s, "s1", "%3", model.StateWorking)
@@ -307,6 +313,7 @@ func stopState(t *testing.T, s *store.Store, id string, now time.Time) store.Sto
 }
 
 func TestStopStateOneStatement(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	now := t0.Add(time.Hour)
@@ -354,6 +361,7 @@ func TestStopStateOneStatement(t *testing.T) {
 // The hook path's reads use the partial indexes, so a Stop or a status
 // refresh reads only the rows not yet delivered.
 func TestStopStateAndBadgeUseTheIndexes(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	open(t, path)
 	db := rawDB(t, path)
@@ -394,6 +402,7 @@ func queryPlan(t *testing.T, db *sql.DB, query string, args ...any) string {
 }
 
 func TestTxClaimMessagesFitsBudget(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	var ms []model.Message
 	for i := range 5 {
@@ -437,6 +446,7 @@ func TestTxClaimMessagesFitsBudget(t *testing.T) {
 }
 
 func TestTxClaimMessagesRollsBackOnError(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -467,6 +477,7 @@ WHEN NEW.id = '`+second.ID+`' BEGIN SELECT RAISE(FAIL, 'boom'); END`)
 }
 
 func TestConfirmTypedMessages(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	liveSession(t, s, "s1", "%3", model.StateIdle)
@@ -583,6 +594,7 @@ func TestClaimMessagesConcurrentStopsDeliverEachOnce(t *testing.T) {
 // confirm use the partial index too, so they read only the rows not yet
 // delivered (ledger, Task 18 and Task 26).
 func TestTypingAndCheckMessagesUseTheIndex(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	open(t, path)
 	db := rawDB(t, path)

@@ -136,6 +136,8 @@ func (unreachableTmux) DisplayMessage(context.Context, string) error { return er
 
 func (unreachableTmux) KillPane(context.Context, string) error { return errTmuxUnreachable }
 
+func (unreachableTmux) RespawnPane(context.Context, string, string) error { return errTmuxUnreachable }
+
 func (unreachableTmux) SendKeys(context.Context, string, string) error { return errTmuxUnreachable }
 
 func (unreachableTmux) Press(context.Context, string, ...string) error { return errTmuxUnreachable }

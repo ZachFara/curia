@@ -25,16 +25,19 @@ var FineStates = []FineState{
 	{"git", "git", "Git and GitHub commands."},
 	{"thinking", "thinking", "Reasoning, with no tool running."},
 	{"researching", "researching", "Fetching web pages, searching the web or looking up documentation."},
+	{"driving", "driving the app", "Taking screenshots, clicking, running AppleScript or controlling a browser."},
 	{"other", "other work", "Any other tool call."},
 	{"cmd", "running a command", "A shell command it started is running and it is waiting for the result."},
 	{"ci", "waiting on CI", "Watching a CI run or PR checks it is waiting on to finish."},
-	{"wait-turn", "turn ended", "Its turn ended and it is idle at the prompt, with nothing of its own running (counted up to the idle cap)."},
+	{"wait-turn", "turn ended (under 5 min)", "Its turn ended and the wait at the prompt lasted under 5 minutes: you were likely reading or replying."},
+	{"wait-away", "turn ended (5 min or more)", "Its turn ended and it waited at the prompt 5 minutes or more (counted up to the idle cap): you were likely away."},
 	{"wait-permission", "permission prompt", "A permission prompt is open and the agent cannot go on until you answer it."},
 	{"wait-decision", "decision", "A blocking decision ticket it raised is open and needs your answer."},
 	{"wait-review", "review", "Its finished work is in pre-PR review and waits for you to approve it or ask for changes."},
 	{"wait-agents", "waiting on sub-agents", "Its turn ended, or it called one, and its sub-agents are still running."},
 	{"wait-testing", "waiting on background tests", "Tests it started in the background are still running."},
 	{"wait-building", "waiting on a background build", "A build it started in the background is still running."},
+	{"wait-loop", "waiting in a loop", "A shell loop or sleep it runs to poll for something (for, while, until, sleep)."},
 	{"wait-other", "waiting on a background command", "Another command it left running, such as a server."},
 	{"idle", "idle", "Waiting longer than the idle cap with nothing running."},
 }
@@ -64,6 +67,7 @@ type ViewNode struct {
 	Group  bool       `json:"group,omitempty"`
 	Open   bool       `json:"open,omitempty"`
 	Hidden bool       `json:"hidden,omitempty"`
+	NoPie  bool       `json:"nopie,omitempty"` // left out of the pie chart only
 	Kids   []ViewNode `json:"kids,omitempty"`
 }
 
@@ -100,8 +104,8 @@ func builtin(name string, workOpen, waitOpen, taskOpen bool) View {
 	g := func(id string, open bool, kids ...string) ViewNode {
 		return ViewNode{ID: id, Name: groupDefs[id].Label, Group: true, Open: open, Kids: leaves(kids...)}
 	}
-	n := append([]ViewNode{g("working", workOpen, "editing", "reading", "testing", "building", "git", "thinking", "researching", "other")}, leaves("cmd", "ci")...)
-	n = append(n, g("waiting", waitOpen, "wait-permission", "wait-decision", "wait-review", "wait-turn"), g("task", taskOpen, "wait-agents", "wait-testing", "wait-building", "wait-other"), ViewNode{ID: "idle"})
+	n := append([]ViewNode{g("working", workOpen, "editing", "reading", "testing", "building", "git", "thinking", "researching", "driving", "other")}, leaves("cmd", "ci")...)
+	n = append(n, g("waiting", waitOpen, "wait-permission", "wait-decision", "wait-review", "wait-turn", "wait-away"), g("task", taskOpen, "wait-agents", "wait-testing", "wait-building", "wait-loop", "wait-other"), ViewNode{ID: "idle"})
 	return View{Name: name, Nodes: n}
 }
 
@@ -142,7 +146,7 @@ func (v View) Effective(known []string) View {
 	walkNodes(v.Nodes, func(n ViewNode) { seen[n.ID] = true })
 	var missing []ViewNode
 	for _, id := range known {
-		if !seen[id] {
+		if !seen[id] && !placeBuiltin(v.Nodes, id) { // a built-in state added later joins its group (2026-12-01)
 			missing = append(missing, ViewNode{ID: id})
 		}
 	}
@@ -155,6 +159,37 @@ func (v View) Effective(known []string) View {
 	}
 	v.Nodes = append(v.Nodes, ViewNode{ID: otherGroup, Name: "Other", Group: true, Kids: missing})
 	return v
+}
+
+// placeBuiltin puts a built-in state the saved tree lacks into its built-in group, after the
+// state before it in the Everything view when that one is there; false when the group is not.
+func placeBuiltin(ns []ViewNode, id string) bool {
+	for _, g := range builtin("", true, true, true).Nodes {
+		i := slices.IndexFunc(g.Kids, func(k ViewNode) bool { return k.ID == id })
+		if !g.Group || i < 0 {
+			continue
+		}
+		var after string
+		if i > 0 {
+			after = g.Kids[i-1].ID
+		}
+		return insertInto(ns, g.ID, after, ViewNode{ID: id})
+	}
+	return false
+}
+
+func insertInto(ns []ViewNode, group, after string, n ViewNode) bool {
+	for i := range ns {
+		if ns[i].Group && ns[i].ID == group {
+			j := slices.IndexFunc(ns[i].Kids, func(k ViewNode) bool { return k.ID == after }) + 1
+			ns[i].Kids = slices.Insert(ns[i].Kids, j, n)
+			return true
+		}
+		if insertInto(ns[i].Kids, group, after, n) {
+			return true
+		}
+	}
+	return false
 }
 
 // walkNodes calls f on every node, depth first.
@@ -173,25 +208,30 @@ type Resolved struct {
 	Of      map[string]string     // state -> bucket id; "" for a hidden state
 	Info    map[string]ViewBucket // bucket id -> what to show
 	Buckets []ViewBucket          // the visible buckets, in tree order
+	PieOff  map[string]bool       // state or bucket id -> left out of the pie (its node or a group above it)
 }
 
 // Resolve works out the bucket of every state of v: the outermost collapsed
 // group on its path, or itself; a state under a hidden node has none.
 func (v View) Resolve() Resolved {
-	r := Resolved{Of: map[string]string{}, Info: map[string]ViewBucket{}}
-	r.walk(v.Nodes, "", false)
+	r := Resolved{Of: map[string]string{}, Info: map[string]ViewBucket{}, PieOff: map[string]bool{}}
+	r.walk(v.Nodes, "", false, false)
 	return r
 }
 
-func (r *Resolved) walk(nodes []ViewNode, in string, hidden bool) {
+func (r *Resolved) walk(nodes []ViewNode, in string, hidden, nopie bool) {
 	for _, n := range nodes {
-		h, b := hidden || n.Hidden, in
+		// inside a closed group (in != "") a state's own NoPie does not count: closing the group puts its states back (owner, 2026-12-01)
+		h, b, np := hidden || n.Hidden, in, nopie || (n.NoPie && in == "")
 		if b == "" && (!n.Group || !n.Open) {
 			b = n.ID
 			r.Info[b] = n.bucket()
 		}
+		if np {
+			r.PieOff[n.ID] = true
+		}
 		if n.Group {
-			r.walk(n.Kids, b, h)
+			r.walk(n.Kids, b, h, np)
 			continue
 		}
 		r.Of[n.ID] = ""
@@ -250,6 +290,7 @@ var ViewPalette = []struct{ Name, Hex string }{
 	{"Purple", "#ab4aba"},
 	{"Pink", "#d6409f"},
 	{"Grey", "#8b8d98"},
+	{"Brown", "#ad7f58"},
 }
 
 var (

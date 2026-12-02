@@ -1617,3 +1617,36 @@ func TestNewExecAbsoluteSocketUsesS(t *testing.T) {
 		t.Errorf("ListPanes via -S %s = %+v, %v", path, panes, err)
 	}
 }
+
+// RespawnPane leaves a shell in the pane, in dir: with no command tmux would
+// rerun the pane's own command (claude, for an agent) instead (2026-12-01).
+func TestRespawnPaneStartsAShell(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not on PATH")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	socket := realSocket + "-respawn"
+	tm := func(args ...string) (string, error) {
+		out, err := exec.CommandContext(ctx, "tmux", append([]string{"-L", socket, "-f", os.DevNull}, args...)...).CombinedOutput()
+		return strings.TrimSpace(string(out)), err
+	}
+	t.Cleanup(func() { killServer(socket) })
+	_, _ = tm("kill-server")
+	if out, err := tm("new-session", "-d", "-s", "r", "sleep 600"); err != nil {
+		t.Fatalf("new-session: %v: %s", err, out)
+	}
+	pane, _ := tm("display", "-p", "-t", "r", "#{pane_id}")
+	dir := t.TempDir()
+	if err := NewExec(socket).RespawnPane(ctx, pane, dir); err != nil {
+		t.Fatal(err)
+	}
+	for range 50 {
+		if cmd, _ := tm("display", "-p", "-t", pane, "#{pane_current_command}"); cmd != "" && cmd != "sleep" {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	cmd, _ := tm("display", "-p", "-t", pane, "#{pane_current_command}")
+	t.Errorf("after RespawnPane the pane runs %q, want a shell", cmd)
+}

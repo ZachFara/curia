@@ -1,0 +1,36 @@
+{{define "tab-attention"}}{{with .Data}}
+<section class="panel att">
+<header><h2>When were you the bottleneck? {{.Span}}</h2></header>
+{{with .Heat.Finding}}<p class="finding">{{.}}</p>{{end}}
+{{if .Heat.Rows}}<div class="heat" role="img" aria-label="Agent minutes waiting on you, by day and hour of the day">
+<div class="hrow hhead"><span></span>{{range .Heat.Hours}}<span>{{.}}</span>{{end}}<span class="tot">Day</span></div>
+{{range .Heat.Rows}}<div class="hrow"><a class="lbl" href="{{.Href}}" title="{{.Title}}">{{.Label}}</a>{{if .Coarse}}<span class="coarse" title="{{.Title}}">hour not kept for days this old</span>{{else}}{{range .Cells}}<a class="cell l{{.Level}}" href="{{.Href}}" title="{{.Title}}"></a>{{end}}{{end}}<span class="tot" title="{{.Title}}">{{.Total}}</span></div>
+{{end}}</div>
+<p class="key"><span><i class="sw cell l0"></i>none</span><span><i class="sw cell l1"></i>some</span><span><i class="sw cell l2"></i></span><span><i class="sw cell l3"></i></span><span><i class="sw cell l4"></i>the most</span><span>Hours are local time. Click a cell for the Audit page.</span></p>
+<p class="hint">Waiting on you means a decision, a permission prompt or a review. A finished turn waiting for your next message is not counted, here or on the Friction tab.</p>
+{{else}}<p class="empty">Nothing yet. Once agents wait on you, each hour fills in here.</p>{{end}}
+</section>
+
+<section class="panel att">
+<header><h2>How long did you take to answer? {{.Span}}</h2></header>
+{{with .Resp}}{{with .Finding}}<p class="finding">{{.}}</p>{{end}}<p class="hint">Only real asks you answered: decisions, permission prompts and reviews. Turn ends and prompts answered by rule in under 5 seconds are left out.</p>
+{{if .Dots}}<div class="resp">
+{{range .Kinds}}<input type="checkbox" class="kt" id="att-k-{{.Key}}" checked>{{end}}
+<p class="key">{{range .Kinds}}<label for="att-k-{{.Key}}" title="{{.Def}}. Click to show or hide."><svg class="mk k-{{.Key}}" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">{{template "att-shape" .Key}}</svg>{{.Label}}</label>{{end}}<span><i class="sw med"></i>running median</span></p>
+<svg class="resp-plot" viewBox="0 0 {{.W}} {{.H}}" role="img" aria-label="Time until answered for each ask, on a log scale">
+{{$r := .}}{{range .YTicks}}<line class="grid" x1="{{$r.L}}" x2="{{$r.RX}}" y1="{{.Pos}}" y2="{{.Pos}}"/><text class="tick" x="{{$r.L}}" y="{{.Pos}}" dx="-6" dy="4" text-anchor="end">{{.Label}}</text>{{end}}
+{{range .XTicks}}<text class="tick" x="{{.Pos}}" y="{{$r.LY}}" text-anchor="middle">{{.Label}}</text>{{end}}
+<polyline class="median" points="{{.Median}}"><title>Running median of the last 15 asks</title></polyline>
+{{range .Dots}}<a href="{{.Href}}" class="dot k-{{.Kind}}"><svg x="{{.X}}" y="{{.Y}}" overflow="visible" width="0" height="0"><g transform="translate(-5 -5)">{{template "att-shape" .Kind}}</g></svg><title>{{.Title}}</title></a>{{end}}
+</svg></div>
+{{else}}<p class="empty">No asks answered in this window. Decisions, permission prompts and reviews show up here once you answer them.</p>{{end}}{{end}}
+</section>
+
+<section class="chart">
+<h2>Where did you interrupt agents? {{.Span}}</h2>
+<p class="hint">Your interrupts by project: a message sent while an agent was mid-turn, or Esc on a running tool. Esc while it is thinking is not recorded. Click a bar for the Audit page.</p>
+{{range .Interr}}<div class="bar"><a class="lbl" href="{{.Href}}" title="{{.Title}}">{{.Label}}</a><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y="0" width="{{.Width}}" height="10"/></svg><span class="val">{{.Value}}</span></div>
+{{else}}<p class="empty">No interruptions in this window.</p>{{end}}
+</section>
+{{end}}{{end}}
+{{define "att-shape"}}{{if eq . "decision"}}<circle cx="5" cy="5" r="4"/>{{else if eq . "app"}}<rect x="1" y="1" width="8" height="8"/>{{else if eq . "terminal"}}<path d="M5 0 10 5 5 10 0 5z"/>{{else if eq . "review"}}<path d="M5 .5 9.5 9.5H.5z"/>{{else}}<circle cx="5" cy="5" r="3" class="ring"/>{{end}}{{end}}

@@ -12,6 +12,7 @@ import (
 )
 
 func TestIsRead(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		q    string
 		read bool
@@ -66,6 +67,7 @@ func TestIsRead(t *testing.T) {
 // for isRead (so no read of the store queues behind writers), one with a
 // write keyword must not.
 func TestNoStoreReadTakesTheLock(t *testing.T) {
+	t.Parallel()
 	n := 0
 	for _, q := range sqlLiterals(t) {
 		// Skip PRAGMAs, and the pieces of a query built by concatenation.

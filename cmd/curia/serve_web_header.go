@@ -51,6 +51,9 @@ func (w *serveWeb) head(c *webCtx) webHead {
 		h.Title, h.Path = "Review: "+servewebText(n.Title, servewebTextLimit), "/review/"+url.PathEscape(n.ID)
 	}
 	h.Needs = d.Decisions + d.Reviews
+	if items, ierr := w.inboxItems(c, false); ierr == nil && len(items) > 0 {
+		h.Badges["/inbox"] = len(items)
+	}
 	if d.SpendToday != 0 || d.Burn != 0 { // nothing spent: no item
 		h.Spend = fmt.Sprintf("%s today · %s/h now", usage.CostCell(d.SpendToday, true), usage.CostCell(d.Burn, true))
 	}

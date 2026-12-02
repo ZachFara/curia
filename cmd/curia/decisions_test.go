@@ -1102,6 +1102,7 @@ var userOnlyCommands = map[string][]string{
 // or in userOnlyCommands; TestEveryCommandIsClassified fails on one in
 // neither, so a new command cannot be added without that decision.
 var userNotOnlyCommands = map[string]string{
+	"curia rollup-backfill":       "adds day rollups the store lacks from transcripts; never replaces a measured row, touches no ticket, task or setting",
 	"curia decisions ls":          "reads the tickets only",
 	"curia decisions log":         "reads the tickets and prints cleaned, bounded text; changes nothing",
 	"curia ci":                    "reads pull request and check state through gh and prints cleaned, bounded text; writes nothing to GitHub",

@@ -143,6 +143,7 @@ func migrationNames(t *testing.T, db *sql.DB) []string {
 }
 
 func TestOpenCreatesSchemaAndWAL(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	open(t, path)
 	db := rawDB(t, path)
@@ -185,6 +186,7 @@ func TestOpenCreatesSchemaAndWAL(t *testing.T) {
 }
 
 func TestOpenIsIdempotent(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	first, err := store.Open(path)
 	if err != nil {
@@ -304,6 +306,7 @@ func wantMergedSchema(t *testing.T, db *sql.DB) {
 // (0005_send_limits.sql applied) and on a merged Plan 4 database (both
 // applied), and each runs once; 0006_cost.sql and 0007_usage_forecast.sql follow both.
 func TestBothMigrationsNumberedFive(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name    string
 		applied []string // nil: a fresh database
@@ -317,8 +320,8 @@ func TestBothMigrationsNumberedFive(t *testing.T) {
 		// plan-6: config_revisions, decision_near_match). They touch different
 		// tables or columns, so their order does not matter; a store that ran
 		// either branch's set gets the other branch's two files.
-		{"plan-5 database", plan5Applied, append(slices.Clone(plan5Applied), "0008_config_revisions.sql", "0009_decision_near_match.sql", "0010_task_pane_socket.sql", "0011_task_filed.sql", "0012_task_budget.sql", "0013_broadcast.sql", "0014_resource_samples.sql", "0016_device_tokens.sql", "0017_schedules.sql", "0018_container_samples.sql", "0019_session_mode.sql", "0020_auto_spawn.sql", "0021_away_runs.sql", "0022_remote_control.sql", "0023_mode_root.sql", "0024_permission_counts.sql", "0025_schedule_run_interrupted.sql", "0025_timeline_indexes.sql", "0026_task_needs.sql", "0027_pr_watch.sql", "0028_message_kind_session.sql", "0029_subagents.sql", "0030_cairn_import.sql", "0031_web_logins.sql", "0032_task_points.sql", "0033_subagent_details.sql", "0034_subagent_agent_id.sql", "0035_task_done.sql", "0036_pr_phases.sql", "0037_task_notes.sql", "0038_projects.sql", "0039_review_skills_skipped.sql", "0040_message_kind_command.sql", "0041_subagent_chat.sql", "0042_app_permissions.sql", "0043_session_kind.sql", "0044_message_via_app.sql")},
-		{"plan-6 database", plan6Applied, append(slices.Clone(plan6Applied), "0008_context_live.sql", "0009_session_checked_cwd.sql", "0010_task_pane_socket.sql", "0011_task_filed.sql", "0012_task_budget.sql", "0013_broadcast.sql", "0014_resource_samples.sql", "0016_device_tokens.sql", "0017_schedules.sql", "0018_container_samples.sql", "0019_session_mode.sql", "0020_auto_spawn.sql", "0021_away_runs.sql", "0022_remote_control.sql", "0023_mode_root.sql", "0024_permission_counts.sql", "0025_schedule_run_interrupted.sql", "0025_timeline_indexes.sql", "0026_task_needs.sql", "0027_pr_watch.sql", "0028_message_kind_session.sql", "0029_subagents.sql", "0030_cairn_import.sql", "0031_web_logins.sql", "0032_task_points.sql", "0033_subagent_details.sql", "0034_subagent_agent_id.sql", "0035_task_done.sql", "0036_pr_phases.sql", "0037_task_notes.sql", "0038_projects.sql", "0039_review_skills_skipped.sql", "0040_message_kind_command.sql", "0041_subagent_chat.sql", "0042_app_permissions.sql", "0043_session_kind.sql", "0044_message_via_app.sql")},
+		{"plan-5 database", plan5Applied, append(slices.Clone(plan5Applied), "0008_config_revisions.sql", "0009_decision_near_match.sql", "0010_task_pane_socket.sql", "0011_task_filed.sql", "0012_task_budget.sql", "0013_broadcast.sql", "0014_resource_samples.sql", "0016_device_tokens.sql", "0017_schedules.sql", "0018_container_samples.sql", "0019_session_mode.sql", "0020_auto_spawn.sql", "0021_away_runs.sql", "0022_remote_control.sql", "0023_mode_root.sql", "0024_permission_counts.sql", "0025_schedule_run_interrupted.sql", "0025_timeline_indexes.sql", "0026_task_needs.sql", "0027_pr_watch.sql", "0028_message_kind_session.sql", "0029_subagents.sql", "0030_cairn_import.sql", "0031_web_logins.sql", "0032_task_points.sql", "0033_subagent_details.sql", "0034_subagent_agent_id.sql", "0035_task_done.sql", "0036_pr_phases.sql", "0037_task_notes.sql", "0038_projects.sql", "0039_review_skills_skipped.sql", "0040_message_kind_command.sql", "0041_subagent_chat.sql", "0042_app_permissions.sql", "0043_session_kind.sql", "0044_message_via_app.sql", "0045_session_perm_mode.sql", "0046_session_effort.sql", "0047_permission_prompts.sql", "0048_day_rollups.sql", "0049_rollup_cost.sql", "0051_task_sync.sql")},
+		{"plan-6 database", plan6Applied, append(slices.Clone(plan6Applied), "0008_context_live.sql", "0009_session_checked_cwd.sql", "0010_task_pane_socket.sql", "0011_task_filed.sql", "0012_task_budget.sql", "0013_broadcast.sql", "0014_resource_samples.sql", "0016_device_tokens.sql", "0017_schedules.sql", "0018_container_samples.sql", "0019_session_mode.sql", "0020_auto_spawn.sql", "0021_away_runs.sql", "0022_remote_control.sql", "0023_mode_root.sql", "0024_permission_counts.sql", "0025_schedule_run_interrupted.sql", "0025_timeline_indexes.sql", "0026_task_needs.sql", "0027_pr_watch.sql", "0028_message_kind_session.sql", "0029_subagents.sql", "0030_cairn_import.sql", "0031_web_logins.sql", "0032_task_points.sql", "0033_subagent_details.sql", "0034_subagent_agent_id.sql", "0035_task_done.sql", "0036_pr_phases.sql", "0037_task_notes.sql", "0038_projects.sql", "0039_review_skills_skipped.sql", "0040_message_kind_command.sql", "0041_subagent_chat.sql", "0042_app_permissions.sql", "0043_session_kind.sql", "0044_message_via_app.sql", "0045_session_perm_mode.sql", "0046_session_effort.sql", "0047_permission_prompts.sql", "0048_day_rollups.sql", "0049_rollup_cost.sql", "0051_task_sync.sql")},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			path := dbPath(t)
@@ -344,6 +347,7 @@ func TestBothMigrationsNumberedFive(t *testing.T) {
 }
 
 func TestOpenCreatesParentDirectory(t *testing.T) {
+	t.Parallel()
 	// Spaces and URI metacharacters in the path must not confuse the DSN.
 	path := filepath.Join(t.TempDir(), "My Passport", "a#b?c%d", "curia.db")
 	open(t, path)
@@ -353,6 +357,7 @@ func TestOpenCreatesParentDirectory(t *testing.T) {
 }
 
 func TestUpsertRoundTrip(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	est := time.FixedZone("EST", -5*3600)
@@ -399,6 +404,7 @@ func TestUpsertRoundTrip(t *testing.T) {
 }
 
 func TestUpsertZeroTimesRoundTripAsZero(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	upsert(t, s, model.Session{ID: "z", Agent: "claude", State: model.StateWorking})
 	got := get(t, s, "z")
@@ -408,6 +414,7 @@ func TestUpsertZeroTimesRoundTripAsZero(t *testing.T) {
 }
 
 func TestUpsertStoresTimesAsFixedWidthUTC(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	cases := map[string]time.Time{
@@ -428,6 +435,7 @@ func TestUpsertStoresTimesAsFixedWidthUTC(t *testing.T) {
 }
 
 func TestListFiltersEndedAndOldStale(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	now := time.Now()
@@ -459,6 +467,7 @@ func TestListFiltersEndedAndOldStale(t *testing.T) {
 }
 
 func TestListHidesStaleWithoutUpdatedAt(t *testing.T) {
+	t.Parallel()
 	// A zero UpdatedAt is before any cutoff, so such a stale row is hidden.
 	s := open(t, dbPath(t))
 	upsert(t, s, model.Session{ID: "stale-never", Agent: "claude", State: model.StateStale})
@@ -472,6 +481,7 @@ func TestListHidesStaleWithoutUpdatedAt(t *testing.T) {
 }
 
 func TestListOrdersStaleCutoffWithinOneSecond(t *testing.T) {
+	t.Parallel()
 	// Stored text must sort like the times it encodes, even within a second
 	// and against a whole-second time (RFC3339Nano would trim ".000" and
 	// sort "05Z" after "05.5Z").
@@ -490,6 +500,7 @@ func TestListOrdersStaleCutoffWithinOneSecond(t *testing.T) {
 }
 
 func TestListToleratesNullColumns(t *testing.T) {
+	t.Parallel()
 	// A row written by something other than Store, with every nullable
 	// column NULL, must not break the whole list.
 	path := dbPath(t)
@@ -512,6 +523,7 @@ func TestListToleratesNullColumns(t *testing.T) {
 }
 
 func TestMarkSeen(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	upsert(t, s, model.Session{ID: "live", Agent: "claude", Pane: "%3", State: model.StateWaiting})
@@ -534,6 +546,7 @@ func TestMarkSeen(t *testing.T) {
 }
 
 func TestEndOthersInPane(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	before := time.Date(2026, 11, 11, 14, 0, 0, 0, time.UTC)
@@ -561,6 +574,7 @@ func TestEndOthersInPane(t *testing.T) {
 }
 
 func TestPaneUpdatesIgnoreSessionsWithoutPane(t *testing.T) {
+	t.Parallel()
 	// Sessions started outside tmux have no pane; they are not "in" pane "".
 	s := open(t, dbPath(t))
 	ctx := context.Background()
@@ -583,6 +597,7 @@ func TestPaneUpdatesIgnoreSessionsWithoutPane(t *testing.T) {
 }
 
 func TestAppendEvent(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -853,6 +868,7 @@ func TestUpdateSessionPreservesConcurrentMarkSeen(t *testing.T) {
 }
 
 func TestUpdateSessionCreatesAbsentRow(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	want := model.Session{ID: "new", Agent: "claude", State: model.StateWorking, ContextMax: 200000}
 	var sawFound bool
@@ -873,6 +889,7 @@ func TestUpdateSessionCreatesAbsentRow(t *testing.T) {
 }
 
 func TestUpdateSessionRejectsChangedID(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	orig := model.Session{ID: "a", Agent: "claude", State: model.StateWorking}
@@ -896,6 +913,7 @@ func TestUpdateSessionRejectsChangedID(t *testing.T) {
 // the session in the same pane id of another server unseen; a session with
 // no recorded server, and a call that knows no server, behave as before.
 func TestMarkSeenOnlyThisServer(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	upsert(t, s, model.Session{ID: "here", Agent: "claude", Pane: "%0", State: model.StateWaiting, Socket: "/tmp/tmux-501/a"})
@@ -921,6 +939,7 @@ func TestMarkSeenOnlyThisServer(t *testing.T) {
 // TestEndOthersInPaneOnlyThisServer: a SessionStart on one tmux server ends
 // the other live sessions in its pane of that server only.
 func TestEndOthersInPaneOnlyThisServer(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	upsert(t, s, model.Session{ID: "here", Agent: "claude", Pane: "%0", State: model.StateIdle, Socket: "/tmp/tmux-501/a"})

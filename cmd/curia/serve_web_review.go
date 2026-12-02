@@ -33,14 +33,34 @@ const (
 // webTaskCosts is "$4.10 · 38m agent time" per task id over the last 24 hours, from the
 // queries the Charts page runs (cost samples are per session, sub-agents included).
 func webTaskCosts(ctx context.Context, st *store.Store, now time.Time) (map[string]string, error) {
-	if v, ok := webCostsCache.Load(st); ok {
-		e, _ := v.(webCostsEntry)
-		if time.Since(e.at) >= webCostsTTL {
-			webCostsRefresh(context.WithoutCancel(ctx), st, now)
-		}
-		return e.costs, nil
+	if costs, ok := webCostsHit(ctx, st, now); ok {
+		return costs, nil
 	}
 	return webCostsLoad(ctx, st, now)
+}
+
+// webTaskCostsNow never waits: a cold cache starts the read in the background and gives ok false.
+// The read is detached from the request (context.Background): it outlives it.
+func webTaskCostsNow(st *store.Store, now time.Time) (map[string]string, bool) {
+	ctx := context.Background()
+	costs, ok := webCostsHit(ctx, st, now)
+	if !ok {
+		webCostsRefresh(ctx, st, now)
+	}
+	return costs, ok
+}
+
+// webCostsHit is the cached costs, started again in the background when stale.
+func webCostsHit(ctx context.Context, st *store.Store, now time.Time) (map[string]string, bool) {
+	v, ok := webCostsCache.Load(st)
+	if !ok {
+		return nil, false
+	}
+	e, _ := v.(webCostsEntry)
+	if time.Since(e.at) >= webCostsTTL {
+		webCostsRefresh(context.WithoutCancel(ctx), st, now)
+	}
+	return e.costs, true
 }
 
 // MIT-570: the 24 hour cost query reads every recent event (about 200 ms on a busy store), so a
@@ -108,8 +128,8 @@ func webTaskCostsRead(ctx context.Context, st *store.Store, now time.Time) (map[
 
 // webCostText is the cost cell of a row whose task is taskID.
 func webCostText(costs map[string]string, taskID string) string {
-	if taskID == "" {
-		return "" // no task: the table shows a dash
+	if taskID == "" || costs == nil {
+		return "" // no task, or costs not read yet: the table shows a dash
 	}
 	if s, ok := costs[taskID]; ok {
 		return s

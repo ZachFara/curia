@@ -9,7 +9,7 @@ import (
 
 func TestLoadActivity(t *testing.T) {
 	d, err := config.Load(writeConfig(t, ""))
-	if err != nil || d.Activity.IdleCap != 30*time.Minute || len(d.Activity.TaskTypes) != 7 {
+	if err != nil || d.Activity.IdleCap != 15*time.Minute || len(d.Activity.TaskTypes) != 7 {
 		t.Fatalf("defaults = %+v, %v", d.Activity, err)
 	}
 	c, err := config.Load(writeConfig(t, "[activity]\nidle_cap = \"10m\"\ntask_types = [\"feat\"]\n[[activity.rules]]\nclass = \"testing\"\nmatch = \"^./check.sh\"\n"))

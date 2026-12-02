@@ -151,7 +151,7 @@ func TestActivityScriptedStream(t *testing.T) {
 	got := classify(t, evs, ActivityOpts{})
 	want := map[string]time.Duration{
 		ClassThinking: (10 + 2 + 3 + 9 + 6 + 10) * time.Second, ClassReading: 5 * time.Second,
-		ClassTesting: 30 * time.Second, ClassGit: time.Second, ClassWaitingMe: 340 * time.Second,
+		ClassTesting: 30 * time.Second, ClassGit: time.Second, ClassWaitingMe: 40 * time.Second, ClassIdle: 300 * time.Second,
 		ClassCoding: 4 * time.Second,
 	}
 	checkTimes(t, got, want)
@@ -191,19 +191,19 @@ func TestActivityIdleCap(t *testing.T) {
 		ev(model.SessionEnd, 7270, "", ""),
 	}
 	checkTimes(t, classify(t, evs, ActivityOpts{}), map[string]time.Duration{
-		ClassThinking: 70 * time.Second, ClassWaitingMe: 30 * time.Minute,
+		ClassThinking: 70 * time.Second, ClassIdle: 30 * time.Minute,
 	})
 }
 
 func TestActivityLiveTailAndWindow(t *testing.T) {
 	evs := []ActivityEvent{ev(model.UserPromptSubmit, 0, "", ""), ev(model.Stop, 100, "", "")}
 	got := classify(t, evs, ActivityOpts{Live: true, Now: actAt(160)})
-	checkTimes(t, got, map[string]time.Duration{ClassThinking: 100 * time.Second, ClassWaitingMe: 60 * time.Second})
+	checkTimes(t, got, map[string]time.Duration{ClassThinking: 100 * time.Second, ClassIdle: 60 * time.Second})
 	// Not live: the open interval is not counted.
 	checkTimes(t, classify(t, evs, ActivityOpts{Now: actAt(160)}), map[string]time.Duration{ClassThinking: 100 * time.Second})
 	// A window clips intervals.
 	got = classify(t, evs, ActivityOpts{Live: true, Now: actAt(160), Since: actAt(90)})
-	checkTimes(t, got, map[string]time.Duration{ClassThinking: 10 * time.Second, ClassWaitingMe: 60 * time.Second})
+	checkTimes(t, got, map[string]time.Duration{ClassThinking: 10 * time.Second, ClassIdle: 60 * time.Second})
 }
 
 func TestActivityStrayPostIgnored(t *testing.T) {
@@ -286,7 +286,7 @@ func TestActivityBackgroundCompletes(t *testing.T) {
 	}, ActivityOpts{})
 	// The agent's own turn (10 to 15) counts as thinking; 15 to 75 is its command.
 	checkTimes(t, a.ByClass, map[string]time.Duration{
-		ClassThinking: 20 * time.Second, ClassWaitingTask: 60 * time.Second, ClassWaitingMe: 300 * time.Second,
+		ClassThinking: 20 * time.Second, ClassWaitingTask: 60 * time.Second, ClassIdle: 300 * time.Second,
 	})
 	checkTimes(t, a.Background, map[string]time.Duration{ClassTesting: 65 * time.Second})
 	if a.Unfinished != 0 {
@@ -360,7 +360,7 @@ func TestActivityBackgroundTwoOverlapping(t *testing.T) {
 	}, ActivityOpts{})
 	// Two running commands count once, as waiting on a task.
 	checkTimes(t, a.ByClass, map[string]time.Duration{
-		ClassThinking: 21 * time.Second, ClassWaitingTask: 82 * time.Second, ClassWaitingMe: 97 * time.Second,
+		ClassThinking: 21 * time.Second, ClassWaitingTask: 82 * time.Second, ClassIdle: 97 * time.Second,
 	})
 	checkTimes(t, a.Background, map[string]time.Duration{ClassTesting: 45 * time.Second, ClassBuilding: 88 * time.Second})
 }
@@ -376,7 +376,7 @@ func TestActivityNoticeDuringWaitingOnMeIsNotTheUser(t *testing.T) {
 	}, ActivityOpts{})
 	// The notice wakes the agent (10 s thinking) but is no user: the wait
 	// is one capped gap, not two. A user prompt there would give 90 + 1800.
-	checkTimes(t, a.ByClass, map[string]time.Duration{ClassThinking: 20 * time.Second, ClassWaitingMe: 30 * time.Minute})
+	checkTimes(t, a.ByClass, map[string]time.Duration{ClassThinking: 20 * time.Second, ClassIdle: 30 * time.Minute})
 	// Agent messages are the same.
 	m := ev(model.UserPromptSubmit, 100, "", "")
 	m.Prompt = "  <agent-message from=\"x\">\n[Subagent hand-back] done"
@@ -470,7 +470,7 @@ func TestActivityWaitingOnSubagent(t *testing.T) {
 	}, ActivityOpts{Tasks: []Span{subagent(70)}})
 	// The turn ended at 10; a builder runs 12 to 70. That is waiting on a
 	// task, not on me; the rest of the wait is waiting on me.
-	checkTimes(t, a.ByClass, map[string]time.Duration{ClassThinking: 10 * time.Second, ClassWaitingTask: 58 * time.Second, ClassWaitingMe: 32 * time.Second})
+	checkTimes(t, a.ByClass, map[string]time.Duration{ClassThinking: 10 * time.Second, ClassWaitingTask: 58 * time.Second, ClassIdle: 32 * time.Second})
 }
 
 func TestActivityWaitingOnRunningSubagentUntilNow(t *testing.T) {
@@ -478,7 +478,7 @@ func TestActivityWaitingOnRunningSubagentUntilNow(t *testing.T) {
 		ev(model.UserPromptSubmit, 0, "", ""),
 		stopListing(10),
 	}, ActivityOpts{Tasks: []Span{subagent(0)}, Live: true, Now: actAt(50)})
-	checkTimes(t, a.ByClass, map[string]time.Duration{ClassThinking: 10 * time.Second, ClassWaitingMe: 2 * time.Second, ClassWaitingTask: 38 * time.Second})
+	checkTimes(t, a.ByClass, map[string]time.Duration{ClassThinking: 10 * time.Second, ClassIdle: 2 * time.Second, ClassWaitingTask: 38 * time.Second})
 }
 
 func TestActivityNewPromptEndsWaitingOnTask(t *testing.T) {
@@ -490,7 +490,7 @@ func TestActivityNewPromptEndsWaitingOnTask(t *testing.T) {
 	}, ActivityOpts{Tasks: []Span{subagent(70)}})
 	// The user's prompt at 30 ends the wait: the sub-agent still running
 	// after it is the agent working (thinking), not waiting on a task.
-	checkTimes(t, a.ByClass, map[string]time.Duration{ClassWaitingMe: 2 * time.Second, ClassWaitingTask: 18 * time.Second, ClassThinking: 80 * time.Second})
+	checkTimes(t, a.ByClass, map[string]time.Duration{ClassIdle: 2 * time.Second, ClassWaitingTask: 18 * time.Second, ClassThinking: 80 * time.Second})
 }
 
 // fromAgent is ev from a sub-agent (its hook events carry its agent_id).
@@ -511,7 +511,7 @@ func TestActivitySubagentEventsAreNotTheParent(t *testing.T) {
 	a := classifyFull(t, evs, ActivityOpts{Tasks: []Span{subagent(60)}})
 	// The builder's test run is not the parent working: the parent waits on
 	// it (12 to 60), thinks until its turn ends, and waits on me after.
-	checkTimes(t, a.ByClass, map[string]time.Duration{ClassThinking: 10 * time.Second, ClassWaitingTask: 48 * time.Second, ClassWaitingMe: 42 * time.Second})
+	checkTimes(t, a.ByClass, map[string]time.Duration{ClassThinking: 10 * time.Second, ClassWaitingTask: 48 * time.Second, ClassIdle: 42 * time.Second})
 	if _, ok := a.ByClass[ClassTesting]; ok {
 		t.Errorf("sub-agent test run counted for the parent: %v", a.ByClass)
 	}
@@ -563,7 +563,7 @@ func TestActivityTimedOutForegroundBashIsABackgroundCommand(t *testing.T) {
 	// 615 to 2000 is the agent waiting on its own shell, not on the user.
 	checkTimes(t, a.ByClass, map[string]time.Duration{
 		ClassThinking: 20 * time.Second, ClassBuilding: 600 * time.Second,
-		ClassWaitingTask: 1385 * time.Second, ClassWaitingMe: 30 * time.Minute,
+		ClassWaitingTask: 1385 * time.Second, ClassIdle: 30 * time.Minute,
 	})
 	if a.Unfinished != 0 {
 		t.Errorf("unfinished = %d", a.Unfinished)
@@ -580,4 +580,22 @@ func TestActivityBashSpansAreFlagged(t *testing.T) {
 	if len(a.Spans) != 2 || !a.Spans[0].Bash || a.Spans[1].Bash {
 		t.Errorf("spans = %v", a.Spans)
 	}
+}
+
+// MIT-634: an open turn with no event past the idle cap counts nothing after
+// the last event, and a wait on a Notification counts the cap only.
+func TestActivityStuckSpansEndAtLastEvent(t *testing.T) {
+	stuck := []ActivityEvent{
+		ev(model.UserPromptSubmit, 0, "", ""),
+		ev(model.PreToolUse, 10, "Read", ""),
+		ev(model.PostToolUse, 12, "Read", ""), // 10s thinking, 2s reading
+		ev(model.SessionEnd, 26*3600, "", ""), // 26h of nothing
+	}
+	checkTimes(t, classify(t, stuck, ActivityOpts{}), map[string]time.Duration{ClassThinking: 10 * time.Second, ClassReading: 2 * time.Second})
+	asked := []ActivityEvent{
+		ev(model.UserPromptSubmit, 0, "", ""),
+		ev(model.Notification, 10, "", ""),
+		ev(model.UserPromptSubmit, 10+10*3600, "", ""), // unanswered overnight
+	}
+	checkTimes(t, classify(t, asked, ActivityOpts{}), map[string]time.Duration{ClassThinking: 10 * time.Second, ClassWaitingMe: 30 * time.Minute})
 }

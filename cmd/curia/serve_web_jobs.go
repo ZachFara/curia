@@ -16,6 +16,7 @@ type webJobDef struct {
 }
 
 var webJobDefs = []webJobDef{
+	{Title: "Inbox", Paths: []string{"/inbox"}},
 	{Title: "Overview", Paths: []string{"/sessions"}, Also: []string{"/session/"}},
 	{Title: "Code", Paths: []string{"/code"}, Also: []string{"/code/"}},
 	{Title: "Plan", Paths: []string{"/plan"}, Also: []string{"/plan/"}},

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/ZachFara/curia/internal/model"
 	"github.com/ZachFara/curia/internal/tmux"
 )
 
@@ -146,4 +148,48 @@ func TestWebTermEnabled(t *testing.T) {
 			t.Errorf("%s loopback=%v: %v", c.mode, c.loopback, got)
 		}
 	}
+}
+
+// An app session has no pane: pane=shell-1 runs a shell (a fake here) in the session's folder, kept to the same rules.
+func TestPTYAppSessionShell(t *testing.T) {
+	f, cookie, _, _ := ptyFix(t)
+	dir := t.TempDir()
+	want, _ := filepath.EvalSymlinks(dir)
+	f.web.ptyShell = func(_ context.Context, d string) *exec.Cmd {
+		c := exec.Command("/bin/sh", "-c", "echo cwd=$(pwd -P); cat")
+		c.Dir = d
+		return c
+	}
+	if err := f.st.UpdateSession(context.Background(), "s1", func(s model.Session, _ bool) model.Session {
+		s.Cwd = dir
+		return s
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, status, err := ptyDial(f, cookie, f.origin(), "shell-1"); err == nil || status != 404 {
+		t.Errorf("terminal session: %d %v", status, err)
+	}
+	if err := f.st.SetSessionKind(context.Background(), "s1", model.SessionKindApp); err != nil {
+		t.Fatal(err)
+	}
+	f.web.Write = false
+	if _, status, err := ptyDial(f, cookie, f.origin(), "shell-1"); err == nil || status != 404 {
+		t.Errorf("no write permission: %d %v", status, err)
+	}
+	f.web.Write = true
+	c, _, err := ptyDial(f, cookie, f.origin(), "shell-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var got bytes.Buffer
+	for !strings.Contains(got.String(), "cwd="+want) {
+		_, b, err := c.Read(ctx)
+		if err != nil {
+			t.Fatalf("read after %q: %v", got.String(), err)
+		}
+		got.Write(b)
+	}
+	_ = c.Close(websocket.StatusNormalClosure, "")
 }

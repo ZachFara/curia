@@ -27,6 +27,7 @@ type Fake struct {
 	NewWindowErr error
 	Socket       string // the Socket of the panes NewWindow opens
 	Tail         string
+	PressScreen  string // Screen after a Press, when set: acts out a key that changes the pane
 	Calls        []string
 	windows      int // windows NewWindow has opened
 }
@@ -85,6 +86,12 @@ func (f *Fake) KillPane(_ context.Context, pane string) error {
 	return nil
 }
 
+// RespawnPane records the call; the pane stays in Panes.
+func (f *Fake) RespawnPane(_ context.Context, pane, dir string) error {
+	f.record("RespawnPane %s %s", pane, dir)
+	return nil
+}
+
 // SendKeys records the call and returns SendKeysErr. It types nothing and
 // does not check its arguments. Set SendKeysErr to ErrPartialSend (or an
 // error wrapping it) to act out a line typed but not submitted.
@@ -96,6 +103,9 @@ func (f *Fake) SendKeys(_ context.Context, pane, text string) error {
 // Press records the call and returns SendKeysErr.
 func (f *Fake) Press(_ context.Context, pane string, keys ...string) error {
 	f.record("Press %s %s", pane, strings.Join(keys, " "))
+	if f.PressScreen != "" {
+		f.Screen, f.Styled = f.PressScreen, ""
+	}
 	return f.SendKeysErr
 }
 

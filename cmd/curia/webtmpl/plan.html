@@ -8,7 +8,7 @@
 <div class="actions"><button type="submit" class="primary">Start</button></div></form></div></section>
 {{else}}<p class="hint">Starting a project from the web is off. Turn it on with <code>curia config set serve.web_write true</code>.</p>{{end}}
 <section class="panel"><header><h2>Plans</h2><span class="count">{{len .Data.Plans}}</span></header><div class="body">
-<ul class="rows">{{range .Data.Plans}}<li><span>{{if .Link}}<a href="{{.Link}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</span><span class="dim">{{.Repo}}{{if not .Link}} &middot; starting{{end}}</span></li>
+<ul class="rows">{{range .Data.Plans}}<li><span>{{if .Link}}<a href="{{.Link}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</span><span class="dim">{{.Repo}}{{with .State}} &middot; {{.}}{{end}}</span></li>
 {{else}}<li class="dim">No plans yet. Start one above.</li>{{end}}</ul></div></section>
 <section class="panel"><header><h2>Repositories</h2><span class="count">{{len .Data.Repos}}</span></header><div class="body">
 <ul class="rows">{{range .Data.Repos}}<li>{{.}}</li>{{else}}<li class="dim">No repositories known yet.</li>{{end}}</ul></div></section>{{end}}

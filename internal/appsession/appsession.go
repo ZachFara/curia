@@ -31,6 +31,8 @@ type Options struct {
 	Bin       string        // claude binary; default "claude"
 	ResumeID  string        // resume this session id instead of starting a new one
 	ID        string        // the id of a new session (from NewID); empty picks one
+	ForkFrom  string        // start the new session ID from this session's history (--fork-session); the original is not written
+	Effort    string        // --effort level; "" is claude's default
 	MCPConfig string        // absolute path of the MCP config; enables the permission tool
 	Env       []string      // extra environment, appended to the parent's
 	Stderr    io.Writer     // child stderr; nil discards it
@@ -118,13 +120,19 @@ func NewID() (string, error) {
 
 func args(model, id string, o Options) []string {
 	a := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"}
-	if o.ResumeID != "" {
+	switch {
+	case o.ForkFrom != "":
+		a = append(a, "--resume", o.ForkFrom, "--fork-session", "--session-id", id)
+	case o.ResumeID != "":
 		a = append(a, "--resume", id)
-	} else {
+	default:
 		a = append(a, "--session-id", id)
 	}
 	if model != "" {
 		a = append(a, "--model", model)
+	}
+	if o.Effort != "" {
+		a = append(a, "--effort", o.Effort)
 	}
 	if o.MCPConfig != "" {
 		a = append(a, "--permission-prompt-tool", PermissionTool, "--mcp-config", o.MCPConfig)

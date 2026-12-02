@@ -8,6 +8,7 @@ import (
 )
 
 func TestRecordPRPhaseEndsTheCurrentOneAndPrunes(t *testing.T) {
+	t.Parallel()
 	s := open(t, filepath.Join(t.TempDir(), "c.db"))
 	ctx := context.Background()
 	begin := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
@@ -32,6 +33,7 @@ func TestRecordPRPhaseEndsTheCurrentOneAndPrunes(t *testing.T) {
 }
 
 func TestPRWatchClaimIsOnce(t *testing.T) {
+	t.Parallel()
 	s := open(t, filepath.Join(t.TempDir(), "c.db"))
 	ctx := context.Background()
 	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)

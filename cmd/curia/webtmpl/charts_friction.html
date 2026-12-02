@@ -1,0 +1,41 @@
+{{define "tab-friction"}}{{with .Data}}{{$q := $.Q}}{{$f := $.F}}
+<section class="panel friction">
+<header><h2>Where the fleet loses time</h2><span class="count">{{$f.Span}}</span></header>
+<p class="finding">{{.Headline}}</p>
+<p class="legend">Show: {{if eq ($q.Get "unit") "sessions"}}<a href="{{$f.Href "friction"}}">minutes</a> <strong>sessions</strong>{{else}}<strong>minutes</strong> <a href="{{$f.Href "friction"}}&amp;unit=sessions">sessions</a>{{end}}</p>
+<div class="scroll"><table class="fmap{{if gt (len .Days) 15}} many{{end}}"><thead><tr><th>Cause</th><th class="n">Lost</th>{{range .Days}}<th title="{{.}}"><span>{{.}}</span></th>{{end}}<th>Fix</th></tr></thead>
+{{range .Rows}}{{if not .Empty}}<tr><td title="{{.Hint}}">{{.Label}}</td><td class="n">{{.Total}}{{with .Cost}}<small>{{.}}</small>{{end}}</td>
+{{range .Cells}}<td class="c{{.Level}}">{{if .Level}}<a href="{{.Href}}" title="{{.Title}}">{{if eq ($q.Get "unit") "sessions"}}{{.Ses}}{{else}}{{.Min}}{{end}}</a>{{end}}</td>{{end}}
+<td>{{if .Fix.Href}}<a href="{{.Fix.Href}}">{{.Fix.Label}}</a>{{else}}<span class="dim">–</span>{{end}}</td></tr>
+{{end}}{{end}}</table></div>
+{{if .Over7}}<p class="hint">Days before the last 7 have no loops or failing commands: the events are only kept for 7 days.</p>{{end}}
+<p class="hint">Click a day to see it on the Audit page (today: last 24 hours, earlier days: last 7 days). Days are local days.</p>
+</section>
+
+<section class="panel" id="friction-perms">
+<header><h2>Which permission prompts to allow</h2><span class="count">{{.NPrompts}}</span></header>
+<p class="hint">Waiting on you here means the same as in the Attention tab: decisions, permission prompts and reviews; a finished turn is not counted. Bash asks group by the command after any cd, export or VAR= setup. An app session's asks are answered by its Permissions setting: change that there, not in permissions.allow.</p>
+{{if .Prompts}}<div class="scroll"><table><thead><tr><th>Command or path</th><th class="n">Asked</th><th class="n">Sessions</th><th class="n">Denied</th><th>Last</th><th>Fix</th></tr></thead>
+{{range .Prompts}}{{template "perm-row" .}}{{end}}</table></div>
+{{if .More}}<details class="more"><summary>Show all {{.NPrompts}}</summary><div class="scroll"><table>{{range .More}}{{template "perm-row" .}}{{end}}</table></div></details>{{end}}
+{{else}}<p class="empty">No permission prompts recorded in this window. Terminal prompts are recorded once the PermissionRequest hook is installed; app sessions record theirs already.</p>{{end}}
+</section>
+
+<section class="panel" id="friction-loops">
+<header><h2>Commands an agent kept repeating</h2><span class="count">{{len .Loops}}</span></header>
+{{if .Loops}}<div class="scroll"><table><thead><tr><th>Command</th><th>Session</th><th class="n">Runs</th><th class="n">Failed</th><th class="n">Time wasted</th><th class="n">Cost</th><th>Started</th><th></th></tr></thead>
+{{range .Loops}}<tr><td title="{{.Command}}"><code>{{.Command}}</code></td><td>{{.Session}}</td><td class="n">{{.Runs}}</td><td class="n">{{.Fails}}</td><td class="n">{{.Wasted}}</td><td class="n">{{.Cost}}</td><td>{{.At}}</td><td><a href="{{.Href}}">Open session</a> · <a href="{{.TimelineHref}}">Audit</a></td></tr>
+{{end}}</table></div>
+{{else}}<p class="empty">No agent ran a command that failed 3 times in one turn in the last 7 days.</p>{{end}}
+</section>
+
+<section class="panel" id="friction-fails">
+<header><h2>Failures that keep coming back</h2><span class="count">{{len .Fails}}</span></header>
+{{if .Fails}}<div class="scroll"><table><thead><tr><th>Kind of failure</th><th class="n">Failures</th><th class="n">Sessions</th><th>Most common error</th><th>Last seen</th><th></th></tr></thead>
+{{range .Fails}}<tr><td title="{{.Example}}">{{.Key}}</td><td class="n">{{.Count}}</td><td class="n">{{.Sessions}}</td><td>{{.Error}}</td><td>{{.Last}}</td><td><a href="{{.Open}}">Open the latest</a></td></tr>
+{{end}}</table></div>
+{{else}}<p class="empty">No failed commands that need a fix in the last 7 days. Searches with no match, reads and heredoc writes are not counted.</p>{{end}}
+</section>
+{{else}}<p class="empty">Loading…</p>{{end}}{{end}}
+{{define "perm-row"}}<tr><td title="{{.Example}}">{{.Tool}} · {{.Pattern}}</td><td class="n">{{.Count}}</td><td class="n">{{.Sessions}}</td><td class="n">{{.Denied}}</td><td>{{.Last}}</td>
+<td><details class="rule"><summary>Allow this</summary><p>Add this line to <code>permissions.allow</code> in your Claude settings, or pick "Allow all from now on" in the session. Curia does not change your settings.</p><code>{{.Rule}}</code> <a href="{{.Open}}">Open latest session</a></details></td></tr>{{end}}

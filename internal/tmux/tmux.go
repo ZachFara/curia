@@ -47,6 +47,9 @@ type Client interface {
 	DisplayMessage(ctx context.Context, text string) error
 	// KillPane closes the pane.
 	KillPane(ctx context.Context, pane string) error
+	// RespawnPane stops whatever runs in the pane and starts the default
+	// shell in dir; the pane stays.
+	RespawnPane(ctx context.Context, pane, dir string) error
 	// Press presses named keys, one tmux call each, in the pane: only Escape,
 	// Up, Down, Enter, Tab and C-c (stop a turn, move in a dialog, confirm). It refuses
 	// a target that is not a pane id and any other key.

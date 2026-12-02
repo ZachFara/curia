@@ -13,7 +13,7 @@ func TestCodeSplitHasTwoPanesAndTheirStrips(t *testing.T) {
 		`class="code" data-split`, `aria-label="Conversation tabs"`, `aria-label="Terminal tabs"`, `class="divider"`,
 		`class="pane left"`, `class="pane right"`,
 		`data-max="left" aria-pressed="false"`, `data-max="right" aria-pressed="false"`, // collapse state starts off
-		`aria-label="Open another conversation"`, `data-info`, ">Show terminals</button>", ">Show conversation</button>",
+		`aria-label="Hide terminals"`, "data-termshow", `aria-label="Open another conversation"`, `data-info`, ">Show terminals</button>", ">Show conversation</button>",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)

@@ -27,6 +27,7 @@ func modeOf(t *testing.T, s *store.Store, id string) string {
 
 // Review A-8: a saved mode that lapsed during the run is not restored.
 func TestEndAwayDoesNotRestoreALapsedSavedMode(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	awaySess(t, s, "A", "/r/a", model.StateIdle)
@@ -47,6 +48,7 @@ func TestEndAwayDoesNotRestoreALapsedSavedMode(t *testing.T) {
 
 // Review A-8: a run's scope limits whom the restore touches.
 func TestEndAwayLeavesSessionsOutsideTheScopeAlone(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	awaySess(t, s, "in", "/r/a", model.StateIdle)
@@ -72,6 +74,7 @@ func TestEndAwayLeavesSessionsOutsideTheScopeAlone(t *testing.T) {
 
 // Review A-8: StartAway flips live sessions only; an ended one is not away.
 func TestStartAwayDoesNotFlipEndedSessions(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	awaySess(t, s, "live", "/r/a", model.StateIdle)
 	awaySess(t, s, "gone", "/r/a", model.StateEnded)
@@ -88,6 +91,7 @@ func TestStartAwayDoesNotFlipEndedSessions(t *testing.T) {
 
 // Review A-8: unknown cost is shown as unknown (Known false), not as 0 spent.
 func TestTaskBudgetUnknownCostIsNotKnown(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	tk := newTask("budgeted")
 	tk.BudgetUSD = 5
@@ -107,6 +111,7 @@ func TestTaskBudgetUnknownCostIsNotKnown(t *testing.T) {
 
 // Review C2: EndAway's claim is its own: a second call loses and changes nothing.
 func TestEndAwayClaimsOnce(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	awaySess(t, s, "A", "/r/a", model.StateIdle)

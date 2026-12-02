@@ -31,7 +31,7 @@ func TestWebSplitChart(t *testing.T) {
 		t.Errorf("row = %+v", r)
 	}
 	var buf bytes.Buffer
-	if err := webScreens.byName("charts").tmpl().ExecuteTemplate(&buf, "panel-main", webView{Data: webChartsView{Charts: []webChart{ch}}}); err != nil || !strings.Contains(buf.String(), "Sub-agent tokens") {
+	if err := webScreens.byName("charts").tmpl().ExecuteTemplate(&buf, "tab-money", chartTabView{Data: moneyView{Charts: []webChart{ch}}}); err != nil || !strings.Contains(buf.String(), "Sub-agent tokens") {
 		t.Errorf("render: %v %s", err, buf.String())
 	}
 }
@@ -69,8 +69,7 @@ func chartsSeed(t *testing.T, st *store.Store) (task, sid string) {
 	}{
 		{model.UserPromptSubmit, 0, `{"prompt":"go"}`},
 		{model.PreToolUse, 10, `{"tool_name":"Bash","tool_use_id":"u1","tool_input":{"command":"go test ./..."}}`},
-		{model.PostToolUse, 10, `{"tool_name":"Bash","tool_use_id":"u1"}`},
-		{model.Stop, 20, `{}`},
+		{model.PostToolUse, 610, `{"tool_name":"Bash","tool_use_id":"u1"}`},
 		{model.SessionEnd, 620, `{}`},
 	} {
 		if err := st.AppendEvent(ctx, model.Event{Kind: e.k, SessionID: sid, At: base.Add(time.Duration(e.sec) * time.Second)}, []byte(e.raw)); err != nil {
@@ -84,12 +83,8 @@ func TestChartsShowEachLabelAndValue(t *testing.T) {
 	f := servewebNewFix(t, true, "http")
 	task, _ := chartsSeed(t, f.st)
 	cookie := f.login(f.device("phone"))
-	r := f.do(http.MethodGet, "/charts", cookie, nil)
-	b := servewebBody(t, r)
-	if r.StatusCode != http.StatusOK {
-		t.Fatalf("GET /charts = %d", r.StatusCode)
-	}
-	for _, want := range []string{"Cost per task", "Cost per session", "Agent time per task", "Cost per day", task, "api@feat/x", `title="s-cost-1"`, "$12.00", "10m", "<svg"} {
+	b := webGetReady(t, f, cookie, "/charts")
+	for _, want := range []string{"Cost per ticket", "Cost per session", "Agent time per ticket", "Cost per day", task, "api@feat/x", `title="s-cost-1"`, "$12.00", "10m", "<svg"} {
 		if !strings.Contains(b, want) {
 			t.Errorf("/charts lacks %q", want)
 		}
@@ -101,7 +96,7 @@ func TestChartsEscapeHostileLabels(t *testing.T) {
 	hostile := []string{"<script>alert(1)</script>", "red\x1b[31mtext\x07", "bidi \u202eevil\u202c"}
 	bars := webBarsOf(hostile, []float64{3, 2, 1}, func(float64) string { return "$1.00" })
 	var buf bytes.Buffer
-	if err := webScreens.byName("charts").tmpl().ExecuteTemplate(&buf, "panel-main", webView{Data: webChartsView{Charts: []webChart{{Title: "Cost per task", Bars: bars}}}}); err != nil {
+	if err := webScreens.byName("charts").tmpl().ExecuteTemplate(&buf, "tab-money", chartTabView{Data: moneyView{Charts: []webChart{{Title: "Cost per task", Bars: bars}}}}); err != nil {
 		t.Fatal(err)
 	}
 	b := buf.String()
@@ -124,9 +119,9 @@ func TestChartsCostPerDayBySwitch(t *testing.T) {
 	f := servewebNewFix(t, true, "http")
 	task, sid := chartsSeed(t, f.st)
 	cookie := f.login(f.device("phone"))
-	byTask := servewebBody(t, f.do(http.MethodGet, "/charts", cookie, nil))
-	bySess := servewebBody(t, f.do(http.MethodGet, "/charts?by=session", cookie, nil))
-	for _, want := range []string{"Cost per day", "last 14 days", `href="/charts?by=session"`, task, `class="k1"`, "$12.00"} {
+	byTask := webGetReady(t, f, cookie, "/charts")
+	bySess := webGetReady(t, f, cookie, "/charts?by=session")
+	for _, want := range []string{"Cost per day", "last 14 days", `href="/charts?tab=money&amp;window=7d&amp;by=session"`, task, `class="k1"`, "$12.00"} {
 		if !strings.Contains(byTask, want) {
 			t.Errorf("/charts lacks %q", want)
 		}
@@ -149,7 +144,7 @@ func TestWebCostStackTopFivePlusOther(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	st, err := webCostStack(ctx, f.st, serveT0, "session")
+	st, err := webCostStack(ctx, f.st, chartFilter{Now: serveT0}, "session")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,6 +161,10 @@ func TestWebCostStackTopFivePlusOther(t *testing.T) {
 	// Sessions 1 and 2 (3 of 28) are "other": 3/28 of the column is 11 units.
 	if got := last.Rects[len(last.Rects)-1]; got.Class != "other" || got.H != 11 {
 		t.Errorf("other segment = %+v; want class other, 11 units", got)
+	}
+	// The filter counts only its sessions: another project has no cost.
+	if web, err := webCostStack(ctx, f.st, chartFilter{Now: serveT0, Project: "/r/web"}, "session"); err != nil || len(web.Legend) != 0 || web.Cols[len(web.Cols)-1].Total != "$0.00" {
+		t.Errorf("filtered stack = %+v, %v; want no cost", web.Legend, err)
 	}
 }
 
@@ -205,5 +204,32 @@ func TestSessionLabelAtSeparatesSameName(t *testing.T) {
 	b.StartedAt = serveT0.Add(26 * time.Hour)
 	if sessionLabelAt(a) == sessionLabelAt(b) {
 		t.Errorf("same label %q", sessionLabelAt(a))
+	}
+}
+
+// webGetReady fetches a page that fills in the background (/charts, /prs) until it is no longer a placeholder.
+func webGetReady(t *testing.T, f *servewebFix, cookie, p string) string {
+	t.Helper()
+	for range 250 {
+		b := servewebGet(t, f, cookie, p)
+		if !strings.Contains(b, "Loading charts") && !strings.Contains(b, "data-reload") {
+			return b
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("GET %s still loading", p)
+	return ""
+}
+
+// A cold /charts answers at once with a placeholder, and the background read fills the next fetch.
+func TestChartsColdShowsPlaceholderThenData(t *testing.T) {
+	f := servewebNewFix(t, true, "http")
+	task, _ := chartsSeed(t, f.st)
+	cookie := f.login(f.device("phone"))
+	if b := servewebGet(t, f, cookie, "/charts"); !strings.Contains(b, "Loading charts") || strings.Contains(b, "Cost per task") {
+		t.Errorf("cold /charts is not the placeholder: %s", b)
+	}
+	if b := webGetReady(t, f, cookie, "/charts"); !strings.Contains(b, task) || !strings.Contains(b, "Updated ") {
+		t.Errorf("filled /charts lacks the task or the age line: %s", b)
 	}
 }

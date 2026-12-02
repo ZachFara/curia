@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"sync"
 	"unicode/utf8"
 
 	"github.com/ZachFara/curia/internal/gitops"
@@ -44,6 +43,7 @@ type webPRsPage struct {
 	Axis     string
 	Project  string         // the project filter, "" for all
 	Projects []servewebRepo // every project a task belongs to, for the filter
+	Loading  bool           // gh or the costs are still being read: the page reloads itself
 }
 
 func webPRs(w *serveWeb, c *webCtx) (any, error) {
@@ -53,17 +53,14 @@ func webPRs(w *serveWeb, c *webCtx) (any, error) {
 	}
 	page := webPRsPage{}
 	page.Projects, page.Project, repos = webPRsProjects(repos, c.Query.Get("project"))
-	costs, err := webTaskCosts(c.Ctx, w.Store, c.Now)
-	if err != nil {
-		return nil, err
-	}
-	var wg sync.WaitGroup
-	wg.Go(func() { page.Repos = prsFetchAll(c.Ctx, repos, c.Now) })
+	costs, costsOK := webTaskCostsNow(w.Store, c.Now)
+	var reposLoading bool
+	page.Repos, reposLoading = prsFetchNow(repos, c.Now)
+	page.Loading = reposLoading || !costsOK
 	page.Pre, err = webPRsPending(c, w, page.Project, costs)
 	if err != nil {
 		return nil, err
 	}
-	wg.Wait()
 	if err = prsRecord(c.Ctx, w.Store, page.Repos, c.Now); err != nil {
 		return nil, err
 	}
@@ -129,6 +126,7 @@ func webPRsCosts(c *webCtx, w *serveWeb, costs map[string]string, page *webPRsPa
 				(*rows)[j].Cost = webCostText(costs, taskOf[(*rows)[j].URL])
 			}
 		}
+		webPRsColumns(&page.Repos[i])
 	}
 	return nil
 }

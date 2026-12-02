@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ZachFara/curia/internal/config"
 	"github.com/ZachFara/curia/internal/usage"
@@ -35,6 +36,8 @@ func tlKind(class string) string {
 		return "editing"
 	case usage.ClassReading, usage.ClassTesting, usage.ClassBuilding, usage.ClassGit, usage.ClassThinking, usage.ClassResearching:
 		return class
+	case usage.ClassDriving:
+		return "driving"
 	}
 	if slices.Contains(usage.ActivityClasses, class) {
 		return "other"
@@ -62,6 +65,8 @@ func tlWaitKind(why string) string {
 		return "wait-testing"
 	case usage.ClassBuilding:
 		return "wait-building"
+	case usage.ClassLooping:
+		return "wait-loop"
 	}
 	if strings.HasPrefix(why, usage.WaitCommand) {
 		return "wait-other"
@@ -73,14 +78,23 @@ func tlWaitKind(why string) string {
 func tlFine(class string, s usage.Span) string {
 	switch class {
 	case "waiting":
-		return tlAskKind(s.Why)
+		if k := tlAskKind(s.Why); k != "wait-turn" || s.End.Sub(s.Start) < tlAwayAfter {
+			return k
+		}
+		return "wait-away"
 	case "working":
 		return tlKind(s.Class)
 	case "task":
+		if s.Class == usage.ClassLooping {
+			return "wait-loop"
+		}
 		return tlWaitKind(s.Why)
 	}
 	return class
 }
+
+// tlAwayAfter splits turn ended: a wait at the prompt this long or longer is wait-away (you were likely away).
+const tlAwayAfter = 5 * time.Minute
 
 // tlView is the view a page draws: the tree with every state in it, and what it makes of each.
 type tlView struct {
@@ -133,6 +147,7 @@ type servewebViewMenu struct {
 	Trigger, Back, CSRF string
 	Colors              string // the bucket colors as JSON, for data-colors
 	Write, Builtin      bool
+	Edited              bool     // a built-in view with saved edits: Delete becomes Reset
 	ShowUse             bool     // the view shown is not the stored current one
 	HiddenN             int      // the states and groups switched off, or under one that is
 	Copies              []string // saved "X copy N" views in use nowhere: offered for deletion
@@ -144,8 +159,8 @@ type servewebViewMenu struct {
 }
 
 type servewebViewItem struct {
-	Name, Href  string
-	Current, In bool // In: a built-in view
+	Name, Href          string
+	Current, In, Edited bool // In: a built-in view; Edited: a built-in with saved edits
 }
 
 type servewebViewTarget struct{ ID, Label string }
@@ -154,6 +169,7 @@ type servewebViewRow struct {
 	ID, Name, Path      string
 	Depth               int
 	Group, Open, Hidden bool
+	NoPie               bool // left out of the pie chart
 	Off                 bool // under a group that is off: greyed, not editable until that group is on
 	First, Last         bool
 	Def                 string
@@ -168,13 +184,14 @@ func viewMenuOf(c *webCtx, t tlView, back string) servewebViewMenu {
 	}
 	m.Copies = t.Vs.UnusedCopies(t.Name)
 	m.Builtin = !slices.ContainsFunc(t.Vs.Saved, func(v usage.View) bool { return v.Name == t.Name })
+	m.Edited = t.Vs.Edited(t.Name)
 	for _, v := range t.Vs.All() {
 		q := url.Values{}
 		for k, s := range c.Query {
 			q[k] = slices.Clone(s)
 		}
 		q.Set("view", v.Name)
-		m.Views = append(m.Views, servewebViewItem{Name: v.Name, Href: "?" + q.Encode(), Current: v.Name == t.Name, In: !slices.ContainsFunc(t.Vs.Saved, func(s usage.View) bool { return s.Name == v.Name })})
+		m.Views = append(m.Views, servewebViewItem{Name: v.Name, Href: "?" + q.Encode(), Current: v.Name == t.Name, In: t.Vs.Edited(v.Name) || !slices.ContainsFunc(t.Vs.Saved, func(s usage.View) bool { return s.Name == v.Name }), Edited: t.Vs.Edited(v.Name)})
 	}
 	m.Rows, m.Targets = viewRows(t.View.Nodes, "", 0, false, nil, nil)
 	for _, r := range m.Rows {
@@ -195,7 +212,7 @@ func viewRows(ns []usage.ViewNode, prefix string, depth int, off bool, rows []se
 			f := usage.FineInfo(n.ID)
 			name, def = f.Label, f.Def
 		}
-		rows = append(rows, servewebViewRow{ID: n.ID, Name: name, Path: path, Depth: depth, Group: n.Group, Open: n.Open, Hidden: n.Hidden, Off: off, First: i == 0, Last: i == len(ns)-1, Def: def})
+		rows = append(rows, servewebViewRow{ID: n.ID, Name: name, Path: path, Depth: depth, Group: n.Group, Open: n.Open, Hidden: n.Hidden, NoPie: n.NoPie, Off: off, First: i == 0, Last: i == len(ns)-1, Def: def})
 		if n.Group {
 			targets = append(targets, servewebViewTarget{n.ID, strings.Repeat("  ", depth) + n.Name})
 			rows, targets = viewRows(n.Kids, path+".", depth+1, off || n.Hidden, rows, targets)
@@ -240,6 +257,7 @@ func (w *serveWeb) viewWrite(f url.Values) (string, string) {
 	if err != nil {
 		out = "Not changed: " + err.Error()
 	}
+	w.Log.Info("serve: view command", "op", servewebText(f.Get("op"), 40), "view", servewebText(f.Get("view"), 60), "path", servewebText(f.Get("path"), 60), "result", servewebText(out, 120))
 	return servewebText(out, 300), webHeldBack("/timeline", f)
 }
 

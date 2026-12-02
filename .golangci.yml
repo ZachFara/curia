@@ -361,9 +361,10 @@ linters:
             - github.com/ZachFara/curia/internal/store$
             - github.com/ZachFara/curia/internal/state$
             - github.com/ZachFara/curia/internal/transcript$
+            - github.com/ZachFara/curia/internal/latency$
           deny:
             - pkg: github.com/ZachFara/curia
-              desc: "internal/transcript may import only internal packages above it: model to state (docs/decisions/0003)"
+              desc: "internal/transcript may import only internal packages above it: model to state, and latency in tests (docs/decisions/0003)"
 
         hook:
           list-mode: strict
@@ -856,3 +857,12 @@ linters:
       - path: _test\.go
         linters:
           - funlen
+      # Owner decision D-47 (2026-12-01), the one exclusion added after setup:
+      # gosec's taint check flags cairn.cli (the owner's own config value, the
+      # path to the Cairn CLI) as request data. The web settings page cannot set
+      # it (TestServewebSettingsNoControlForServeHiddenOrText); the program runs
+      # with argv, never a shell (decision 0002). Every other file keeps G702.
+      - path: cmd/curia/cairn_import\.go
+        linters:
+          - gosec
+        text: G702

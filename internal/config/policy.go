@@ -97,7 +97,8 @@ var keyPolicy = map[string]Policy{
 	"agent_retry.enabled":                  PolicyFalse,
 	"agent_retry.max_per_session":          PolicyLower,
 	"agent_retry.backoff":                  PolicyRaise,
-	"web.board.repo":                       PolicyNone, "web.board.session": PolicyNone, "web.board.blocked_by": PolicyNone, "web.board.priority": PolicyNone, // display only
+	"web.palette":                          PolicyNone, "web.theme": PolicyNone, // display only
+	"web.board.repo": PolicyNone, "web.board.session": PolicyNone, "web.board.blocked_by": PolicyNone, "web.board.priority": PolicyNone, // display only
 	"web.board.cost": PolicyNone, "web.board.time": PolicyNone, "web.board.review": PolicyNone, "web.board.points": PolicyNone,
 	"serve.web_code":               PolicyNone, // the Code screen shows transcript text and types into agents (decision 0048)
 	"serve.web_terminal":           PolicyNone, // a shell in the browser: a repository can never turn it on (D-42)

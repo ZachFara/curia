@@ -71,7 +71,7 @@ func TestAppStartSendResume(t *testing.T) {
 	f := servewebWFix(t)
 	a := newAppFix(t, f.st)
 	ctx := context.Background()
-	id, err := a.reg.Start(ctx, a.repo, "haiku", "first prompt")
+	id, err := a.reg.Start(ctx, a.repo, "haiku", "", "first prompt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestAppResumesAfterTheProcessDies(t *testing.T) {
 	f := servewebWFix(t)
 	a := newAppFix(t, f.st)
 	ctx := context.Background()
-	id, err := a.reg.Start(ctx, a.repo, "", "hi")
+	id, err := a.reg.Start(ctx, a.repo, "", "", "hi")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestAppQueuedDelivery(t *testing.T) {
 	f := servewebWFix(t)
 	a := newAppFix(t, f.st)
 	ctx := context.Background()
-	id, err := a.reg.Start(ctx, a.repo, "", "")
+	id, err := a.reg.Start(ctx, a.repo, "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,6 +204,9 @@ func TestAppCodePageAndSend(t *testing.T) {
 	if body = f.do(http.MethodGet, "/code/s1", cookie, nil).body; strings.Contains(body, "Not running") {
 		t.Error("still says not running after the resume")
 	}
+	if !strings.Contains(body, "Starting Claude") || !strings.Contains(body, "hello app") || strings.Contains(body, "No conversation text") {
+		t.Errorf("no first-prompt bubble with Starting Claude before the transcript exists: %s", body)
+	}
 	f.post("/code/stop", cookie, csrf, url.Values{"session": {"s1"}})
 	a.logHas(t, `"subtype":"interrupt"`)
 	f.post("/code/choose", cookie, csrf, url.Values{"session": {"s1"}, "n": {"1"}})
@@ -240,6 +243,34 @@ func TestAppPermissionAllowAndDeny(t *testing.T) {
 	}
 	if left, _ := f.st.PendingAppPermissions(ctx, "s1"); len(left) != 0 {
 		t.Errorf("%d prompts still pending", len(left))
+	}
+}
+
+func TestAppPermissionAllowAllButton(t *testing.T) {
+	f, _, cookie, csrf := appCodeFix(t)
+	ctx := context.Background()
+	add := func() int64 {
+		id, err := f.st.AddAppPermission(ctx, store.AppPermission{SessionID: "s1", ToolName: "Bash", Input: `{"command":"ls"}`, ToolUseID: "tu"}, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	a1, a2 := add(), add()
+	f.post("/code/perm", cookie, csrf, url.Values{"session": {"s1"}, "id": {strconv.FormatInt(a1, 10)}, "answer": {"allowall"}})
+	if m, _ := f.st.SessionPermMode(ctx, "s1"); m != "all" {
+		t.Errorf("mode = %q, want all", m)
+	}
+	if p, _, _ := f.st.GetAppPermission(ctx, a2); p.Status != "allow" {
+		t.Errorf("other pending prompt = %s", p.Status)
+	}
+	s, _, _ := f.st.GetSession(ctx, "s1")
+	if got := f.web.codeAppPerm(ctx, "d", s, url.Values{"id": {strconv.FormatInt(a2, 10)}, "answer": {"allow"}}, time.Now()); got != "Already allowed" {
+		t.Errorf("second click = %q", got)
+	}
+	f.post("/code/cmd", cookie, csrf, url.Values{"session": {"s1"}, "kind": {"permissions"}, "value": {"ask"}})
+	if m, _ := f.st.SessionPermMode(ctx, "s1"); m != "ask" {
+		t.Errorf("mode = %q, want ask", m)
 	}
 }
 
@@ -294,7 +325,7 @@ func TestPlanStartsAppSession(t *testing.T) {
 	if _, err := f.st.ReleaseMessage(ctx, m.ID); err != nil {
 		t.Fatal(err)
 	}
-	if line := f.web.startApp(ctx, m, time.Now()); !strings.Contains(line, "started an app session") {
+	if line := f.web.startApp(ctx, m, "", "", time.Now()); !strings.Contains(line, "started an app session") {
 		t.Fatalf("line = %q", line)
 	}
 	a.logHas(t, "plan the thing")
@@ -311,7 +342,7 @@ func TestAppCostFromResultLine(t *testing.T) {
 	f := servewebWFix(t)
 	a := newAppFix(t, f.st)
 	ctx := context.Background()
-	id, err := a.reg.Start(ctx, a.repo, "", "hi")
+	id, err := a.reg.Start(ctx, a.repo, "", "", "hi")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -361,7 +392,7 @@ func TestAppResultMarksSessionIdle(t *testing.T) {
 	f := servewebWFix(t)
 	a := newAppFix(t, f.st)
 	ctx := context.Background()
-	id, err := a.reg.Start(ctx, a.repo, "", "")
+	id, err := a.reg.Start(ctx, a.repo, "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +417,7 @@ func TestAppCostAddsAcrossProcesses(t *testing.T) {
 	f := servewebWFix(t)
 	a := newAppFix(t, f.st)
 	ctx := context.Background()
-	id, err := a.reg.Start(ctx, a.repo, "", "hi")
+	id, err := a.reg.Start(ctx, a.repo, "", "", "hi")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -453,4 +484,49 @@ func TestCodeSendAtRoundsUpToFiveMinutes(t *testing.T) {
 			t.Errorf("%s: %s, want %s", in, got, want)
 		}
 	}
+}
+
+func TestAppKeepsModelAndEffortOnResume(t *testing.T) {
+	f := servewebWFix(t)
+	a := newAppFix(t, f.st)
+	ctx := context.Background()
+	id, err := a.reg.Start(ctx, a.repo, "sonnet", "high", "go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.logHas(t, "go")
+	if got, _ := f.st.SessionEffort(ctx, id); got != "high" {
+		t.Fatalf("stored effort = %q", got)
+	}
+	if sent := a.reg.Sent(id); len(sent) != 1 || sent[0].Text != "go" { // the page's first bubble
+		t.Errorf("sent = %+v", sent)
+	}
+	a.reg.Stop(id) // serve restarts: the next send resumes
+	if err := a.reg.Send(ctx, id, "again"); err != nil {
+		t.Fatal(err)
+	}
+	logged := a.logHas(t, "again")
+	if !strings.Contains(logged, "--resume "+id+" --model sonnet --effort high") {
+		t.Errorf("resume args lack model and effort: %s", logged)
+	}
+}
+
+func TestHeldSessionStartsAsAppSession(t *testing.T) {
+	f := servewebWFix(t)
+	a := newAppFix(t, f.st)
+	f.web.Apps = a.reg
+	ctx := context.Background()
+	m := sayPlanRow(sayPlan{}, "talk to me", model.KindSession, model.MsgHeld, model.RoutedConfirmed, time.Now())
+	m.TargetRepo, m.HoldUntil = a.repo, time.Now().Add(time.Minute)
+	m, err := f.st.CreateMessage(ctx, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.ReleaseMessage(ctx, m.ID); err != nil {
+		t.Fatal(err)
+	}
+	if line := f.web.spawnHeldSession(ctx, m, time.Now()); !strings.Contains(line, "app session") {
+		t.Fatalf("line = %q", line)
+	}
+	a.logHas(t, "talk to me")
 }

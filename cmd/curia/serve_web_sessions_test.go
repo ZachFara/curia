@@ -49,7 +49,7 @@ func TestServewebSessionsScreen(t *testing.T) {
 	if pos("sneed") < 0 || pos("sneed") > pos("snew") || pos("snew") > pos("sbad") || pos("sbad") > pos("sold") {
 		t.Errorf("order wrong: needs %d, new %d, bad %d, old %d", pos("sneed"), pos("snew"), pos("sbad"), pos("sold"))
 	}
-	for _, want := range []string{"needs decision", "◆", "◐", "api@main", "opus", "50%", "1m", "<span>Needs you</span><b>1</b>"} {
+	for _, want := range []string{"needs decision", "◆", "◐", "api@main", "opus", "50%", "1m", `<span>Needs you</span><b><a href="/inbox">1</a></b>`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q", want)
 		}
@@ -301,7 +301,7 @@ func TestServewebSessionsGroupedByProject(t *testing.T) {
 	servewebSeedSession(t, f, mk("a4", "", "/x/scratch", model.StateNeedsDecision, 3*time.Hour))
 	page := servewebGet(t, f, cookie, "/sessions")
 	last := -1
-	for _, h := range []string{"/x/scratch <span", "web <span", "api <span"} {
+	for _, h := range []string{">scratch <span", "web <span", "api <span"} { // a folder outside a repository shows its name
 		i := strings.Index(page, h)
 		if i <= last {
 			t.Errorf("group %q at %d, want after %d", h, i, last)
@@ -332,5 +332,19 @@ func TestServewebSubagentsColumnCountsRunning(t *testing.T) {
 	page := servewebGet(t, f, cookie, "/sessions")
 	if !strings.Contains(page, "2 running · 3 recent sub-agents") {
 		t.Errorf("summary wrong; page has %q", page[max(0, strings.Index(page, "<summary>")):][:min(80, len(page))])
+	}
+}
+
+// A dropped task no longer labels the session that kept its id (T-82, 2026-12-01).
+func TestServewebSessionsHideDroppedTask(t *testing.T) {
+	f := servewebNewFix(t, true, "http")
+	cookie := f.login(f.device("phone"))
+	tk, err := f.st.CreateTask(context.Background(), model.Task{Title: "old batch", Repo: "/r/api", Status: model.TaskDropped, CreatedAt: serveT0.Add(-time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	servewebSeedSession(t, f, model.Session{ID: "s1", State: model.StateIdle, Repo: "/r/api", Branch: "main", TaskID: tk.ID, StartedAt: serveT0.Add(-time.Hour), UpdatedAt: serveT0})
+	if b := servewebGet(t, f, cookie, "/sessions"); strings.Contains(b, ">"+tk.ID+"<") {
+		t.Errorf("the Overview still shows dropped task %s", tk.ID)
 	}
 }

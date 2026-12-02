@@ -20,6 +20,7 @@ func filed(title string) model.Task {
 }
 
 func TestFileTaskRecordsFilerAndLineage(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	for _, sess := range []model.Session{
@@ -55,6 +56,7 @@ func TestFileTaskRecordsFilerAndLineage(t *testing.T) {
 }
 
 func TestFileTaskCapIsPerSessionAndRolling(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	for i := 0; i < 2; i++ {
@@ -100,6 +102,7 @@ func TestFileTaskCapHoldsUnderConcurrency(t *testing.T) {
 }
 
 func TestFileTaskRefusesNoFiler(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	if _, err := s.FileTask(context.Background(), newTask("x"), 5); err == nil {
 		t.Error("a task with no filer was stored")

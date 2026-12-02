@@ -586,3 +586,20 @@ func plainColor(p string) bool {
 	}
 	return n == 39 || n == 49 || (n >= 30 && n <= 37) || (n >= 40 && n <= 47) || (n >= 90 && n <= 97) || (n >= 100 && n <= 107)
 }
+
+// WaitReason says in a few words why a capture of the pane takes no typing
+// now, for the owner's queue of waiting messages; "" when the box is empty.
+// It only reads: it never presses the survey away.
+func WaitReason(capt tmux.Capture) string {
+	switch state := readCapture(capt); {
+	case state == promptEmpty:
+		return ""
+	case boxInput(capt.Screen) == promptDraft || state == promptDraft:
+		return "your draft is in the box"
+	case surveyOverBox(capt.Screen):
+		return "waiting for the feedback survey"
+	case state == promptDialog:
+		return "a dialog is open"
+	}
+	return "the agent is busy"
+}

@@ -70,6 +70,28 @@ WHERE n IN (SELECT MAX(n) FROM resource_samples WHERE session_id IS NOT NULL GRO
 	return out, rows.Err()
 }
 
+// ResourceSamplesSince is every kept sample at or after since, oldest first.
+func (s *Store) ResourceSamplesSince(ctx context.Context, since time.Time) ([]ResourceSample, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT COALESCE(session_id, ''), at, cpu_pct, rss_mb FROM resource_samples WHERE at >= ? ORDER BY at`, formatTime(since))
+	if err != nil {
+		return nil, fmt.Errorf("store: read resource samples: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []ResourceSample
+	for rows.Next() {
+		var r ResourceSample
+		var at sql.NullString
+		if err = rows.Scan(&r.SessionID, &at, &r.CPU, &r.RSSMB); err != nil {
+			return nil, fmt.Errorf("store: read resource samples: %w", err)
+		}
+		if r.At, err = parseTime(at); err != nil {
+			return nil, fmt.Errorf("store: read resource samples: %w", err)
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // PruneResources deletes at most resourcePruneBatch samples older than
 // ResourceKeep, then rows beyond the last ResourceMaxRows numbers, and
 // returns how many. The monitor runs it on its own, never inside an insert.

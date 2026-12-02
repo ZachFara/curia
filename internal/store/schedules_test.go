@@ -86,6 +86,7 @@ func TestClaimDailyScheduleOnceWithTwoClaimers(t *testing.T) {
 }
 
 func TestScheduleLifecycleAndCap(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := open(t, dbPath(t))
 	a := newSchedule(t, s, schedBase.Add(time.Hour))
@@ -120,6 +121,7 @@ func TestScheduleLifecycleAndCap(t *testing.T) {
 }
 
 func TestScheduleRunsAndUsage(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := open(t, dbPath(t))
 	sc := newSchedule(t, s, schedBase)
@@ -141,6 +143,7 @@ func TestScheduleRunsAndUsage(t *testing.T) {
 }
 
 func TestScheduleRunsAreOnTheTimeline(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := open(t, dbPath(t))
 	sc := newSchedule(t, s, schedBase)

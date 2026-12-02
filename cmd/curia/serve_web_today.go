@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"net/url"
 	"path/filepath"
@@ -9,8 +10,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ZachFara/curia/internal/message"
 	"github.com/ZachFara/curia/internal/model"
+	"github.com/ZachFara/curia/internal/store"
 	"github.com/ZachFara/curia/internal/task"
+	"github.com/ZachFara/curia/internal/transcript"
 	"github.com/ZachFara/curia/internal/ui"
 )
 
@@ -69,7 +73,10 @@ func webToday(w *serveWeb, c *webCtx) (any, error) {
 	card, cerr := webTodayCard(w, c)
 	info, err := todayData(c.Ctx, w.Store, c.Now)
 	l := info.Lists
-	agents := webTodayAgents(info, c.Now)
+	agents, aerr := webTodayAgents(c.Ctx, w.Store, info, c.Now)
+	if aerr != nil {
+		return nil, errors.Join(err, cerr, aerr)
+	}
 	out := []servewebTodaySection{agents[0]} // what is running comes first
 	for _, s := range []struct {
 		head  string
@@ -101,8 +108,34 @@ func webToday(w *serveWeb, c *webCtx) (any, error) {
 	return servewebToday{card, out}, errors.Join(err, cerr)
 }
 
+// webTodayTitle is the title of a session's row: its task's title, else the first line of the
+// last prompt its user typed. Never the last tool call, which is a raw command with paths.
+func webTodayTitle(ctx context.Context, st *store.Store, s model.Session) (string, error) {
+	if s.TaskID != "" {
+		t, ok, err := st.GetTask(ctx, s.TaskID)
+		if err != nil || ok {
+			return t.Title, err
+		}
+	}
+	return webTodayPrompt(s.TranscriptPath)
+}
+
+// webTodayPrompt is the first line of the last prompt the user typed in the transcript, "" when
+// there is none (or no transcript). System turns and the summary Claude Code writes after
+// compacting are not typed prompts.
+func webTodayPrompt(path string) (string, error) {
+	w, err := transcript.Chat(path, 0, 40)
+	for i := len(w.Entries) - 1; i >= 0; i-- {
+		e := w.Entries[i]
+		if e.Kind == "user" && !message.SystemTurn(e.Text) && !strings.HasPrefix(e.Text, "This session is being continued from a previous conversation") {
+			return transcript.FirstLine(e.Text), err
+		}
+	}
+	return "", err
+}
+
 // webTodayAgents lists the agents working now and those that ended since yesterday.
-func webTodayAgents(info todayInfo, now time.Time) []servewebTodaySection {
+func webTodayAgents(ctx context.Context, st *store.Store, info todayInfo, now time.Time) ([]servewebTodaySection, error) {
 	cur, done := servewebTodaySection{Heading: "Agents now"}, servewebTodaySection{Heading: "Agents finished since yesterday"}
 	if info.Longest != nil {
 		cur.Note = servewebText("Longest wait: "+sessionLabel(*info.Longest)+", waiting "+ui.Age(info.Longest.UpdatedAt, now), 160)
@@ -113,9 +146,9 @@ func webTodayAgents(info todayInfo, now time.Time) []servewebTodaySection {
 	}{{&cur, info.Working}, {&done, info.Ended}} {
 		for _, s := range g.ss[:min(len(g.ss), servewebColumnCap)] {
 			_, label := ui.SessionGlyph(s)
-			title := s.TaskID
-			if title == "" { // no Curia task: the session's own last update says what it does
-				title = s.LastUpdate
+			title, err := webTodayTitle(ctx, st, s)
+			if err != nil {
+				return nil, err
 			}
 			g.sec.Rows = append(g.sec.Rows, servewebTodayRow{
 				sessionLabel(s), servewebText(title, servewebTextLimit), servewebText(ui.RepoName(s.Repo)+branchAt(s.Branch), 80), label,
@@ -124,7 +157,7 @@ func webTodayAgents(info todayInfo, now time.Time) []servewebTodaySection {
 		}
 		g.sec.Count = len(g.sec.Rows)
 	}
-	return []servewebTodaySection{cur, done}
+	return []servewebTodaySection{cur, done}, nil
 }
 
 // webTodayCard is the card to show: the ended away period the user has not

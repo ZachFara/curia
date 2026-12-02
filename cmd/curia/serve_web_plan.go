@@ -25,7 +25,10 @@ func init() {
 	})
 }
 
-type webPlanRow struct{ Name, Repo, Link string }
+type webPlanRow struct {
+	Name, Repo, Link string
+	State            string // planState: failed, starting, ended, or "" while its session is live
+}
 
 type webPlanData struct {
 	Repos []string
@@ -51,7 +54,7 @@ func webPlanPage(w *serveWeb, c *webCtx) (any, error) {
 		p.Repos = append(p.Repos, servewebText(r, servewebTextLimit))
 	}
 	for _, pl := range plans {
-		row := webPlanRow{Name: servewebText(pl.Name, 80), Repo: servewebText(pl.Repo, servewebTextLimit)}
+		row := webPlanRow{Name: servewebText(pl.Name, 80), Repo: servewebText(pl.Repo, servewebTextLimit), State: pl.State}
 		if pl.Session != "" {
 			row.Link = "/plan/" + url.PathEscape(pl.Session)
 		}
@@ -117,7 +120,7 @@ func planRun(w *serveWeb, c *webCtx, f url.Values) (string, error) {
 		return "", err
 	}
 	if w.Apps != nil { // Plan starts app sessions by default (MIT-564)
-		return w.startApp(c.Ctx, m, c.Now), nil
+		return w.startApp(c.Ctx, m, "", "", c.Now), nil
 	}
 	return w.spawnHeldSession(c.Ctx, m, c.Now), nil
 }

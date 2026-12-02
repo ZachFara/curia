@@ -16,6 +16,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/creack/pty"
 
+	"github.com/ZachFara/curia/internal/model"
 	"github.com/ZachFara/curia/internal/sanitize"
 	"github.com/ZachFara/curia/internal/tmux"
 )
@@ -46,6 +47,24 @@ func webPTYTmux(ctx context.Context, p tmux.Pane, name string) (*exec.Cmd, func(
 	return tmux.GroupAttach(p.Socket, name), kill, nil
 }
 
+// webPTYShell makes the unstarted login shell of an app session's terminal (MIT-625), in dir. There is no tmux
+// pane to attach to, so the PTY runs the owner's shell itself; nothing to clean up.
+type webPTYShell func(ctx context.Context, dir string) *exec.Cmd
+
+const webPTYShellPane = "shell-" // pane= prefix of an app session's shell terminal
+
+func webPTYLoginShell(ctx context.Context, dir string) *exec.Cmd {
+	cmd := exec.Command(tmux.DefaultShell(ctx, ""), "-l")
+	cmd.Dir = dir
+	for _, e := range os.Environ() {
+		if !strings.HasPrefix(e, "TMUX=") && !strings.HasPrefix(e, "TERM=") {
+			cmd.Env = append(cmd.Env, e)
+		}
+	}
+	cmd.Env = append(cmd.Env, "TERM=xterm-256color")
+	return cmd
+}
+
 // webTermEnabled: auto means on only when the listener is loopback.
 func webTermEnabled(mode string, loopback bool) bool {
 	return mode == "on" || mode == "auto" && loopback
@@ -55,6 +74,27 @@ func webTermEnabled(mode string, loopback bool) bool {
 func (w *serveWeb) Close() {
 	w.ptyStop()
 	w.ptyWG.Wait()
+}
+
+// webPTYBegin makes the unstarted command of one terminal and the cleanup that ends it.
+type webPTYBegin func(ctx context.Context, name string) (*exec.Cmd, func(), error)
+
+// ptyStarter is how to start the terminal the request names: an app session's shell, or a curia-term window.
+func (w *serveWeb) ptyStarter(r *http.Request) (webPTYBegin, bool) {
+	if strings.HasPrefix(r.URL.Query().Get("pane"), webPTYShellPane) {
+		s, _, why := w.codeLiveSession(r.Context(), r.URL.Query().Get("session"))
+		if why != "" || s.Kind != model.SessionKindApp {
+			return nil, false
+		}
+		return func(ctx context.Context, _ string) (*exec.Cmd, func(), error) {
+			return w.ptyShell(ctx, s.Cwd), func() {}, nil
+		}, true
+	}
+	p, ok := w.ptyTarget(r)
+	if !ok {
+		return nil, false
+	}
+	return func(ctx context.Context, name string) (*exec.Cmd, func(), error) { return w.ptyStart(ctx, p, name) }, true
 }
 
 // ptyTarget checks the request names a curia-term window of a live session and returns its pane.
@@ -98,7 +138,7 @@ func (w *serveWeb) ptyRoute(rw http.ResponseWriter, r *http.Request, sess servew
 		w.text(rw, r, webPTYRoute, http.StatusForbidden, "forbidden")
 		return
 	}
-	p, ok := w.ptyTarget(r)
+	start, ok := w.ptyStarter(r)
 	if !ok {
 		w.text(rw, r, webPTYRoute, http.StatusNotFound, "not found")
 		return
@@ -114,18 +154,18 @@ func (w *serveWeb) ptyRoute(rw http.ResponseWriter, r *http.Request, sess servew
 		return // Accept already answered
 	}
 	w.Log.Info("serve: terminal opened", "device", sess.device)
-	w.ptyServe(c, p)
+	w.ptyServe(c, start)
 }
 
 // ptyServe pumps the socket and the PTY until either ends or the terminal is idle.
-func (w *serveWeb) ptyServe(c *websocket.Conn, p tmux.Pane) {
+func (w *serveWeb) ptyServe(c *websocket.Conn, start webPTYBegin) {
 	defer func() { _ = c.CloseNow() }()
 	ctx, cancel := context.WithCancel(w.ptyCtx)
 	defer cancel()
 	c.SetReadLimit(webPTYMaxInput)
 	b := make([]byte, 6)
 	_, _ = rand.Read(b)
-	cmd, cleanup, err := w.ptyStart(ctx, p, webPTYSessionID+hex.EncodeToString(b))
+	cmd, cleanup, err := start(ctx, webPTYSessionID+hex.EncodeToString(b))
 	if err != nil {
 		w.Log.Warn("serve: terminal not started", "err", sanitize.Line(err.Error(), 200))
 		_ = c.Close(websocket.StatusInternalError, "terminal not started")

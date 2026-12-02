@@ -10,6 +10,7 @@
 package hook
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -38,12 +39,13 @@ var knownKinds = map[model.EventKind]bool{
 	model.SessionStart: true, model.UserPromptSubmit: true, model.PreToolUse: true,
 	model.PostToolUse: true, model.Notification: true, model.Stop: true,
 	model.SubagentStop: true, model.SessionEnd: true,
-	model.PostToolUseFailure: true, model.StopFailure: true,
+	model.PostToolUseFailure: true, model.StopFailure: true, model.PermissionRequest: true,
 }
 
 // Parse reads a hook payload into an Event of the given kind, in pane, at
 // now. It reads session_id, cwd, transcript_path, tool_name, message and
-// notification_type, on SessionStart model and source, on UserPromptSubmit
+// notification_type, on PermissionRequest, PostToolUse and PostToolUseFailure
+// the call's summary and tool_use_id (MIT-627), on SessionStart model and source, on UserPromptSubmit
 // prompt, on Stop last_assistant_message and the running subagents of
 // background_tasks, on SubagentStop whether agent_type is present and
 // empty, on SessionEnd reason (see endReason), and on a failure event its
@@ -99,10 +101,24 @@ func Parse(kind model.EventKind, payload []byte, pane string, now time.Time) (mo
 	case model.PostToolUseFailure, model.StopFailure:
 		ev.Message = sanitize.Line(str(fields["error"]), maxFailureReasonRunes)
 	}
+	promptCall(&ev, fields)
 	if ev.SessionID == "" {
 		return model.Event{}, fmt.Errorf("%s payload has no session_id", kind)
 	}
 	return ev, nil
+}
+
+// promptCall reads what ties a permission prompt to the call it asked about (MIT-627): the summary deniedSummary
+// gives of tool_input, shared by the PermissionRequest and the call's PostToolUse or PostToolUseFailure, and the
+// call's tool_use_id (a PermissionRequest has none).
+func promptCall(ev *model.Event, fields map[string]json.RawMessage) {
+	switch ev.Kind {
+	case model.PermissionRequest, model.PostToolUse, model.PostToolUseFailure:
+		var in map[string]json.RawMessage
+		_ = json.Unmarshal(fields["tool_input"], &in) // not an object: the summary is the tool name
+		ev.ToolSummary = deniedSummary(ev.ToolName, in)
+		ev.ToolUseID = cmp.Or(ev.ToolUseID, str(fields["tool_use_id"]))
+	}
 }
 
 // agentCall reads an Agent or Task tool call: its tool_use id and, before the

@@ -10,6 +10,7 @@ import (
 // MIT-558: a held slash command is typed by the monitor alone; the Stop hook
 // and check_messages never hand it to the agent as text.
 func TestHeldCommandIsNeverHandedToTheAgent(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	liveSession(t, s, "s1", "%3", model.StateIdle)

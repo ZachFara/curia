@@ -33,17 +33,31 @@
   function scroller() { var c = document.querySelector('.chat'); return c && c.scrollHeight > c.clientHeight + 1 ? c : document.scrollingElement; }
   function atEnd(s) { return s.scrollTop + s.clientHeight >= s.scrollHeight - 40; }
   function toEnd() { var s = scroller(); s.scrollTop = s.scrollHeight; }
+  // Enter sends a composer's text, Shift+Enter is a new line; an IME composition or an empty box does nothing.
+  function enterSends(e) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (e.target.value.trim()) e.target.form.requestSubmit(); }
+  }
+  // The Code composer, once sent, is empty but still focused: a refresh may replace it (and gives it focus back), or
+  // a queued message would never appear while the cursor sits in the box.
+  function emptyBox(a) { return a.matches('.bar textarea') && !a.value; }
   // vm: after a View-menu command (MIT-552) the redraw keeps the page's ?view= and the menu open, which a poll never does.
+  // It also ignores focus: WebKit leaves focus in the View name field when a button is clicked, which held every redraw
+  // back, so Delete seemed to do nothing and the stale menu kept copying the built-in view.
   function refetch(name, vm) {
     return Promise.all([].map.call(document.querySelectorAll('[data-panel]'), function (el) {
       var p = el.getAttribute('data-panel');
       var a = document.activeElement;
-      if ((name !== '*' && name !== p) || (!vm && el.querySelector('[data-vm][open]')) || (a && el.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
-      return fetch('/p/' + p + (vm ? location.search : ''), { credentials: 'same-origin' })
+      if ((name !== '*' && name !== p) || (!vm && el.querySelector('[data-vm][open]')) || (!vm && a && el.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !emptyBox(a))) return;
+      var qs = vm ? location.search : ''; // p may carry its own query already
+      return fetch('/p/' + p + (qs && p.indexOf('?') >= 0 ? '&' + qs.slice(1) : qs), { credentials: 'same-origin' })
         .then(function (r) { return r.ok ? r.text() : null; })
         .then(function (t) {
-          if (t === null || el.innerHTML === t) return;
+          var cur = document.activeElement;
+          if (t === null || el.innerHTML === t || (cur && el.contains(cur) && cur.matches('.bar textarea') && cur.value)) return;
           var down = el.querySelector('.chat') && atEnd(scroller());
+          // The swap makes a new .chat (scrollTop 0): keep the reader's place, or, after Load earlier, the same messages.
+          var sc = el.querySelector('.chat') && scroller(), top = sc && sc.scrollTop, gap = sc && sc.scrollHeight - sc.scrollTop, older = loadingEarlier;
+          loadingEarlier = false;
           // Ticked sessions and the Run skill form survive the swap (by session id, skill and text).
           var ticks = [].map.call(el.querySelectorAll('input[form="skills-form"]:checked'), function (c) { return c.value; });
           var pick = el.querySelector('form.skill select'), extra = el.querySelector('form.skill [name=extra]');
@@ -51,6 +65,7 @@
           var notes = [].map.call(el.querySelectorAll('details.notes[open]'), function (d) { return d.dataset.task; });
           var calls = [].map.call(el.querySelectorAll('details.call[open]'), function (d) { return d.dataset.id; });
           var fin = !!el.querySelector('details.fin[open]'), ended = !!el.querySelector('details.ended[open]'), vmOpen = !!el.querySelector('[data-vm][open]');
+          var refocus = cur && cur.matches('.bar textarea');
           el.innerHTML = t;
           if (vmOpen && el.querySelector('[data-vm]')) el.querySelector('[data-vm]').open = true;
           el.querySelectorAll('details.fin').forEach(function (d) { d.open = fin; });
@@ -79,10 +94,48 @@
             if (co && n.dataset.callout) co.textContent = n.dataset.callout;
             if (ms && n.dataset.model && document.activeElement !== ms) ms.value = n.dataset.model;
           }
-          if (down) toEnd();
+          if (refocus) { var tb = el.querySelector('.bar textarea'); if (tb) tb.focus(); }
+          if (down && !older) toEnd();
+          else if (sc) { var ns = scroller(); ns.scrollTop = older ? ns.scrollHeight - gap : top; }
         });
     }));
   }
+  var loadingEarlier = false;
+  // Load earlier swaps the panel in place (no page load, which jumped to the bottom) and keeps the message at the top.
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('.chat .more a'), el = a && a.closest('[data-panel]');
+    if (!el || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    var u = new URL(a.href);
+    el.setAttribute('data-panel', 'code-one/chat?id=' + encodeURIComponent(u.pathname.split('/').pop()) + u.search.replace('?', '&'));
+    loadingEarlier = true;
+    refetch('*');
+  });
+  // Live settings search (MIT-603): typing in the filter form swaps everything below it, so the field keeps focus and caret.
+  // This is its own fetch, not refetch(), so a poll still never touches a focused field.
+  var liveTimer, liveSeq = 0;
+  document.addEventListener('input', function (e) {
+    var i = e.target, f = i.matches && i.matches('input[name=q]') && i.closest('form.filter[action="/settings"]');
+    var el = f && f.closest('[data-panel]');
+    if (!el) return;
+    clearTimeout(liveTimer);
+    liveTimer = setTimeout(function () {
+      var q = i.value.trim(), seq = ++liveSeq, p = 'settings/main' + (q ? '?q=' + encodeURIComponent(q) : '');
+      fetch('/p/' + p, { credentials: 'same-origin' })
+        .then(function (r) { return r.ok ? r.text() : null; })
+        .then(function (t) {
+          if (t === null || seq !== liveSeq || !el.contains(i)) return;
+          var tpl = document.createElement('template'); tpl.innerHTML = t;
+          var nf = tpl.content.querySelector('form.filter');
+          if (!nf) return;
+          while (f.nextSibling) f.nextSibling.remove();
+          f.querySelector('.count').textContent = nf.querySelector('.count').textContent;
+          while (nf.nextSibling) el.appendChild(nf.nextSibling);
+          el.setAttribute('data-panel', p);
+          try { history.replaceState(null, '', q ? '?q=' + encodeURIComponent(q) : location.pathname); } catch (x) {}
+        });
+    }, 150);
+  });
   // The grid's speed and colour follow --heat; a registered property, so it eases (code.css).
   function heat(p, h, tip) { p.dataset.heat = h; p.title = tip || ''; p.style.setProperty('--heat', h); }
   var big = document.getElementById('pill');
@@ -94,9 +147,7 @@
   var box = document.querySelector('.bar textarea');
   if (box) {
     toEnd();
-    box.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (box.value.trim()) box.form.requestSubmit(); }
-    });
+    box.addEventListener('keydown', enterSends);
   }
   // Code send: post in the background so a refused message keeps its text and says why beside the box (the page's
   // flash is at the top, out of sight, and a reload would empty the box). Any other result clears the box and shows it.
@@ -129,6 +180,9 @@
           var msg = j.result || '';
           if (/^not (sent|scheduled)/.test(msg)) return fail(msg);
           if (note) note.hidden = true;
+          // Queued: say why at once; the refetch below swaps in the server's own queued bubble (with Cancel).
+          var q = /^(queued|waiting to run)[^(]*\(([^)]*)\)/.exec(msg);
+          if (bub && q) bub.querySelector('.dim').textContent = (q[1] === 'queued' ? 'Queued · ' : 'Waiting to run · ') + q[2];
           if (sched) { box.value = ''; box.form.replace.value = ''; var dt = document.querySelector('details.when'); if (dt) dt.open = false; }
           if (window.console) console.log('curia: send to reply ' + Math.round(performance.now() - t0) + ' ms');
           refetch('*');
@@ -167,21 +221,26 @@
   var code = document.querySelector('.code[data-split]'), term = document.querySelector('.term'), views = document.querySelector('.views');
   if (code && term && views) {
     var screen = term.querySelector('.screen'), tick = null, base = term.dataset.term, none = code.querySelector('.empty'), focus = 'left';
-    var id = new URLSearchParams(base.split('?')[1]).get('id') || '', store = 'curia.codeview.' + id, wkey = 'curia.split.' + id, mkey = 'curia.max.' + id;
+    var id = new URLSearchParams(base.split('?')[1]).get('id') || '', store = 'curia.codeview.' + id, wkey = 'curia.split.' + id, mkey = 'curia.max.' + id, hkey = 'curia.termpane.' + id;
     var save = function (k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) {} };
     var load = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
     // The real terminal (MIT-549, D-42): xterm.js in .xt over a WebSocket to a PTY attached to the tab's tmux window.
     // The text mirror above stays the fallback when the setting is off or the socket never opens.
-    var xt = { el: term.querySelector('.xt'), t: null, fit: null, ws: null, pane: '', tries: 0, timer: null, opened: false };
-    var tnote = term.querySelector('.termnote');
+    // Each terminal tab owns an xterm and a socket (xts, by pane): switching tabs or hiding the pane only hides them, so
+    // shells keep running. A socket closes on the tab's x, when it gives up reconnecting, or when the page goes away.
+    var xt = { broken: false }, xts = {}, cur = null, shown = '', XMAX = 4; // XMAX is the server's per-device limit
+    var CAP = 'Four terminals are open, the most this page can hold. Close one to open another.';
+    var tnote = term.querySelector('.termnote'), noneTxt = none.textContent;
     var say = function (m) { tnote.textContent = m; tnote.hidden = !m; };
     var mode = function (m) { term.dataset.mode = m; };
+    var full = function () { return Object.keys(xts).length >= XMAX; };
+    var xt0 = term.querySelector('.xt'); if (xt0) xt0.remove(); // each tab makes its own
     // xterm injects <style> elements, which the CSP blocks; their rules are adopted as constructed sheets instead.
-    var adopt = function () {
-      var css = [].map.call(xt.el.querySelectorAll('style'), function (e) { return e.textContent; });
-      if (!document.adoptedStyleSheets || css.join() === xt.css) return;
-      xt.css = css.join();
-      document.adoptedStyleSheets = (xt.base || (xt.base = document.adoptedStyleSheets.slice())).concat(css.map(function (c) { var sh = new CSSStyleSheet(); sh.replaceSync(c); return sh; }));
+    var seen = {};
+    var adopt = function (el) {
+      if (!document.adoptedStyleSheets) return;
+      var add = [].map.call(el.querySelectorAll('style'), function (e) { return e.textContent; }).filter(function (c) { return !seen[c] && (seen[c] = 1); });
+      if (add.length) document.adoptedStyleSheets = document.adoptedStyleSheets.concat(add.map(function (c) { var sh = new CSSStyleSheet(); sh.replaceSync(c); return sh; }));
     };
     var loadX = function (cb) {
       if (window.Terminal && window.FitAddon) return cb(true);
@@ -195,39 +254,49 @@
       add('/static/vendor/xterm.js'); add('/static/vendor/addon-fit.js');
     };
     var tok = function (n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); };
-    var xtInit = function () {
-      xt.t = new window.Terminal({ fontFamily: '"SF Mono", Menlo, monospace', fontSize: 13, scrollback: 5000, cursorBlink: true,
+    var xtInit = function (pane) {
+      var x = xts[pane] = { pane: pane, el: document.createElement('div'), ws: null, tries: 0, timer: null, opened: false };
+      x.el.className = 'xt'; x.el.setAttribute('aria-label', 'Terminal'); tnote.before(x.el);
+      x.t = new window.Terminal({ fontFamily: '"SF Mono", Menlo, monospace', fontSize: 13, scrollback: 5000, cursorBlink: true,
         theme: { background: tok('--surface'), foreground: tok('--text'), cursor: tok('--accent'), selectionBackground: tok('--active') } });
-      xt.fit = new window.FitAddon.FitAddon();
-      xt.t.loadAddon(xt.fit);
-      new MutationObserver(adopt).observe(xt.el, { childList: true, subtree: true, characterData: true });
-      xt.t.open(xt.el);
-      adopt();
-      var send = function (d) { if (xt.ws && xt.ws.readyState === 1) xt.ws.send(d); };
-      xt.t.onData(function (d) { send(new TextEncoder().encode(d)); });
-      xt.t.onBinary(function (d) { send(Uint8Array.from(d, function (c) { return c.charCodeAt(0); })); });
-      xt.t.onResize(function (z) { send(JSON.stringify({ cols: z.cols, rows: z.rows })); });
-      xt.t.onSelectionChange(function () { if (xt.t.hasSelection() && navigator.clipboard) navigator.clipboard.writeText(xt.t.getSelection()).catch(function () {}); });
-      xt.el.addEventListener('pointerdown', function () { xt.t.focus(); });
-      new ResizeObserver(function () { if (xt.el.offsetWidth > 0) xt.fit.fit(); }).observe(xt.el);
+      x.fit = new window.FitAddon.FitAddon();
+      x.t.loadAddon(x.fit);
+      new MutationObserver(function () { adopt(x.el); }).observe(x.el, { childList: true, subtree: true, characterData: true });
+      x.t.open(x.el);
+      adopt(x.el);
+      var send = function (d) { if (x.ws && x.ws.readyState === 1) x.ws.send(d); };
+      x.t.onData(function (d) { send(new TextEncoder().encode(d)); });
+      x.t.onBinary(function (d) { send(Uint8Array.from(d, function (c) { return c.charCodeAt(0); })); });
+      x.t.onResize(function (z) { send(JSON.stringify({ cols: z.cols, rows: z.rows })); });
+      x.t.onSelectionChange(function () { if (x.t.hasSelection() && navigator.clipboard) navigator.clipboard.writeText(x.t.getSelection()).catch(function () {}); });
+      x.el.addEventListener('pointerdown', function () { x.t.focus(); });
+      new ResizeObserver(function () { if (x.el.offsetWidth > 0) x.fit.fit(); }).observe(x.el);
+      return x;
     };
-    var xtConnect = function () {
-      clearTimeout(xt.timer);
-      var ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/code/pty?session=' + encodeURIComponent(id) + '&pane=' + encodeURIComponent(xt.pane));
+    var xtConnect = function (x) {
+      clearTimeout(x.timer);
+      var ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/code/pty?session=' + encodeURIComponent(id) + '&pane=' + encodeURIComponent(x.pane));
       ws.binaryType = 'arraybuffer';
-      xt.ws = ws;
-      ws.onopen = function () { xt.opened = true; xt.tries = 0; say(''); xt.fit.fit(); ws.send(JSON.stringify({ cols: xt.t.cols, rows: xt.t.rows })); xt.t.focus(); };
-      ws.onmessage = function (e) { xt.t.write(new Uint8Array(e.data)); };
+      x.ws = ws;
+      ws.onopen = function () { x.opened = true; x.tries = 0; if (cur === x) { say(''); x.fit.fit(); x.t.focus(); } ws.send(JSON.stringify({ cols: x.t.cols, rows: x.t.rows })); };
+      ws.onmessage = function (e) { x.t.write(new Uint8Array(e.data)); };
       ws.onclose = function () {
-        if (xt.ws !== ws) return;
-        if (!xt.opened && ++xt.tries >= 3) { mirrorOn('The terminal could not connect; showing its text view.'); return; }
-        say('Reconnecting...');
-        xt.timer = setTimeout(xtConnect, Math.min(1000 * Math.pow(2, xt.tries++), 10000));
+        if (x.ws !== ws) return;
+        var was = cur === x;
+        if (!x.opened && ++x.tries >= 3) { xtClose(x); if (was) mirrorOn('The terminal could not connect; showing its text view.'); return; }
+        if (x.tries >= 6) { xtClose(x); if (was) say('The terminal closed.'); return; } // gone for good: free its slot
+        if (was) say('Reconnecting...');
+        x.timer = setTimeout(function () { xtConnect(x); }, Math.min(1000 * Math.pow(2, x.tries++), 10000));
       };
     };
-    var xtStop = function () { clearTimeout(xt.timer); var w = xt.ws; xt.ws = null; if (w) w.close(); };
+    var xtClose = function (x) {
+      if (!x) return;
+      clearTimeout(x.timer); var w = x.ws; x.ws = null; if (w) w.close();
+      x.t.dispose(); x.el.remove(); delete xts[x.pane];
+      if (cur === x) cur = null;
+    };
     var mirrorOn = function (why) {
-      xtStop(); mode('mirror'); say(why || '');
+      mode('mirror'); say(why || '');
       clearInterval(tick); screen.textContent = ''; termPane.draw(); tick = setInterval(termPane.draw, 1000);
     };
     var termPane = {
@@ -241,21 +310,26 @@
         });
       },
       show: function (pane) {
-        term.hidden = false; none.hidden = true;
+        term.hidden = false; none.hidden = true; none.textContent = noneTxt; shown = pane;
         term.dataset.term = base + '&pane=' + encodeURIComponent(pane);
         term.querySelectorAll('input[name=pane]').forEach(function (i) { i.value = pane; });
         var line = term.querySelector('.line');
         if (line) line.action = '/code/term-send';
-        xtStop(); clearInterval(tick); say('');
+        if (cur) cur.el.hidden = true; // hidden, not closed: the shell keeps running
+        cur = null; clearInterval(tick); say('');
         if (!term.dataset.pty || xt.broken) return mirrorOn();
-        mode('xterm'); xt.pane = pane; xt.tries = 0; xt.opened = false;
+        mode('xterm');
         loadX(function (ok) {
           if (!ok) { xt.broken = true; return mirrorOn('The terminal did not load; showing its text view.'); }
-          if (!xt.t) xtInit(); else xt.t.reset();
-          if (xt.pane === pane && !term.hidden) xtConnect();
+          if (shown !== pane || term.hidden) return;
+          var x = xts[pane];
+          if (!x && full()) return say(CAP);
+          if (x) x.el.hidden = false; else x = xtInit(pane);
+          cur = x; x.fit.fit(); x.t.focus();
+          if (!x.ws) xtConnect(x);
         });
       },
-      hide: function () { xtStop(); clearInterval(tick); term.hidden = true; none.hidden = false; }
+      hide: function () { if (cur) cur.el.hidden = true; cur = null; shown = ''; clearInterval(tick); term.hidden = true; none.hidden = false; }
     };
     var tabs = function (side) { return [].slice.call(code.querySelectorAll('.pane.' + side + ' .tab>button')); };
     var pick = function (b) {
@@ -263,8 +337,31 @@
       if (b) { termPane.show(b.dataset.pane); save(store, b.dataset.view); } else { termPane.hide(); save(store); }
     };
     views.addEventListener('click', function (e) { if (e.target.dataset.pane) pick(e.target); });
-    var newform = views.querySelector('.newterm');
-    if (newform) newform.addEventListener('submit', function () { save(store, 'new'); });
+    // An app session has no tmux pane: + Terminal adds a tab for a shell that keeps running while its tab is open (MIT-625).
+    // The open tabs are remembered per session; after a reload they come back as new shells (nothing is restored inside).
+    var newshell = views.querySelector('[data-newshell]'), shells = 0, skey = 'curia.shells.' + id, kept = [];
+    var remember = function () { try { sessionStorage.setItem(skey, JSON.stringify(kept)); } catch (e) {} };
+    var addShell = function (k) {
+      var n = +k.slice(6), t = document.createElement('span'), b = document.createElement('button'), x = document.createElement('button');
+      shells = Math.max(shells, n); kept.push(k); remember();
+      t.className = 'tab'; b.type = 'button'; b.setAttribute('role', 'tab'); b.dataset.view = k; b.dataset.pane = k; b.textContent = 'Terminal ' + n;
+      x.type = 'button'; x.className = 'x'; x.textContent = '×'; x.setAttribute('aria-label', 'Close ' + b.textContent);
+      x.addEventListener('click', function () {
+        var on = b.getAttribute('aria-pressed') === 'true'; xtClose(xts[k]); t.remove();
+        kept = kept.filter(function (o) { return o !== k; }); remember(); if (on) pick(null);
+      });
+      t.append(b, x); newshell.closest('.newterm').before(t);
+      return b;
+    };
+    if (newshell) {
+      try { JSON.parse(sessionStorage.getItem(skey) || '[]').forEach(function (k) { if (/^shell-\d{1,3}$/.test(k)) addShell(k); }); } catch (e) {}
+      newshell.addEventListener('click', function () {
+        if (full()) { if (term.hidden) none.textContent = CAP; else say(CAP); return; }
+        pick(addShell('shell-' + (shells + 1)));
+      });
+    }
+    var newform = views.querySelector('form.newterm');
+    if (newform) newform.addEventListener('submit', function () { save(store, 'new'); save(hkey, 'show'); });
     document.addEventListener('visibilitychange', termPane.draw);
     // Keys, a typed line and + Terminal post in the background: the screen shows the result, a refusal appears under it.
     // Without script the forms post and reload as before.
@@ -295,6 +392,16 @@
       var b = e.target.closest('button[data-max]'), i = e.target.closest('button[data-info]');
       if (b) expand(code.dataset.max === b.dataset.max ? '' : b.dataset.max);
       if (i) { var on = code.toggleAttribute('data-info'); code.querySelectorAll('button[data-info]').forEach(function (x) { x.setAttribute('aria-pressed', on); }); }
+    });
+    // Hide or show the right pane (MIT-590). Default: shown only when a terminal exists; the owner's choice wins.
+    var termHide = function (hide, keep) {
+      code.toggleAttribute('data-termhide', hide);
+      if (hide ? code.dataset.max === 'right' : code.dataset.max === 'left') expand(''); // one button shows the terminals again
+      if (!keep) save(hkey, hide ? 'hide' : 'show');
+    };
+    code.addEventListener('click', function (e) {
+      if (e.target.closest('button[data-termhide]')) termHide(true);
+      else if (e.target.closest('button[data-termshow]')) termHide(false);
     });
     // Divider: drag (or arrow keys) sets the left pane's width in px; remembered per session.
     var div = code.querySelector('.divider'), setW = function (w) {
@@ -332,10 +439,52 @@
     if (m) expand(m);
     var saved = load(store), rt = tabs('right'), want = saved === 'new' ? rt[rt.length - 1] : rt.find(function (b) { return b.dataset.view === saved; });
     if (want) pick(want);
+    var hp = load(hkey);
+    termHide(hp ? hp === 'hide' : !rt.length, true);
   }
+  // New session: a recent folder fills the folder field; "Choose a folder" opens Curia.app's native panel
+  // (it calls curiaFolder with the path) and, in a plain browser, just focuses the field to type a path.
+  var ns = document.querySelector('form[data-newsess]');
+  if (ns) {
+    var fld = ns.elements.folder;
+    ns.elements.text.addEventListener('keydown', enterSends);
+    window.curiaFolder = function (p) {
+      if (p) { fld.value = p; fld.title = p; }
+      ns.querySelectorAll('button[data-folder]').forEach(function (r) {
+        var on = r.dataset.folder === fld.value;
+        r.classList.toggle('on', on); r.setAttribute('aria-pressed', on);
+      });
+      fld.focus();
+    };
+    ns.addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-folder], button[data-choose]');
+      if (!b) return;
+      if (b.dataset.folder) { window.curiaFolder(b.dataset.folder); return; }
+      var h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pickFolder;
+      if (h) h.postMessage('');
+      else fld.focus();
+    });
+  }
+  // A permission card posts in the background and goes away at once.
+  document.addEventListener('submit', function (e) {
+    var f = e.target;
+    if (!f.matches || !f.matches('form.perm[action="/code/perm"]')) return;
+    e.preventDefault();
+    var body = new URLSearchParams(new FormData(f, e.submitter));
+    f.hidden = true;
+    fetch(f.action, { method: 'POST', credentials: 'same-origin', body: body })
+      .then(function () {
+        f.remove(); refetch('*');
+        // The composer bar is not a refreshed panel, so its Permissions picker is set here.
+        var mode = document.querySelector('select[aria-label="Permissions"]');
+        if (mode && body.get('answer') === 'allowall') mode.value = 'all';
+      })
+      .catch(function () { f.hidden = false; });
+  });
   // Code pickers: choosing an option sends it.
-  document.querySelectorAll('select[data-submit]').forEach(function (sel) {
-    sel.addEventListener('change', function () { if (sel.value) sel.form.requestSubmit(); });
+  document.querySelectorAll('select[data-submit],input[data-submit]').forEach(function (sel) {
+    // A GET filter's "All" option is an empty value that must still submit.
+    sel.addEventListener('change', function () { if (sel.value || sel.form.method === 'get') sel.form.requestSubmit(); });
   });
   // A row with a rowlink opens on a click anywhere in it, except on its own controls. Not a CSS overlay:
   // WebKit (Curia.app) does not position an overlay against a <tr>, so every overlay covered the whole table (MIT-474).
@@ -423,9 +572,24 @@
   function vmRedraw() {
     var u = new URL(location.href);
     u.searchParams.delete('view');
+    var m = document.querySelector('[data-vm]');
+    // On Audit the menu sits in the filter bar, outside every panel, so a panel redraw left it stale (Delete kept the
+    // deleted view, later edits copied it again): reload the page and reopen the menu instead.
+    if (m && !m.closest('[data-panel]')) {
+      try { sessionStorage.setItem('curia.vm', 'open'); } catch (x) {}
+      location.replace(u);
+      return new Promise(function () {});
+    }
     history.replaceState(null, '', u);
     return refetch('*', true);
   }
+  try {
+    if (sessionStorage.getItem('curia.vm') === 'open') {
+      sessionStorage.removeItem('curia.vm');
+      var vmEl = document.querySelector('[data-vm]');
+      if (vmEl) vmEl.open = true;
+    }
+  } catch (x) {}
   // A View-menu command applies at once (MIT-552): post it in the background, then redraw the panels with the menu still open.
   document.addEventListener('submit', function (e) {
     var f = e.target;
@@ -441,6 +605,44 @@
         var cur = document.querySelector('.vm-views [aria-current]');
         if (cur) cur.scrollIntoView({ block: 'nearest' });
       });
+  });
+  // A tick box in the pie's list counts that state in the pie or leaves it out (nopie); a group's name splits it into
+  // its states and "merge" joins them again (open). Both keep the page's view and redraw the panels.
+  function pieSend(f, op) {
+    var body = new FormData(f);
+    body.set('op', op);
+    return fetch(f.action, { method: 'POST', credentials: 'same-origin', body: new URLSearchParams(body) })
+      .then(function () { return refetch('*', true); });
+  }
+  // Hovering a pie slice shows its card by the pointer: the share, and a group's states inside it.
+  var pieTip = null;
+  document.addEventListener('mousemove', function (e) {
+    var s = e.target.closest && e.target.closest('circle[data-tip]');
+    var t = s && document.getElementById(s.getAttribute('data-tip'));
+    if (pieTip && pieTip !== t) { pieTip.hidden = true; pieTip = null; }
+    if (!t) return;
+    pieTip = t;
+    t.hidden = false;
+    var x = e.clientX + 14, y = e.clientY + 14;
+    if (x + t.offsetWidth > innerWidth - 8) x = e.clientX - t.offsetWidth - 14;
+    if (y + t.offsetHeight > innerHeight - 8) y = e.clientY - t.offsetHeight - 14;
+    t.style.left = x + 'px';
+    t.style.top = y + 'px';
+  });
+  document.addEventListener('click', function (e) {
+    var s = e.target.closest && e.target.closest('circle[data-split]');
+    var f = s && document.getElementById(s.getAttribute('data-split'));
+    if (f) pieSend(f, 'open');
+  });
+  document.addEventListener('change', function (e) {
+    var c = e.target.closest && e.target.closest('form.pie-on input[type=checkbox]');
+    if (c) pieSend(c.form, 'nopie');
+  });
+  document.addEventListener('submit', function (e) {
+    var f = e.target;
+    if (!f.classList || !f.classList.contains('pie-on') || !e.submitter) return;
+    e.preventDefault();
+    pieSend(f, e.submitter.value);
   });
   // A row's checkbox switches its state or group off or on (MIT-552), the same hide command as its Edit list.
   document.addEventListener('change', function (e) {
@@ -482,8 +684,30 @@
     e.preventDefault();
     items[(i + step + items.length) % items.length].focus();
   }, true);
+  // Day replay (charts, Just interesting): the slider moves the cursor over the floor and lists who was doing what.
+  document.addEventListener('input', function (e) {
+    var r = e.target;
+    if (!r.matches || !r.matches('.replay input[type=range]')) return;
+    var box = r.closest('.replay'), m = +r.value, list = box.querySelector('.rp-now');
+    box.style.setProperty('--m', m);
+    box.querySelector('.rp-time').textContent = ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + (m % 60)).slice(-2);
+    list.textContent = '';
+    box.querySelectorAll('.rp-row').forEach(function (row) {
+      var hit = [].find.call(row.querySelectorAll('.r'), function (c) { return m >= +c.dataset.s && m < +c.dataset.s + +c.dataset.n; });
+      if (!hit) return;
+      var li = document.createElement('li'), b = document.createElement('b');
+      b.textContent = row.querySelector('.who').textContent;
+      li.append(b, ': ' + hit.dataset.label);
+      list.append(li);
+    });
+    if (!list.children.length) list.textContent = 'Nobody was working at this minute.';
+  });
+  document.querySelectorAll('.replay[data-m]').forEach(function (b) { b.style.setProperty('--m', b.dataset.m); }); // CSP forbids an inline style
   viewApply(); evApply();
   needs(document.body.dataset.needs, document.body.dataset.needsTitle, document.body.dataset.needsPath);
+  // A page still filling in the background (PRs) reloads until the data is there.
+  var rl = document.querySelector('[data-reload]');
+  if (rl) setTimeout(function () { location.reload(); }, +rl.dataset.reload || 4000);
   if (!document.querySelector('[data-panel]')) return;
   if (!window.EventSource) { poll(); return; }
   var es = new EventSource('/events');

@@ -168,6 +168,15 @@ func AgentBuilt(prompt string) bool {
 	return false
 }
 
+// SystemTurn reports whether prompt is a system turn rather than a line the
+// owner typed: after white space it starts with "<" (a task notification, an
+// agent message, a system reminder). The Charts count owner messages and
+// interrupts only for prompts that are not one; AgentBuilt is the narrower
+// test for what Curia must not treat as an answer.
+func SystemTurn(prompt string) bool {
+	return strings.HasPrefix(strings.TrimLeftFunc(prompt, unicode.IsSpace), "<")
+}
+
 // Names reports whether prompt holds the typed line of message id: "Message
 // <id> " (the id, then a space), so M-1 is not taken for M-12. An id that is
 // not valid, or a prompt Claude Code built itself (AgentBuilt), names

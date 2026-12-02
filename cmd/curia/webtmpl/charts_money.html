@@ -1,0 +1,29 @@
+{{define "tab-money"}}<div class="money">{{with .Data}}{{template "money-flows" $}}{{range $c := .Charts}}{{if .Split}}<section class="panel"><header><h2>{{.Title}}</h2><span class="count">{{len .Split}}</span></header><div class="scroll"><table><thead><tr><th>Session</th><th class="n">Cost</th><th class="n">Outer agent time</th>{{if .SplitSubs}}<th class="n">Sub-agent time</th><th class="n">Sub-agents</th><th class="n">Sub-agent tokens</th>{{end}}</tr></thead>
+{{range .Split}}<tr><td title="{{.Title}}">{{if .Href}}<a href="{{.Href}}">{{.Label}}</a>{{else}}{{.Label}}{{end}}</td>{{template "num" .Cost}}{{template "num" .Outer}}{{if $c.SplitSubs}}{{template "num" .Subs}}{{template "num" (print .N)}}{{template "num" .Tokens}}{{end}}</tr>
+{{end}}</table></div></section>{{else}}<section class="chart"><h2>{{.Title}}</h2>{{with .Note}}<p class="hint">{{.}}</p>{{end}}
+{{template "bars" .}}</section>{{end}}{{end}}{{if eq ($.Q.Get "by") "session"}}{{template "stack" .BySession}}{{else}}{{template "stack" .ByTask}}{{end}}{{end}}</div>{{end}}
+{{define "stack"}}<section class="panel stack"><header><h2>Cost per day</h2><span class="count">last 14 days</span></header>
+<p class="legend">{{range .Links}}{{if .Current}}<strong>{{.Label}}</strong>{{else}}<a href="{{.Href}}">{{.Label}}</a>{{end}}{{end}}</p>
+<p class="key">{{range .Legend}}<span><i class="sw {{.Class}}"></i>{{.Label}}</span>{{end}}</p>
+<svg class="cols" viewBox="0 0 140 100" preserveAspectRatio="none" role="img" aria-label="Cost per day for the last 14 days, split by {{.By}}">{{range .Cols}}{{$x := .X}}<g><title>{{.Name}}: {{.Total}}</title>{{range .Rects}}<rect x="{{$x}}" y="{{.Y}}" width="8" height="{{.H}}" class="{{.Class}}"/>{{end}}</g>{{end}}</svg>
+<div class="days">{{range .Cols}}<span>{{.Label}}</span>{{end}}</div>
+</section>{{end}}
+
+{{define "bars"}}{{range .Bars}}{{if .Href}}<a class="bar" href="{{.Href}}" title="{{.Hover}}">{{template "barrow" .}}</a>{{else}}<div class="bar" title="{{.Hover}}">{{template "barrow" .}}</div>{{end}}
+{{else}}<p class="empty">No data in this window.</p>{{end}}{{end}}
+{{define "barrow"}}<span class="lbl" title="{{.Title}}">{{.Label}}</span><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y="0" width="{{.Width}}" height="10"/></svg><span class="val">{{.Value}}{{with .Note}}<small>{{.}}</small>{{end}}</span>{{end}}
+{{define "money-flows"}}{{with .Data}}<section class="chart" id="spend-outcome"><h2>Spend to outcome, {{$.F.Span}}</h2><p class="hint">How much of the spend turned into finished work.</p>
+{{range .Outcome.Stages}}{{if .Href}}<a class="bar" href="{{.Href}}">{{else}}<div class="bar">{{end}}<span class="lbl">{{.Label}}</span>{{if .Width}}<svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y="0" width="{{.Width}}" height="10"/></svg>{{else}}<span></span>{{end}}<span class="val">{{.Value}}{{with .Note}}<small>{{.}}</small>{{end}}</span>{{if .Href}}</a>{{else}}</div>{{end}}
+{{end}}<p class="hint">{{.Outcome.Note}}</p></section>
+{{with .Outcome.Abandoned}}<section class="chart"><h2>{{.Title}}</h2><p class="hint">{{.Note}}</p>{{template "bars" .}}</section>{{end}}
+{{with .Outcome.PerPR}}<section class="chart"><h2>{{.Title}}</h2><p class="hint">{{.Note}}</p>{{template "bars" .}}</section>{{end}}
+<section class="chart limits"><h2>Plan limit windows</h2><p class="hint">{{.Limits.Note}}</p>{{if .Limits.Lines}}<svg class="lines" viewBox="0 0 300 100" preserveAspectRatio="none" role="img" aria-label="Percent of the 5-hour limit used, one line per window"><line class="limit" x1="0" y1="0" x2="300" y2="0"/>{{range .Limits.Lines}}<polyline class="{{if .Current}}now{{else}}old{{end}}" points="{{.Points}}"><title>{{.Title}}</title></polyline>{{end}}</svg>
+<div class="hours"><span>0h</span><span>1h</span><span>2h</span><span>3h</span><span>4h</span><span>5h, reset</span></div>{{else}}<p class="empty">No 5-hour window readings yet; they appear once agents report plan usage.</p>{{end}}</section>
+{{$by := "project"}}{{if eq ($.Q.Get "spend") "model"}}{{$by = "model"}}{{end}}{{with index .Spend $by}}<section class="panel stack"><header><h2>Spend by {{.By}}</h2><span class="count">{{$.F.Span}}</span></header>
+<p class="legend">{{range .Links}}{{if .Current}}<strong>{{.Label}}</strong>{{else}}<a href="{{.Href}}">{{.Label}}</a>{{end}}{{end}}</p>
+<p class="key">{{range .Legend}}<span><i class="sw {{.Class}}"></i>{{.Label}}</span>{{end}}<span><i class="mk"></i>Settings changed</span></p>
+<svg class="cols" viewBox="0 0 {{.W}} 100" preserveAspectRatio="none" role="img" aria-label="Spend per day, split by {{.By}}">{{range .Cols}}{{$x := .X}}<g><title>{{.Name}}: {{.Total}}</title>{{range .Rects}}<rect x="{{$x}}" y="{{.Y}}" width="8" height="{{.H}}" class="{{.Class}}"><title>{{.Title}}</title></rect>{{end}}</g>{{end}}{{range .Marks}}<line class="mark" x1="{{.X}}" x2="{{.X}}" y1="0" y2="100"><title>{{.Title}}</title></line>{{end}}</svg>
+<div class="days">{{range .Cols}}<span>{{.Label}}</span>{{end}}</div><p class="hint">{{.Note}}</p></section>{{end}}
+{{with .Cold.Pauses}}<section class="chart"><h2>{{.Title}}</h2><p class="hint">{{.Note}}</p>{{template "bars" .}}</section>{{end}}
+{{with .Cold.Risk}}<section class="chart"><h2>{{.Title}}</h2><p class="hint">{{.Note}}</p>{{template "bars" .}}</section>{{end}}
+{{end}}{{end}}

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -21,7 +23,25 @@ import (
 const planPrefix = "Use the curia-plan skill."
 
 // planInfo is one started plan; Session is its session's id, "" when that has ended.
-type planInfo struct{ Name, Repo, Session string }
+// State is set by planState.
+type planInfo struct {
+	Name, Repo, Session, State string
+}
+
+// planState is what a plan's row says after its folder: "failed" when the folder is gone, "" while
+// its session is live, "starting" for its first hour without one, then "ended" (its first prompt was
+// delivered to a pane, so it ran and finished).
+func planState(folder string, started, now time.Time, linked bool) string {
+	switch _, err := os.Stat(folder); {
+	case errors.Is(err, fs.ErrNotExist):
+		return "failed"
+	case linked:
+		return ""
+	case now.Sub(started) > time.Hour:
+		return "ended"
+	}
+	return "starting"
+}
 
 // planList is the repositories a plan can start in and the plans started, and
 // flags each plan's live session as a plan session (idempotent).
@@ -50,6 +70,7 @@ func planList(ctx context.Context, st *store.Store, now time.Time) (repos []stri
 				return nil, nil, err
 			}
 		}
+		pl.State = planState(m.TargetRepo, m.CreatedAt, now, pl.Session != "")
 		plans = append(plans, pl)
 	}
 	return repos, plans, nil

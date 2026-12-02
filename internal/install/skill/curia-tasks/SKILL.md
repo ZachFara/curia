@@ -10,11 +10,11 @@ The user runs several agents at once and sees only what you put into Curia. Work
 
 ## Starting work of more than one step
 
-Before you start, split the work into tasks with `file_task`: one task per piece, with an honest title. As you reach each piece, call `update_task` with status `running` and a short note; add a note when something changes. Drop a piece you filed and no longer need with status `dropped`. You cannot set ready, review or done: finish with `complete_task` or `submit_review` after you commit (the `curia-review` skill).
+Before you start, split the work into tasks with `file_task`: one task per piece, with an honest title. As you reach each piece, call `update_task` with status `running` and a short note; add a note when something changes. Drop a piece you filed and no longer need with status `dropped`. Mark a piece `done` when it is finished. For work the owner assigned you in chat, give its T-id or Cairn key (MIT-123) as `id`; a merge to main that names a task in its commit message also closes it. You cannot set ready or review: finish with `complete_task` or `submit_review` after you commit (the `curia-review` skill).
 
 ## Follow-up work you notice
 
-You see a bug, a missing test, a cleanup or a risk that is outside your own task. Do not fix it now and do not drop it. Call `file_task` with a title, a body saying what to do, and the reason you are filing it. File it the moment you notice it, one task per piece of work. You can neither start it nor mark it ready: the user decides. Then carry on with your own task. You may file only a few a day, so skip trivia.
+You see a bug, a missing test, a cleanup or a risk that is outside your own task. Do not fix it now and do not drop it. Call `file_task` with a title, a body saying what to do, and the reason you are filing it. File it the moment you notice it, one task per piece of work. You cannot mark it ready: the user decides whether it is started (unless the owner asks you to do it in chat). Then carry on with your own task. You may file only a few a day, so skip trivia.
 
 ## When to stop
 

@@ -71,6 +71,7 @@ func histWidth() int {
 type usageHistOpts struct {
 	By, Over, Task, Session string
 	Since                   time.Duration
+	Keep                    func(model.Session) bool // nil counts every session (the web Charts filter sets it)
 }
 
 // usageHistogram is the cost histogram of the --histogram flags.
@@ -91,7 +92,7 @@ func usageHistogram(ctx context.Context, st *store.Store, now time.Time, o usage
 	for _, s := range sessions {
 		taskOf[s.ID] = s.TaskID
 	}
-	h, err := usage.CostHist(cost, taskOf, o.By, o.Task, o.Session, o.Over, since, now)
+	h, err := usage.CostHist(costKept(cost, sessions, o.Keep), taskOf, o.By, o.Task, o.Session, o.Over, since, now)
 	return &h, err
 }
 
@@ -255,7 +256,7 @@ func runUsage(cmd *cobra.Command, _ []string) error {
 	}
 	var hist *usage.Hist
 	if usageHist {
-		if hist, err = usageHistogram(cmd.Context(), st, now, usageHistOpts{usageBy, usageOver, usageOnlyTask, usageOnlySession, usageSince}); err != nil {
+		if hist, err = usageHistogram(cmd.Context(), st, now, usageHistOpts{By: usageBy, Over: usageOver, Task: usageOnlyTask, Session: usageOnlySession, Since: usageSince}); err != nil {
 			return err
 		}
 	}

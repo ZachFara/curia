@@ -9,6 +9,7 @@ import (
 )
 
 func TestClaimRCFollowsTheTypingRulesAndBlocksASecondLine(t *testing.T) {
+	t.Parallel()
 	s := open(t, t.TempDir()+"/c.db")
 	ctx := context.Background()
 	liveSession(t, s, "idle", "%1", model.StateIdle)

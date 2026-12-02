@@ -1,9 +1,15 @@
 .key{display:flex;gap:16px;overflow-x:auto;white-space:nowrap;scrollbar-width:none;margin:0 0 16px;color:var(--dim);font-size:12px}
 .key span{display:inline-flex;align-items:center;gap:6px}
 .sw{display:inline-block;width:14px;height:14px;border-radius:4px;flex:none;background:var(--line)}
-/* The status colors differ in lightness as well as hue (dark green / light cyan, dark blue / light pink), so they stay apart in both themes and for color-blind viewers. */
-:root{--st-working:#2e9e6b;--st-task:#8fe3ef;--st-cmd:#3d6fe0;--st-ci:#f08ccf;--st-waiting:#f0a030;--st-review:#a874ff}
-@media(prefers-color-scheme:light){:root{--st-working:#1f7a4c;--st-task:#3fc1d6;--st-cmd:#2a4fc0;--st-ci:#d4489e;--st-waiting:#c77a00;--st-review:#6d36c9}}
+/* State colors (owner, 2026-12-01): fixed for every built-in view and taken from the View menu's palette (usage.ViewPalette),
+   so a state is always the same color. Siblings in a group, and the buckets each built-in view shows side by side, all differ;
+   only Everything, with 19 states for 12 colors, repeats a few. The big buckets get the plain colors: working green, waiting on you red,
+   waiting on a task blue. */
+:root{--pal-red:#e5484d;--pal-orange:#f76b15;--pal-amber:#ffb224;--pal-lime:#99d52a;--pal-green:#30a46c;--pal-teal:#12a594;--pal-cyan:#00a2c7;--pal-blue:#3e63dd;--pal-indigo:#6e56cf;--pal-purple:#ab4aba;--pal-pink:#d6409f;--pal-grey:#8b8d98;--pal-brown:#ad7f58;
+--st-working:var(--pal-green);--st-waiting:var(--pal-red);--st-task:var(--pal-blue);--st-cmd:var(--pal-amber);--st-ci:var(--pal-teal);--st-review:var(--pal-purple);
+--st-editing:var(--pal-green);--st-reading:var(--pal-lime);--st-testing:var(--pal-orange);--st-building:var(--pal-indigo);--st-git:var(--pal-cyan);--st-thinking:var(--pal-purple);--st-researching:var(--pal-pink);--st-driving:var(--pal-brown);--st-other:var(--pal-grey);
+--st-wait-turn:var(--pal-red);--st-wait-away:var(--pal-brown);--st-wait-permission:var(--pal-pink);--st-wait-decision:var(--pal-orange);--st-wait-review:var(--pal-purple);
+--st-wait-agents:var(--pal-blue);--st-wait-testing:var(--pal-cyan);--st-wait-building:var(--pal-indigo);--st-wait-loop:var(--pal-lime);--st-wait-other:var(--pal-grey)}
 .sw.now{width:2px;height:14px;border-radius:1px;background:var(--fg)}
 .key b{color:var(--muted);font-weight:600}
 /* Events (MIT-544): a 7px shape per kind on the rail under the bar, never on it. Fill is the token colour; failed is a stroked cross. */
@@ -26,29 +32,46 @@ svg.lanes text.sub{fill:var(--dim)}
 svg.lanes .grid{stroke:var(--line);stroke-width:1;opacity:.5}
 svg.lanes text.tick{fill:var(--dim)}
 svg.lanes .now{fill:var(--fg);opacity:.8}
+svg.hist .seg{fill:var(--k,var(--st-other))}
+svg.hist .hit{fill:transparent}
+svg.hist .hb:hover .seg{opacity:.8}
+svg.hist .base{stroke:var(--line);stroke-width:1}
 .lanewrap{padding:0 16px}
 .tl-filter{display:inline-block;margin:0 0 12px}
 .pie{display:flex;flex-wrap:wrap;align-items:center;gap:16px 24px;padding:8px 16px 16px}
 .pie svg{width:120px;height:120px;flex:none}
 .pie circle{fill:none;stroke-width:6}
 .pie .track{stroke:var(--raised)}
-.pie ul{flex:1;min-width:0;list-style:none;margin:0;padding:0;display:grid;grid-template-columns:auto auto auto 1fr;align-items:center;gap:6px 10px;font-size:12px;color:var(--muted)}
+.pie ul{flex:1;min-width:0;list-style:none;margin:0;padding:0;display:grid;grid-template-columns:auto auto auto auto 1fr;align-items:center;gap:6px 10px;font-size:12px;color:var(--muted)}
+.pie-on{display:flex;margin:0}
+.pie-on input{margin:0;accent-color:var(--accent);cursor:pointer}
+.pie li.off>:not(form){opacity:.45}
+.pie .slice{transition:stroke-width .12s}
+.pie .slice:hover{stroke-width:8}
+.pie .slice.split{cursor:pointer}
+.pie-tip{position:fixed;z-index:30;pointer-events:none;display:flex;flex-direction:column;gap:4px;min-width:200px;padding:8px 10px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);color:var(--text);font-size:12px;box-shadow:0 8px 24px var(--shadow)}
+.pie-tip[hidden]{display:none}
+.pie-tip b,.pie-tip .pt{display:flex;align-items:center;gap:6px}
+.pie-tip b{font-weight:600}
+.pie-tip .pt{padding-left:4px;color:var(--muted)}
+.pie-tip .sw{width:10px;height:10px;border-radius:3px}
+.pie-tip .tn{margin-left:auto;padding-left:12px;font-variant-numeric:tabular-nums;color:var(--text)}
+.pie-tip small{color:var(--muted);font-size:11px}
+.pie-split{height:auto;padding:0;border:0;background:none;font:inherit;color:inherit;text-align:left;justify-content:flex-start;cursor:pointer}
+.pie-split:hover{color:var(--text);text-decoration:underline}
+.pie-split span{font-size:10px;color:var(--muted)}
+.pie-merge{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0;padding:0 16px 14px;font-size:12px;color:var(--muted)}
+.pie-merge button{height:24px;padding:0 8px;font-size:12px}
 .pie li{display:contents}
 .pie li .n{text-align:right;font-variant-numeric:tabular-nums;color:var(--text)}
 .pie li .def{padding-left:20px;color:var(--muted)}
 svg.lanes text.tick:last-of-type{text-anchor:end}
-/* Kinds of work and of waiting (MIT-540): shown instead of working / waiting on a task when the View menu splits that group.
-   Each differs from the six states above in lightness or hue; the View menu's palette recolors any of them through these tokens. */
-:root{--st-editing:#3fb37f;--st-reading:#c4d85a;--st-testing:#e0714f;--st-building:#a8896a;--st-git:#1fb6a6;--st-thinking:#b49cff;--st-researching:#dfe3ea;--st-other:#7f8794;
---st-wait-permission:#ff7a59;--st-wait-decision:#ffc247;--st-wait-review:#a874ff;--st-wait-turn:#c9a46a;--st-wait-agents:#5ec8f2;--st-wait-testing:#d9a0f0;--st-wait-building:#c9a35c;--st-wait-other:#a5b4a0}
-@media(prefers-color-scheme:light){:root{--st-editing:#1f8a5a;--st-reading:#8a9a1c;--st-testing:#c4502e;--st-building:#7a5f3f;--st-git:#0e857a;--st-thinking:#7c5ce0;--st-researching:#5b6478;--st-other:#8b93a1;
---st-wait-permission:#d94a24;--st-wait-decision:#b87500;--st-wait-review:#6d36c9;--st-wait-turn:#8f7440;--st-wait-agents:#1f8fbf;--st-wait-testing:#9a4fbf;--st-wait-building:#9a7326;--st-wait-other:#6f8068}}
 /* the View menu: a details popover; presets are links, so it works without the script */
 .vm{position:relative;display:inline-block}
 .vm>summary{display:inline-flex;align-items:center;gap:6px;height:var(--ctl);padding:0 12px;list-style:none;cursor:pointer;border:1px solid var(--control);border-radius:var(--rc);background:var(--surface);color:var(--muted);font-size:13px}
 .vm>summary::-webkit-details-marker{display:none}
 .vm>summary b{color:var(--text);font-weight:500}
-.vm-pop{position:absolute;z-index:3;top:calc(100% + 6px);right:0;width:340px;padding:12px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);box-shadow:0 10px 30px rgba(0,0,0,.28)}
+.vm-pop{position:absolute;z-index:3;top:calc(100% + 6px);right:0;width:340px;padding:12px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);box-shadow:0 10px 30px var(--shadow)}
 .key{flex-wrap:wrap;gap:6px 16px;white-space:normal;overflow:visible}
 .floor .key{flex-basis:100%;margin:0 0 4px}
 .pie ul{flex:1 1 360px}
@@ -74,6 +97,7 @@ svg.lanes text.tick:last-of-type{text-anchor:end}
 .vm-row>form{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .vm-row{font-size:13px;color:var(--text)}
 .vm-row.off .nm{color:var(--muted);text-decoration:line-through}
+.vm-row .nm small{font-size:11px;color:var(--muted)}
 .vm-row.d1{padding-left:18px}.vm-row.d2{padding-left:36px}.vm-row.d3{padding-left:54px}.vm-row.d4{padding-left:72px}
 .vm-row .tri{width:18px;height:18px;padding:0;border:0;background:none;color:var(--muted);text-align:center;display:inline-block}
 .vm-row .nm{flex:1;min-width:0}
@@ -104,9 +128,9 @@ svg.lanes text.tick:last-of-type{text-anchor:end}
 .vm-pal [data-c="#d6409f"]{background:#d6409f}
 .vm-pal [data-c="#8b8d98"]{background:#8b8d98}
 .k-editing{--k:var(--st-editing)}.k-reading{--k:var(--st-reading)}.k-testing{--k:var(--st-testing)}.k-building{--k:var(--st-building)}
-.k-git{--k:var(--st-git)}.k-thinking{--k:var(--st-thinking)}.k-researching{--k:var(--st-researching)}.k-other{--k:var(--st-other)}
-.k-wait-permission{--k:var(--st-wait-permission)}.k-wait-decision{--k:var(--st-wait-decision)}.k-wait-review{--k:var(--st-wait-review)}.k-wait-turn{--k:var(--st-wait-turn)}
-.k-wait-agents{--k:var(--st-wait-agents)}.k-wait-testing{--k:var(--st-wait-testing)}.k-wait-building{--k:var(--st-wait-building)}.k-wait-other{--k:var(--st-wait-other)}
+.k-git{--k:var(--st-git)}.k-thinking{--k:var(--st-thinking)}.k-researching{--k:var(--st-researching)}.k-driving{--k:var(--st-driving)}.k-other{--k:var(--st-other)}
+.k-wait-permission{--k:var(--st-wait-permission)}.k-wait-decision{--k:var(--st-wait-decision)}.k-wait-review{--k:var(--st-wait-review)}.k-wait-turn{--k:var(--st-wait-turn)}.k-wait-away{--k:var(--st-wait-away)}
+.k-wait-agents{--k:var(--st-wait-agents)}.k-wait-testing{--k:var(--st-wait-testing)}.k-wait-building{--k:var(--st-wait-building)}.k-wait-loop{--k:var(--st-wait-loop)}.k-wait-other{--k:var(--st-wait-other)}
 .vm-pop{left:0;right:auto}
 .floor .vm-pop{left:auto;right:0}
 .vm-pop button,.vm-pop input[type=text],.vm-pop select{height:24px;min-height:0;padding:0 8px;font-size:12px}

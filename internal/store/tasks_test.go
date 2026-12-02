@@ -95,6 +95,7 @@ func taskIDs(tasks []model.Task) []string {
 }
 
 func TestMigrationAddsTasksAndMessages(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	open(t, path)
 	db := rawDB(t, path)
@@ -133,6 +134,7 @@ func TestMigrationAddsTasksAndMessages(t *testing.T) {
 
 // The constraints of migration 0004, which no later task can change.
 func TestMigrationConstraints(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	open(t, path)
 	db := rawDB(t, path)
@@ -266,6 +268,7 @@ func assertPlan2Runs(t *testing.T, db *sql.DB, at string) {
 }
 
 func TestMigrationOnPlan2Database(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	const at = "2026-11-12T14:00:05.000000000Z"
 	db := plan2Database(t, path, at)
@@ -308,6 +311,7 @@ func TestMigrationOnPlan2Database(t *testing.T) {
 }
 
 func TestSessionTaskAndWorktreeRoundTrip(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -357,6 +361,7 @@ func assertTeam(t *testing.T, sess model.Session) {
 }
 
 func TestOldUpsertKeepsNewColumns(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	upsert(t, s, model.Session{ID: "old", Agent: "claude", State: model.StateWorking, TaskID: "T-1", Worktree: "/wt/T-1"})
@@ -377,6 +382,7 @@ func TestOldUpsertKeepsNewColumns(t *testing.T) {
 }
 
 func TestUpsertNeverWritesTeamColumns(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -403,6 +409,7 @@ func TestUpsertNeverWritesTeamColumns(t *testing.T) {
 }
 
 func TestCreateTaskAllocatesSequentialIDs(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	for i := 1; i <= 3; i++ {
 		got := createTask(t, s, newTask(fmt.Sprintf("Task number %d", i)))
@@ -413,6 +420,7 @@ func TestCreateTaskAllocatesSequentialIDs(t *testing.T) {
 }
 
 func TestTaskRoundTrip(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	est := time.FixedZone("EST", -5*3600)
@@ -462,6 +470,7 @@ func TestTaskRoundTrip(t *testing.T) {
 }
 
 func TestCreateRejectsDerivedStatus(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	for _, st := range []model.TaskStatus{
@@ -546,6 +555,7 @@ func importTask(t *testing.T, s *store.Store, task model.Task) (model.Task, bool
 }
 
 func TestImportUpsertsBySourceRef(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -639,6 +649,7 @@ func TestUpdateTaskLosesNoUpdates(t *testing.T) {
 }
 
 func TestUpdateTaskRollsBackOnError(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	before := createTask(t, s, newTask("Unchanged"))
@@ -725,6 +736,7 @@ func setPane(t *testing.T, s *store.Store, id, pane string) {
 }
 
 func TestClaimLaunchAfterWindowOpened(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	createTask(t, s, newTask("Again"))
@@ -759,6 +771,7 @@ func TestClaimLaunchAfterWindowOpened(t *testing.T) {
 }
 
 func TestTaskSessionsLiveOnly(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	for i, sess := range []model.Session{
 		{ID: "idle", State: model.StateIdle, TaskID: "T-1"},
@@ -784,6 +797,7 @@ func TestTaskSessionsLiveOnly(t *testing.T) {
 }
 
 func TestOpenBlockingByTask(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	raise := func(question string, mode model.Mode, task string) model.Decision {
 		d := ticket(t, question, mode, "s-"+task, t0)
@@ -807,6 +821,7 @@ func TestOpenBlockingByTask(t *testing.T) {
 }
 
 func TestListTasksFilters(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	for _, x := range []struct {
@@ -840,6 +855,7 @@ func TestListTasksFilters(t *testing.T) {
 }
 
 func TestTaskPriorityAndAgentRoundTrip(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	in := newTask("Urgent")
@@ -869,6 +885,7 @@ func TestTaskPriorityAndAgentRoundTrip(t *testing.T) {
 }
 
 func TestUpdateTaskWritesPriorityAndAgent(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	created := createTask(t, s, newTask("Changes"))
@@ -894,6 +911,7 @@ func TestUpdateTaskWritesPriorityAndAgent(t *testing.T) {
 }
 
 func TestImportKeepsMyPriority(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	imp := newTask("First title")
@@ -923,6 +941,7 @@ func TestImportKeepsMyPriority(t *testing.T) {
 }
 
 func TestOldTaskUpdateKeepsPriority(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	in := newTask("Older binary")
@@ -945,6 +964,7 @@ WHERE n = ?`, "new body", created.N)
 }
 
 func TestStoreRejectsBadPriorityAndAgent(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -990,6 +1010,7 @@ func TestStoreRejectsBadPriorityAndAgent(t *testing.T) {
 }
 
 func TestTaskPaneSocketIsStored(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	created := createTask(t, s, newTask("Socket"))
 	if created.PaneSocket != "" {
@@ -1007,6 +1028,7 @@ func TestTaskPaneSocketIsStored(t *testing.T) {
 }
 
 func TestTaskNeedsRoundTripAndRefusals(t *testing.T) {
+	t.Parallel()
 	s := open(t, filepath.Join(t.TempDir(), "curia.db"))
 	ctx := context.Background()
 	a := createTask(t, s, newTask("a"))
@@ -1037,6 +1059,7 @@ func TestTaskNeedsRoundTripAndRefusals(t *testing.T) {
 }
 
 func TestCairnTaskAndStatusClaim(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	in := newTask("From Cairn")
@@ -1059,6 +1082,7 @@ func TestCairnTaskAndStatusClaim(t *testing.T) {
 }
 
 func TestTaskPointsRoundTripAndImportUpdate(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	in := newTask("sized")
@@ -1085,6 +1109,7 @@ func TestTaskPointsRoundTripAndImportUpdate(t *testing.T) {
 }
 
 func TestStoredDoneStatus(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	in := newTask("Finished in Cairn")
 	in.Status = model.TaskDone

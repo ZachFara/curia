@@ -116,6 +116,7 @@ type webSkillEvidence struct {
 // (MIT-511). CSRF is empty when the page cannot write: the state is then shown as text.
 type webAutoSwitch struct {
 	CSRF, Repo, Skill string
+	Back              string // set on the Settings page: the confirm shows there, in place
 	On                bool
 }
 

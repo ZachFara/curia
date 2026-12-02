@@ -1,12 +1,9 @@
-{{define "body"}}<div data-panel="charts/main{{.Data.Stack.Query}}">{{template "panel-main" .}}</div>{{end}}
-{{define "panel-main"}}{{with .Data}}{{range $c := .Charts}}{{if .Split}}<section class="panel"><header><h2>{{.Title}}</h2><span class="count">{{len .Split}}</span></header><div class="scroll"><table><thead><tr><th>Session</th><th class="n">Cost</th><th class="n">Outer agent time</th>{{if .SplitSubs}}<th class="n">Sub-agent time</th><th class="n">Sub-agents</th><th class="n">Sub-agent tokens</th>{{end}}</tr></thead>
-{{range .Split}}<tr><td title="{{.Title}}">{{.Label}}</td>{{template "num" .Cost}}{{template "num" .Outer}}{{if $c.SplitSubs}}{{template "num" .Subs}}{{template "num" (print .N)}}{{template "num" .Tokens}}{{end}}</tr>
-{{end}}</table></div></section>{{else}}<section class="chart"><h2>{{.Title}}</h2>{{with .Note}}<p class="hint">{{.}}</p>{{end}}
-{{range .Bars}}<div class="bar"><span class="lbl" title="{{.Title}}">{{.Label}}</span><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y="0" width="{{.Width}}" height="10"/></svg><span class="val">{{.Value}}{{with .Note}}<small>{{.}}</small>{{end}}</span></div>
-{{else}}<p class="empty">No data in this window.</p>{{end}}</section>{{end}}{{end}}{{template "stack" .Stack}}{{end}}{{end}}
-{{define "stack"}}<section class="panel stack"><header><h2>Cost per day</h2><span class="count">last 14 days</span></header>
-<p class="legend">{{range .Links}}{{if .Current}}<strong>{{.Label}}</strong>{{else}}<a href="{{.Href}}">{{.Label}}</a>{{end}}{{end}}</p>
-<p class="key">{{range .Legend}}<span><i class="sw {{.Class}}"></i>{{.Label}}</span>{{end}}</p>
-<svg class="cols" viewBox="0 0 140 100" preserveAspectRatio="none" role="img" aria-label="Cost per day for the last 14 days, split by {{.By}}">{{range .Cols}}{{$x := .X}}<g><title>{{.Name}}: {{.Total}}</title>{{range .Rects}}<rect x="{{$x}}" y="{{.Y}}" width="8" height="{{.H}}" class="{{.Class}}"/>{{end}}</g>{{end}}</svg>
-<div class="days">{{range .Cols}}<span>{{.Label}}</span>{{end}}</div>
-</section>{{end}}
+{{define "body"}}{{with .Data}}{{with .Insights}}<ul class="insights">{{range .}}<li>{{.Text}} <a href="{{.Href}}">{{.Action}}</a></li>{{end}}</ul>{{end}}{{if .Loading}}<span data-reload="3000" hidden></span>{{end}}<nav class="subtabs charts-tabs" aria-label="Charts">{{range .Tabs}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>{{end}}</nav>
+<div class="charts-bar"><p class="legend">{{range .Windows}}{{if .Current}}<strong>{{.Label}}</strong>{{else}}<a href="{{.Href}}">{{.Label}}</a>{{end}}{{end}}</p>{{$f := .F}}<form class="charts-filter" method="get" action="/charts"><input type="hidden" name="tab" value="{{.Tab}}"><input type="hidden" name="window" value="{{.Window}}">
+<label for="charts-project">Project</label> <select id="charts-project" name="project" data-submit><option value="">All projects</option>{{range .Projects}}<option value="{{.Value}}"{{if eq .Value $f.Project}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+<label for="charts-model">Model</label> <select id="charts-model" name="model" data-submit><option value="">All models</option>{{range .Models}}<option value="{{.Value}}"{{if eq .Value $f.Model}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+<label for="charts-kind">Task kind</label> <select id="charts-kind" name="kind" data-submit><option value="">All kinds</option>{{range .Kinds}}<option value="{{.Value}}"{{if eq .Value $f.Kind}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+{{if $f.HideLong}}<input type="hidden" name="long" value="hide">{{end}}<a href="{{$f.LongToggle .Tab}}" title="A long-runner is a session above the 95th percentile of agent time in the window; it can set the scale of every chart.">{{if $f.HideLong}}Show{{else}}Hide{{end}} long-runners</a>
+<noscript><button type="submit">Show</button></noscript></form></div>{{end}}
+<div data-panel="charts/main{{.Data.Panel}}">{{template "panel-main" .}}</div>{{end}}
+{{define "panel-main"}}{{with .Data}}{{if .Loading}}<p class="dim">Loading charts…</p>{{else}}{{with .Updated}}<p class="dim">{{.}}</p>{{end}}{{template "chart-tab" .View}}{{end}}{{end}}{{end}}

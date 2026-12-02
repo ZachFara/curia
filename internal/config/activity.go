@@ -7,7 +7,7 @@ import "time"
 // with its position, never a hook).
 type Activity struct {
 	// IdleCap bounds how much of a turn-end-to-prompt gap counts as waiting
-	// on me (default 30 minutes).
+	// on me (default 15 minutes).
 	IdleCap time.Duration `toml:"idle_cap"`
 	// TaskTypes are the branch prefixes that name a task type; any other
 	// branch is "untyped".
@@ -27,7 +27,7 @@ type ActivityRule struct {
 
 func defaultActivity() Activity {
 	return Activity{
-		IdleCap:   30 * time.Minute,
+		IdleCap:   15 * time.Minute,
 		TaskTypes: []string{"feat", "fix", "docs", "chore", "refactor", "test", "perf"},
 	}
 }

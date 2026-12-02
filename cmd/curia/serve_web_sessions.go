@@ -37,6 +37,7 @@ type servewebSessionRow struct {
 	Href, Wait, LastUpdate, CtxClass, CtxWord                          string
 	Kind                                                               string // App or Terminal
 	CSRF                                                               string // set on live rows when writes are on: the Jump form
+	EndLabel                                                           string // the End button's word, set with CSRF
 	Decisions                                                          int
 	Running                                                            int // sub-agents running now; Subs is only the recent rows kept
 	Subs                                                               []servewebSub
@@ -124,9 +125,31 @@ func btoi(b bool) int {
 // session can still be resumed, so it stays.
 func servewebListed(ctx context.Context, st *store.Store) ([]model.Session, error) {
 	ss, err := st.ListSessions(ctx, store.ListFilter{IncludeEnded: true})
+	if err != nil {
+		return nil, err
+	}
+	clearOverTasks(ctx, st, ss)
 	return slices.DeleteFunc(ss, func(s model.Session) bool {
 		return s.State == model.StateEnded && s.Kind != model.SessionKindApp
-	}), err
+	}), nil
+}
+
+// clearOverTasks blanks the task of sessions whose task is done or dropped: it no
+// longer labels them (2026-12-01). A failed read leaves them as they are.
+func clearOverTasks(ctx context.Context, st *store.Store, ss []model.Session) {
+	over, err := st.ListTasks(ctx, store.TaskFilter{Statuses: []model.TaskStatus{model.TaskDone, model.TaskDropped}})
+	if err != nil {
+		return
+	}
+	gone := make(map[string]bool, len(over))
+	for _, t := range over {
+		gone[t.ID] = true
+	}
+	for i := range ss {
+		if gone[ss[i].TaskID] {
+			ss[i].TaskID = ""
+		}
+	}
 }
 
 // webSessions lists the sessions: live ones in servewebOrder, ended ones in a folded group.
@@ -173,7 +196,7 @@ func webSessions(w *serveWeb, c *webCtx) (any, error) {
 			Task: servewebText(s.TaskID, 20), Model: servewebText(servewebModel(s.Model), 30), Context: contextCell(s),
 			Cost: usage.CostCell(s.CostUSD, s.CostKnown), Age: ui.Age(s.UpdatedAt, c.Now),
 			Dir: servewebText(servewebDir(s), 120), Tmux: servewebText(servewebTmux(s, wins), 60),
-			Project: servewebProject(s), Href: "/code/" + url.PathEscape(s.ID), Decisions: open[s.ID], LastUpdate: servewebText(s.LastUpdate, 80),
+			Project: servewebProject(s), Href: "/code/" + url.PathEscape(s.ID), Decisions: open[s.ID], LastUpdate: servewebText(s.LastUpdate, 80), EndLabel: endLabel(s),
 		}
 		row.CtxClass, row.CtxWord = w.servewebCtxLevel(servewebContextRatio(s) * 100)
 		if servewebNeedsYou(s) {
@@ -201,7 +224,10 @@ func servewebProject(s model.Session) string {
 	if s.Repo != "" {
 		return ui.RepoName(s.Repo)
 	}
-	return cmp.Or(servewebDir(s), "No project")
+	if s.Cwd == "" || s.Cwd == "/" {
+		return cmp.Or(servewebDir(s), "No project")
+	}
+	return filepath.Base(s.Cwd) // a folder outside any repository: its name, not its whole path (owner, 2026-12-01)
 }
 
 // servewebGroupRows splits rows into one group per project, in order of the

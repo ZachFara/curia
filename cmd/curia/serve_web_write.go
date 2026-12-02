@@ -37,7 +37,7 @@ import (
 
 // servewebWriteRoutes are the legacy POST routes that exist only with
 // serve.web_write (new writes go through /w/, serve_web_hold.go).
-var servewebWriteRoutes = map[string]bool{"/timeline/view": true, "/task/move": true, "/say/send": true, "/say/confirm": true, "/say/route": true, "/say/cancel": true, "/code/send": true, "/code/cmd": true, "/code/stop": true, "/code/choose": true, "/code/unqueue": true, "/code/schedule": true, "/code/schedule-cancel": true, "/code/key": true, "/code/term-new": true, "/code/term-send": true, "/code/perm": true, "/code/open-term": true}
+var servewebWriteRoutes = map[string]bool{"/timeline/view": true, "/settings/display": true, "/task/move": true, "/say/send": true, "/say/confirm": true, "/say/route": true, "/say/cancel": true, "/code/send": true, "/code/cmd": true, "/code/stop": true, "/code/choose": true, "/code/unqueue": true, "/code/retry": true, "/code/schedule": true, "/code/schedule-cancel": true, "/code/key": true, "/code/term-new": true, "/code/term-send": true, "/code/perm": true, "/code/open-term": true, "/code/start": true, "/code/continue": true}
 
 const servewebHold = 10 * time.Minute // how long a message waits for its confirmation
 
@@ -69,6 +69,8 @@ func (w *serveWeb) action(rw http.ResponseWriter, r *http.Request, route string)
 	switch route {
 	case "/timeline/view":
 		result, back = w.viewWrite(r.PostForm)
+	case "/settings/display":
+		result, back = w.settingsDisplay(r.Context(), r.PostForm), "/settings?cat=appearance"
 	case "/task/move":
 		result, bad = w.move(r.Context(), sess.device, r.PostForm.Get("id"), r.PostForm.Get("to"), now)
 	case "/say/send":
@@ -79,12 +81,12 @@ func (w *serveWeb) action(rw http.ResponseWriter, r *http.Request, route string)
 		result = w.routeSay(r.Context(), sess.device, r.PostForm.Get("text"), now)
 	case "/say/cancel":
 		result = w.cancelHeld(r.Context(), sess.device, r.PostForm.Get("id"), now)
-	case "/code/send", "/code/cmd", "/code/stop", "/code/choose", "/code/unqueue", "/code/schedule", "/code/schedule-cancel", "/code/key", "/code/term-new", "/code/term-send", "/code/perm", "/code/open-term":
+	case "/code/send", "/code/start", "/code/cmd", "/code/stop", "/code/choose", "/code/unqueue", "/code/retry", "/code/schedule", "/code/schedule-cancel", "/code/key", "/code/term-new", "/code/term-send", "/code/perm", "/code/open-term", "/code/continue":
 		if !w.Code {
 			w.text(rw, r, route, http.StatusNotFound, "not found")
 			return
 		}
-		result, back = w.codeAction(r.Context(), route, sess.device, r.PostForm, now)
+		result, back = w.codeRoute(r.Context(), route, sess.device, r.PostForm, now)
 	}
 	if bad {
 		w.text(rw, r, route, http.StatusBadRequest, "bad request")
@@ -94,7 +96,7 @@ func (w *serveWeb) action(rw http.ResponseWriter, r *http.Request, route string)
 		return
 	}
 	// Routine Code successes show their result in the pane or chat, not in a banner that pushes the panes down.
-	if !strings.HasPrefix(route, "/code/") || strings.HasPrefix(result, "not ") {
+	if webFlashes(route, back, result) {
 		w.setFlash(key, result, "", now)
 	}
 	if route == "/task/move" {
@@ -102,6 +104,13 @@ func (w *serveWeb) action(rw http.ResponseWriter, r *http.Request, route string)
 	}
 	rw.Header().Set("Location", back)
 	w.reply(rw, r, route, http.StatusSeeOther, "", nil)
+}
+
+// webFlashes is false for an empty result (a display setting applied at once) and for a routine Code
+// success, whose result shows in the pane or chat. The Inbox has no pane, so it keeps the banner.
+func webFlashes(route, back, result string) bool {
+	quiet := strings.HasPrefix(route, "/code/") && back != "/inbox" && !strings.HasPrefix(result, "not ")
+	return result != "" && !quiet
 }
 
 // codeJSON answers a Code write that asked for JSON with its result, no redirect and no page render behind it (MIT-561).
