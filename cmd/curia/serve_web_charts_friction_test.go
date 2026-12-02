@@ -41,6 +41,11 @@ func TestFrictionFailuresByKind(t *testing.T) {
 	if len(got) != 1 || got[0].Key != "tests" || got[0].Count != 1 || got[0].Error != "Exit code" || got[0].Sessions != 1 {
 		t.Errorf("frictionFailures = %+v, want one tests failure with error text Exit code", got)
 	}
+	evs["s1"] = []usage.ActivityEvent{pre("c", "go test ./x"), failed("c", worktreeBlock+" /r/.claude/worktrees/a…")}
+	got = frictionFailures([]activityItem{{s: model.Session{ID: "s1"}}}, evs)
+	if len(got) != 1 || got[0].Key != "left its worktree" || !strings.Contains(got[0].Error, "outside the agent's worktree") {
+		t.Errorf("a worktree block = %+v, want its own kind with a plain error", got)
+	}
 }
 
 // A row whose cells would all read 0m is hidden, and such a cell is not shaded (MIT-636).
@@ -60,6 +65,9 @@ func TestFrictionRowIgnoresSubMinuteCells(t *testing.T) {
 func TestFrictionErrorKeyDropsDigits(t *testing.T) {
 	if got := frictionErrorKey("Exit code 2"); got != "Exit code" {
 		t.Errorf("frictionErrorKey = %q, want Exit code", got)
+	}
+	if got := frictionErrorKey("Exit code 1\n╭──────╮\n│ 🥊 lefthook │\nhook: pre-commit failed"); got != "Exit code lefthook hook: pre-commit failed" {
+		t.Errorf("frictionErrorKey of a hook banner = %q", got)
 	}
 	if got := frictionErrorKey(""); got != "no error text" {
 		t.Errorf("frictionErrorKey of nothing = %q", got)

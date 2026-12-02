@@ -255,7 +255,7 @@ func flowDistribution(secs []float64) ([]flowBar, string) {
 	slices.Sort(secs)
 	med := time.Duration(secs[len(secs)/2] * float64(time.Second))
 	return flowBarsOf(flowEdgeLabels, counts, func(v float64) string { return strconv.Itoa(int(v)) }),
-		fmt.Sprintf("%d tasks finished in this window; the middle one took %s from start to done.", len(secs), flowDur(med))
+		chartsCount(len(secs), "task") + " finished in this window; the middle one took " + flowDur(med) + " from start to done."
 }
 
 // flowBarsOf scales values so the largest fills 100 units.

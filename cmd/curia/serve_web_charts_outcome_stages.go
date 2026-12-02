@@ -84,7 +84,7 @@ func (d *moneyData) outcomeStages(spend float64) []webStage {
 		st[4].Note = o.GitWhy
 	}
 	if cycles > 0 {
-		st[3].Value, st[3].Note = usage.ActivityDuration(cycle), fmt.Sprintf("median, first session to Done, over %d tickets", cycles)
+		st[3].Value, st[3].Note = usage.ActivityDuration(cycle), "median, first session to Done, over "+chartsCount(cycles, "ticket")
 	}
 	if o.Commits > 0 {
 		st[4].Value = fmt.Sprintf("%d%%", o.Rework*100/o.Commits)

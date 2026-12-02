@@ -10,7 +10,7 @@
 
 <section class="panel fun"><header><h2>What did agents do while you were away?</h2><span class="count">{{len .Nights}} {{if eq (len .Nights) 1}}night{{else}}nights{{end}} with activity</span></header>
 {{range .Nights}}<div class="night"><h3>{{.Title}}</h3>
-<p class="nstats">{{.Sessions}} {{if eq .Sessions 1}}session{{else}}sessions{{end}}, {{.Agent}} of agent time{{if .Idle}} ({{.Idle}} of it waiting on you){{end}}; {{.Done}} tasks finished.{{if .WaitCount}} Waiting for you when it ended: {{range $i, $w := .Waiting}}{{if $i}}, {{end}}<a href="{{$w.Href}}">{{$w.Text}}</a>{{end}}{{if .More}} and {{.More}} more{{end}}.{{else}} Nothing was left waiting.{{end}}</p>
+<p class="nstats">{{.Sessions}} {{if eq .Sessions 1}}session{{else}}sessions{{end}}, {{.Agent}} of agent time{{if .Idle}} ({{.Idle}} of it waiting on you){{end}}; {{.Done}} {{if eq .Done 1}}task{{else}}tasks{{end}} finished.{{if .WaitCount}} Waiting for you when it ended: {{range $i, $w := .Waiting}}{{if $i}}, {{end}}<a href="{{$w.Href}}">{{$w.Text}}</a>{{end}}{{if .More}} and {{.More}} more{{end}}.{{else}} Nothing was left waiting.{{end}}</p>
 {{if .Lanes}}{{$n := .}}{{range .Lanes}}<div class="rp-row"><a class="who" href="{{.Href}}">{{.Name}}</a><svg class="rp-lane" viewBox="0 0 {{$n.Cols}} 1" preserveAspectRatio="none" role="img" aria-label="{{.Name}}">{{range .Runs}}<rect class="r {{.Class}}" x="{{.S}}" y="0" width="{{.N}}" height="1"><title>{{.Title}}</title></rect>{{end}}</svg></div>{{end}}
 <div class="rp-row"><span></span><p class="axis"><span>{{index .Axis 0}}</span><span>{{index .Axis 1}}</span></p></div>{{end}}</div>
 {{else}}<p class="empty">No nights yet. Away periods and the hours from 00:00 to 07:00 show here once agents work in them.</p>{{end}}</section>

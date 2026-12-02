@@ -41,7 +41,7 @@ func TestOutcomeStages(t *testing.T) {
 	want := map[string][2]string{
 		"Cairn tickets closed": {"2", "$50.00 of spend per one"},
 		"Merges to main":       {"4", "$25.00 of spend per one"},
-		"Ticket cycle time":    {"3h 00m", "median, first session to Done, over 1 tickets"},
+		"Ticket cycle time":    {"3h 00m", "median, first session to Done, over 1 ticket"},
 		"Rework":               {"25%", "2 of 8 commits on main fixed or reverted files changed in the 14 days before"},
 	}
 	for _, s := range st[1:] {

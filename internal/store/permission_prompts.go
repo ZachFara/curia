@@ -166,14 +166,14 @@ func GroupPermissionPrompts(ps []PermissionPrompt) []PermissionPromptGroup {
 var subcommand = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 
 var (
-	shellSep    = regexp.MustCompile(`\s*(?:&&|\|\||;)\s*`)
+	shellSep    = regexp.MustCompile(`\s*(?:&&|\|\||;|\n)\s*`)
 	shellAssign = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=\S*\s*`)
 )
 
-// bashCommand is the first command of a shell line that is not setup: it skips cd, export and loop-header segments (for k in ...; do cmd is cmd) and leading
+// BashCommand is the first command of a shell line that is not setup: it skips cd, export and loop-header segments (for k in ...; do cmd is cmd) and leading
 // VAR=value words. A line of setup only is returned whole.
-// shortcut: a split on && ; || with no quote parsing, so a separator inside quotes ends a segment early.
-func bashCommand(line string) string {
+// shortcut: a split on && ; || and newlines with no quote parsing, so a separator inside quotes ends a segment early.
+func BashCommand(line string) string {
 	for _, seg := range shellSep.Split(line, -1) {
 		seg = strings.TrimSpace(seg)
 		for next := shellAssign.ReplaceAllString(seg, ""); next != seg; next = shellAssign.ReplaceAllString(seg, "") {
@@ -195,7 +195,7 @@ func bashCommand(line string) string {
 func promptPattern(tool, summary string) string {
 	switch {
 	case tool == "Bash":
-		f := strings.Fields(bashCommand(summary))
+		f := strings.Fields(BashCommand(summary))
 		if len(f) > 1 && subcommand.MatchString(f[1]) {
 			return f[0] + " " + f[1]
 		}

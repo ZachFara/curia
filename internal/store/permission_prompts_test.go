@@ -134,6 +134,7 @@ func TestPromptPatternSkipsLeadingSetup(t *testing.T) {
 		{"FOO=bar make check", "make check"},
 		{"export PATH=/x:$PATH; ls -la", "ls"},
 		{"for k in a b; do taskapp issue get $k; done", "taskapp issue"},
+		{"cd /repo\nexport A=1\ngo test ./x", "go test"},
 	} {
 		gs := store.GroupPermissionPrompts([]store.PermissionPrompt{{Tool: "Bash", Summary: c.summary}})
 		if len(gs) != 1 || gs[0].Pattern != c.want {

@@ -281,7 +281,7 @@ func (b *frictionBoard) addEvents(ctx context.Context, st *store.Store, items []
 				return nil, nil, err
 			}
 			loops = append(loops, frictionLoop{
-				Command: l.Command, Session: sessionLabelAt(it.s), Runs: fmt.Sprint(l.Count), Fails: fmt.Sprint(l.Fails),
+				Command: servewebText(store.BashCommand(l.Command), 60), Session: sessionLabelAt(it.s), Runs: fmt.Sprint(l.Count), Fails: fmt.Sprint(l.Fails),
 				Wasted: usage.ActivityDuration(l.Wasted), Cost: fmt.Sprintf("$%.2f", cost), At: l.First.Local().Format("Mon 15:04"), Href: href,
 				TimelineHref: frictionTimeline(b.f, l.First, b.f.Now), Failing: l.Failing, w: l.Wasted,
 			})
@@ -302,7 +302,10 @@ func frictionFailures(items []activityItem, evs map[string][]usage.ActivityEvent
 	for _, it := range items {
 		href := "/code/" + it.s.ID
 		for _, fc := range usage.FailedCommands(evs[it.s.ID]) {
-			k := usage.FailureClass(fc.Command)
+			k, reason := usage.FailureClass(fc.Command), fc.Reason
+			if strings.HasPrefix(reason, worktreeBlock) {
+				k, reason = "left its worktree", "Claude Code blocked a command outside the agent's worktree"
+			}
 			if k == "" {
 				continue
 			}
@@ -313,7 +316,7 @@ func frictionFailures(items []activityItem, evs map[string][]usage.ActivityEvent
 			}
 			g.Count++
 			failSess[k][it.s.ID] = true
-			failErr[k][frictionErrorKey(fc.Reason)]++
+			failErr[k][frictionErrorKey(reason)]++
 			if fc.At.After(failAt[k]) {
 				failAt[k], g.Open, g.Example = fc.At, href, fc.Command
 			}
@@ -331,9 +334,12 @@ func frictionFailures(items []activityItem, evs map[string][]usage.ActivityEvent
 }
 
 // frictionErrorKey is an error text with its digits dropped, so "exit 2" and "exit 1" are one error.
+// worktreeBlock starts the error Claude Code gives a worktree-isolated sub-agent whose command reached outside it.
+const worktreeBlock = "This agent is isolated in the worktree"
+
 func frictionErrorKey(reason string) string {
 	s := strings.Join(strings.Fields(strings.Map(func(r rune) rune {
-		if unicode.IsDigit(r) {
+		if unicode.IsDigit(r) || unicode.Is(unicode.So, r) || (r >= 0x2500 && r <= 0x259f) { // digits, emoji, box drawing (hook banners)
 			return -1
 		}
 		return r

@@ -48,7 +48,8 @@ func codeNewFolders(ss []model.Session, home string, now time.Time) []webFolder 
 	var out []webFolder
 	seen := map[string]bool{}
 	for _, s := range ss {
-		hidden := slices.ContainsFunc(skip, func(d string) bool { return under(s.Cwd, d) })
+		// A scratch root itself is never listed, even when the home's root kept it off skip (Linux: /tmp).
+		hidden := slices.Contains(codeNewSkip, s.Cwd) || slices.ContainsFunc(skip, func(d string) bool { return under(s.Cwd, d) })
 		if len(out) >= codeNewMaxFolders || seen[s.Cwd] || hidden || codeFolderOK(s.Cwd) != nil {
 			continue
 		}
