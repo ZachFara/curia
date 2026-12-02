@@ -189,6 +189,7 @@ func handles(t *testing.T, path string, n int) []*store.Store {
 }
 
 func TestMigrationAddsDecisions(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	open(t, path)
 	db := rawDB(t, path)
@@ -332,6 +333,7 @@ func assertPlan1Runs(t *testing.T, db *sql.DB, at string) {
 // Ruling 86: a database migrated to 0003 counts answers typed before it as
 // confirmed when they were typed, and leaves every other row unconfirmed.
 func TestMigrationConfirmsEarlierTyping(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	const at = "2026-11-11T14:00:05.000000000Z"
 	db := plan1Database(t, path, at)
@@ -371,6 +373,7 @@ func decisionsTime(t *testing.T, s string) time.Time {
 }
 
 func TestMigrationOnPlan1Database(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	const at = "2026-11-11T14:00:05.000000000Z"
 	db := plan1Database(t, path, at)
@@ -408,6 +411,7 @@ func TestMigrationOnPlan1Database(t *testing.T) {
 }
 
 func TestCreateAllocatesSequentialIDs(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	for i := 1; i <= 3; i++ {
 		d := create(t, s, ticket(t, fmt.Sprintf("Question number %d?", i), model.ModeBlocking, "s1", t0))
@@ -418,6 +422,7 @@ func TestCreateAllocatesSequentialIDs(t *testing.T) {
 }
 
 func TestDecisionRoundTrip(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -468,6 +473,7 @@ func TestDecisionRoundTrip(t *testing.T) {
 }
 
 func TestIdenticalRetryCollapses(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	first := create(t, s, ticket(t, "Same question?", model.ModeBlocking, "s1", t0))
@@ -479,6 +485,7 @@ func TestIdenticalRetryCollapses(t *testing.T) {
 }
 
 func TestRetryAddsDiffers(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	create(t, s, ticket(t, "The precedent?", model.ModeBlocking, "s1", t0))
 	orig := create(t, s, ticket(t, "The new question?", model.ModeBlocking, "s1", t0))
@@ -502,6 +509,7 @@ func TestRetryAddsDiffers(t *testing.T) {
 }
 
 func TestRetryAfterDecisionReturnsIt(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	create(t, s, ticket(t, "Decided question?", model.ModeBlocking, "s1", t0))
@@ -521,6 +529,7 @@ func TestRetryAfterDecisionReturnsIt(t *testing.T) {
 }
 
 func TestRetryAfterSupersedeOpensNew(t *testing.T) {
+	t.Parallel()
 	// Ruling 64: a superseded decision is not a duplicate.
 	path := dbPath(t)
 	s := open(t, path)
@@ -548,6 +557,7 @@ func TestRetryAfterSupersedeOpensNew(t *testing.T) {
 }
 
 func TestRetryAfterWithdrawOrExpiryOpensNew(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 
@@ -570,6 +580,7 @@ func TestRetryAfterWithdrawOrExpiryOpensNew(t *testing.T) {
 }
 
 func TestRetryPastDeadlineBeforeAnySweepOpensNew(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	first := create(t, s, ticket(t, "Assumed question?", model.ModeAssume, "s1", t0))
 	deadline := first.ExpiresAt
@@ -588,6 +599,7 @@ func TestRetryPastDeadlineBeforeAnySweepOpensNew(t *testing.T) {
 }
 
 func TestSameTicketFromTwoSessionsIsTwoRows(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	for i, session := range []string{"s1", "s2", ""} {
@@ -697,6 +709,7 @@ func TestConcurrentIdenticalRetriesCollapse(t *testing.T) {
 }
 
 func TestAnswerTable(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	now := t0.Add(time.Hour)
 	cases := []struct {
@@ -730,6 +743,7 @@ func TestAnswerTable(t *testing.T) {
 }
 
 func TestAnswerErrors(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	now := t0.Add(time.Hour)
@@ -971,6 +985,7 @@ func needsDecision(t *testing.T, s *store.Store, id string, state model.State) m
 }
 
 func TestAnswerClearsNeedsDecision(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for name, closeTicket := range map[string]func(s *store.Store, id string) error{
 		"answer": func(s *store.Store, id string) error {
@@ -1000,6 +1015,7 @@ func TestAnswerClearsNeedsDecision(t *testing.T) {
 }
 
 func TestAnswerKeepsNeedsDecisionWhileAnotherIsOpen(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	want := needsDecision(t, s, "s1", model.StateNeedsDecision)
 	first := create(t, s, ticket(t, "First blocking question?", model.ModeBlocking, "s1", t0))
@@ -1015,6 +1031,7 @@ func TestAnswerKeepsNeedsDecisionWhileAnotherIsOpen(t *testing.T) {
 }
 
 func TestAnswerDoesNotTouchOtherStates(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	for _, state := range []model.State{model.StateWorking, model.StateWaiting, model.StateIdle, model.StateEnded} {
 		id := "s-" + string(state)
@@ -1028,6 +1045,7 @@ func TestAnswerDoesNotTouchOtherStates(t *testing.T) {
 }
 
 func TestWithdrawRules(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	now := t0.Add(time.Hour)
@@ -1082,6 +1100,7 @@ func TestWithdrawRules(t *testing.T) {
 }
 
 func TestPastDeadlineIsNotOpenBeforeTheSweep(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -1120,6 +1139,7 @@ func TestPastDeadlineIsNotOpenBeforeTheSweep(t *testing.T) {
 }
 
 func TestExpireFlipsOnlyDueAssume(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	due := create(t, s, ticket(t, "Due assume?", model.ModeAssume, "s1", t0))
@@ -1145,6 +1165,7 @@ func TestExpireFlipsOnlyDueAssume(t *testing.T) {
 }
 
 func TestEditRescopeAndSupersede(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	now := t0.Add(time.Hour)
@@ -1208,6 +1229,7 @@ func TestEditRescopeAndSupersede(t *testing.T) {
 // delivered to a known session queues it again, once; an answer with no
 // session, or one never delivered (a confirmation), is left as it is.
 func TestSupersedeQueuesTheRetraction(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	now := t0.Add(time.Hour)
@@ -1278,6 +1300,7 @@ func deliverBy(t *testing.T, s *store.Store, path, id string, via model.Delivery
 // that has ended, is stale or has no row queues nothing: no retraction
 // that nobody could collect, and no lasting Q on the badge.
 func TestSupersedeForGoneSessionQueuesNothing(t *testing.T) {
+	t.Parallel()
 	for _, state := range []model.State{model.StateEnded, model.StateStale, ""} {
 		path := dbPath(t)
 		s := open(t, path)
@@ -1307,6 +1330,7 @@ func TestSupersedeForGoneSessionQueuesNothing(t *testing.T) {
 }
 
 func TestEditSupersededByImpliesSupersede(t *testing.T) {
+	t.Parallel()
 	// Ruling 65: a non-empty SupersededBy supersedes; superseding again
 	// keeps the first superseded_at and never clears superseded_by.
 	s := open(t, dbPath(t))
@@ -1344,6 +1368,7 @@ func TestEditSupersededByImpliesSupersede(t *testing.T) {
 }
 
 func TestUndecodableOptionsFailsTheReadNamingTheID(t *testing.T) {
+	t.Parallel()
 	// A corrupt row fails the read, and the error says which row; it is
 	// never skipped silently.
 	path := dbPath(t)
@@ -1367,6 +1392,7 @@ func TestUndecodableOptionsFailsTheReadNamingTheID(t *testing.T) {
 }
 
 func TestOpenTicketsJoinsSession(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	upsert(t, s, model.Session{
@@ -1402,6 +1428,7 @@ func TestOpenTicketsJoinsSession(t *testing.T) {
 }
 
 func TestOpenCountsAndBlockingCount(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	now := t0.Add(time.Hour)
@@ -1434,6 +1461,7 @@ func TestOpenCountsAndBlockingCount(t *testing.T) {
 // Live check 3, defect 7a: the badge's Q counts only answers whose session
 // can still collect them: one that exists and is neither ended nor stale.
 func TestBadgeCountsOnlyCollectableAnswers(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	for id, state := range map[string]model.State{"live": model.StateIdle, "ended": model.StateEnded, "stale": model.StateStale} {
@@ -1454,6 +1482,7 @@ func TestBadgeCountsOnlyCollectableAnswers(t *testing.T) {
 // and not confirmed, is counted for the badge and the dashboard, and listed
 // with the open tickets; a delivered or confirmed one is not.
 func TestDefect8UndeliveredAnswersCounted(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	liveSession(t, s, "s1", "%3", model.StateIdle)
@@ -1500,6 +1529,7 @@ func decisionIDs(ds []model.Decision) []string {
 }
 
 func TestListDecisionsFilters(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	now := t0.Add(time.Hour)
@@ -1546,6 +1576,7 @@ func ftsIntegrity(db *sql.DB) error {
 }
 
 func TestFTSStaysInSync(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -1583,6 +1614,7 @@ func TestFTSStaysInSync(t *testing.T) {
 }
 
 func TestCacheColumnsSurviveSessionUpsert(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -1640,6 +1672,7 @@ func mark(t *testing.T, s *store.Store, id string, at time.Time) {
 }
 
 func TestExportQueueDue(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	now := t0.Add(time.Hour)
@@ -1680,6 +1713,7 @@ func TestExportQueueDue(t *testing.T) {
 }
 
 func TestExportQueueRescopeIsDueAgain(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	now := t0.Add(time.Hour)
@@ -1704,6 +1738,7 @@ func TestExportQueueRescopeIsDueAgain(t *testing.T) {
 }
 
 func TestMarkExported(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -1776,6 +1811,7 @@ func TestMarkExportedRacesAnswer(t *testing.T) {
 }
 
 func TestExportMarkSurvivesOlderWrites(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	now := t0.Add(time.Hour)
@@ -1798,6 +1834,7 @@ func TestExportMarkSurvivesOlderWrites(t *testing.T) {
 }
 
 func TestExportQueuePlan(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	open(t, path)
 	db := rawDB(t, path)

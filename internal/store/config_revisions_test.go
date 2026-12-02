@@ -9,6 +9,7 @@ import (
 )
 
 func TestConfigRevisionsAppendOnly(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := open(t, dbPath(t))
 	for i, f := range []string{"a = 1\n", "a = 2\n"} {

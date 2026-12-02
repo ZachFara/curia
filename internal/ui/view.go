@@ -364,8 +364,8 @@ func (m Model) cells(r row, cols []column, now time.Time) []string {
 	return out
 }
 
-// subCells are the cells of a sub-agent row: its state glyph, its type
-// indented under the window cell, its description in the update column and
+// subCells are the cells of a sub-agent row: its state glyph, its description
+// (else type) indented under the window cell, its last tool in the update column and
 // its age (while it runs, else how long it ran).
 func (m Model) subCells(sub model.Subagent, cols []column, now time.Time) []string {
 	out := make([]string, len(cols))
@@ -376,12 +376,9 @@ func (m Model) subCells(sub model.Subagent, cols []column, now time.Time) []stri
 	for i, c := range cols {
 		switch c {
 		case colWindow:
-			out[i] = "  " + glyph + " " + Cell(sub.AgentType)
-			if !slices.Contains(cols, colUpdate) { // the narrow tables have no update column
-				out[i] += " " + Cell(sub.Description)
-			}
+			out[i] = "  " + glyph + " " + Cell(cmp.Or(sub.Description, sub.AgentType))
 		case colUpdate:
-			out[i] = Cell(sub.Description)
+			out[i] = Cell(sub.LastTool)
 		case colAge:
 			out[i] = Age(sub.StartedAt, end)
 		}
@@ -430,6 +427,9 @@ func (m Model) windowCell(r row) string {
 func (m Model) taskText(s model.Session) string {
 	taskID := s.TaskID
 	t, ok := m.tasks[taskID]
+	if ok && taskOver(t) { // a finished or dropped task no longer labels its sessions
+		taskID, ok = "", false
+	}
 	if taskID == "" { // a session started by hand inside a task's worktree
 		t, ok = m.taskInWorktree(s)
 		taskID = t.ID
@@ -444,10 +444,14 @@ func (m Model) taskText(s model.Session) string {
 	return id + " " + Cell(t.Title)
 }
 
+// taskOver is true for a done or dropped task: it labels no session any more, so a
+// session that kept its id (or sits in its old folder) shows no task (2026-12-01).
+func taskOver(t model.Task) bool { return t.Status == model.TaskDone || t.Status == model.TaskDropped }
+
 // taskInWorktree is the task whose live worktree holds s's directory, for a session without CURIA_TASK_ID.
 func (m Model) taskInWorktree(s model.Session) (model.Task, bool) {
 	for _, t := range m.tasks {
-		if w := t.Worktree; w != "" && t.CleanedAt.IsZero() && (s.Worktree == w || s.Cwd == w || strings.HasPrefix(s.Cwd, w+"/")) {
+		if w := t.Worktree; w != "" && t.CleanedAt.IsZero() && !taskOver(t) && (s.Worktree == w || s.Cwd == w || strings.HasPrefix(s.Cwd, w+"/")) {
 			return t, true
 		}
 	}
@@ -661,7 +665,7 @@ func (m Model) renderStatus() string {
 	style, text := helpStyle, m.helpText()
 	switch {
 	case m.killPane != "":
-		style, text = lipgloss.NewStyle(), "kill pane "+m.killPane+"? y kills, any other key cancels"
+		style, text = lipgloss.NewStyle(), "stop Claude in pane "+m.killPane+"? y stops it (the pane stays), any other key cancels"
 	case m.pause.ask != (pauseSuggestion{}):
 		style, text = lipgloss.NewStyle(), m.pausePrompt()
 	case m.filtering:

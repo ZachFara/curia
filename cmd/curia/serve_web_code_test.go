@@ -87,6 +87,9 @@ func TestCodeWindowAndBefore(t *testing.T) {
 	if !strings.Contains(older, "msg049") || !strings.Contains(older, "msg000") || strings.Contains(older, "msg050") {
 		t.Errorf("?before= did not show the earlier entries")
 	}
+	if !strings.Contains(older, `data-panel="code-one/chat?id=s1&amp;before=`+off) { // else a refetch drops back to the newest window
+		t.Errorf("panel refetch loses ?before=")
+	}
 }
 
 func TestCodeSendDeliversWithoutAHold(t *testing.T) {
@@ -197,7 +200,7 @@ func TestCodeSlashAndPickersTypeRaw(t *testing.T) {
 func TestCodeStop(t *testing.T) {
 	f, cookie, csrf := codeFix(t, true, "") // the fixture's session is working
 	body := f.do(http.MethodGet, "/code/s1", cookie, nil).body
-	for _, want := range []string{`action="/code/stop"`, `action="/code/cmd"`, "<option>opus</option>", "<option>xhigh</option>"} {
+	for _, want := range []string{`action="/code/stop"`, `action="/code/cmd"`, "<option>opus</option>", "<option>xhigh</option>", `aria-label="Effort" title="Effort"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("working page lacks %q", want)
 		}
@@ -448,7 +451,7 @@ func TestCodeSendWhileBusyQueuesAndShowsPending(t *testing.T) {
 		t.Fatalf("messages = %+v, want one queued for s1", ms)
 	}
 	body := f.do(http.MethodGet, "/code/s1", cookie, nil).body
-	for _, want := range []string{"when you can, rebase", "Queued · not received yet", `action="/code/unqueue"`} {
+	for _, want := range []string{"when you can, rebase", "Queued · a dialog is open", `action="/code/unqueue"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}
@@ -459,6 +462,60 @@ func TestCodeSendWhileBusyQueuesAndShowsPending(t *testing.T) {
 	}
 	if body := f.do(http.MethodGet, "/code/s1", cookie, nil).body; strings.Contains(body, "not received yet") {
 		t.Error("a canceled message is still shown as pending")
+	}
+}
+
+// MIT-584: a message queued behind the feedback survey (which stays after the 0
+// key) shows as a pending bubble that says so.
+func TestCodeQueuedBehindSurveyShowsWhy(t *testing.T) {
+	f, cookie, csrf := codeFix(t, true, "")
+	survey, err := os.ReadFile("../../internal/deliver/testdata/prompt/lc5-survey-idle.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.tm.Screen = string(survey)
+	f.post("/code/send", cookie, csrf, url.Values{"session": {"s1"}, "text": {"hello there"}})
+	if got := sent(f); !slices.Equal(got, []string{"Press %1 0"}) {
+		t.Errorf("sent %q, want only the 0 that dismisses the survey", got)
+	}
+	body := f.do(http.MethodGet, "/code/s1", cookie, nil).body
+	for _, want := range []string{"hello there", "Queued · waiting for the feedback survey"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+}
+
+// MIT-595: a message queued over a minute says since when on Code and the
+// Overview, and Retry types it once the pane takes it.
+func TestCodeStuckMessageShowsSinceAndRetries(t *testing.T) {
+	f, cookie, csrf := codeFix(t, true, "")
+	f.tm.Screen = codePermScreen
+	f.post("/code/send", cookie, csrf, url.Values{"session": {"s1"}, "text": {"when you can, rebase"}})
+	if strings.Contains(f.do(http.MethodGet, "/code/s1", cookie, nil).body, "/code/retry") {
+		t.Error("Retry offered before a minute")
+	}
+	f.now.Store(f.clock().Add(2 * time.Minute).UnixNano())
+	for _, p := range []string{"/code/s1", "/sessions"} {
+		body := f.do(http.MethodGet, p, cookie, nil).body
+		for _, want := range []string{"a dialog is open", "waiting 2m", `action="/code/retry"`, `action="/code/unqueue"`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s lacks %q", p, want)
+			}
+		}
+	}
+	f.post("/code/retry", cookie, csrf, url.Values{"session": {"s1"}, "id": {f.messages()[0].ID}})
+	if got := f.messages()[0].Status; got != model.MsgQueued || len(sent(f)) != 0 {
+		t.Fatalf("retry into a dialog: status %s, sent %q", got, sent(f))
+	}
+	idle, err := os.ReadFile("../../internal/deliver/testdata/prompt/lc3-idle-auto-200col.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.tm.Screen = string(idle)
+	f.post("/code/retry", cookie, csrf, url.Values{"session": {"s1"}, "id": {f.messages()[0].ID}})
+	if got := f.messages()[0].Status; got != model.MsgDelivered || len(sent(f)) != 1 {
+		t.Errorf("retry at an idle prompt: status %s, sent %q", got, sent(f))
 	}
 }
 
@@ -521,5 +578,24 @@ func TestCodePillSubagentsWorkingWhileMainIdle(t *testing.T) {
 	codePillFor(&v, model.Session{ID: "s", State: model.StateIdle, SubagentsActive: 3})
 	if v.Pill != "working" || v.PillLabel != "3 sub-agents working" || v.Working {
 		t.Errorf("pill %q %q working %v", v.Pill, v.PillLabel, v.Working)
+	}
+}
+
+func TestCodeLabelShowsHomeFolderSessions(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	id := "abcdef123456"
+	for _, c := range []struct {
+		s    model.Session
+		want string
+	}{
+		{model.Session{ID: id, Cwd: home}, "~"},
+		{model.Session{ID: id}, "session abcdef12"},
+		{model.Session{ID: id, Cwd: home, Repo: "/r/taskapp", Branch: "fix/x"}, "taskapp@fix/x · ~"},
+		{model.Session{ID: id, Cwd: "/r/taskapp", Repo: "/r/taskapp", Branch: "main"}, "taskapp@main"},
+	} {
+		if got := codeLabel(c.s); got != c.want {
+			t.Errorf("codeLabel(%+v) = %q, want %q", c.s, got, c.want)
+		}
 	}
 }

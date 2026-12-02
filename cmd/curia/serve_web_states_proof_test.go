@@ -113,7 +113,10 @@ func TestTimelineStatesAreRecordedFromRealHooks(t *testing.T) {
 		{"thinking", proofTool1(60, 5, proofTool("Read", `{"file_path":"/r/api/a.go"}`)), nil}, // the gap before the call
 		{"researching", proofTool1(10, 10, proofTool("WebFetch", `{"url":"https://example.com","prompt":"p"}`)), nil},
 		{"other", proofTool1(10, 10, proofTool("SendMessage", `{"to":"x","message":"m"}`)), nil},
-		{"cmd", proofTool1(10, 60, proofBash("sleep 60")), nil},
+		{"cmd", proofTool1(10, 60, proofBash("python3 slow_job.py")), nil},
+		{"driving", proofTool1(10, 10, proofBash("screencapture -x /tmp/s.png")), nil},
+		{"wait-loop", proofTool1(10, 120, proofBash("until [ -f done ]; do sleep 2; done")), nil},
+		{"wait-away", []proofStep{{10, model.Stop, `,"last_assistant_message":"done"`}, {10 + 20*60, model.UserPromptSubmit, `,"prompt":"back"`}}, nil},
 		{"ci", proofTool1(10, 20, proofBash("gh run watch 123")), nil},
 		{"wait-turn", []proofStep{{10, model.Stop, `,"last_assistant_message":"done","background_tasks":[]`}}, nil},
 		{"wait-permission", []proofStep{{10, model.Notification, `,"message":"Claude needs your permission to use Bash","notification_type":"permission_prompt"`}, {300, model.Stop, `,"last_assistant_message":"done"`}}, nil},

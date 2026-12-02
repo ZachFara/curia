@@ -623,8 +623,8 @@ var uiUserActions = []struct {
 	{"board: n then y spawns a backlog task", nil, []string{"t", "n", "y"}, func(f *spawnFixture) bool {
 		return len(f.Windows()) > 0
 	}},
-	{"x then y kills an agent's pane", nil, []string{"x", "y"}, func(f *spawnFixture) bool {
-		return slices.Contains(f.Fake.Calls, "KillPane %5")
+	{"x then y stops Claude in an agent's pane", nil, []string{"x", "y"}, func(f *spawnFixture) bool {
+		return slices.ContainsFunc(f.Fake.Calls, func(c string) bool { return strings.HasPrefix(c, "RespawnPane %5 ") })
 	}},
 	{"review: a then y approves (merges)", uiReviewWorld, []string{"r", "a", "y"}, uiReviewClosed},
 	{"review: c, a note, Enter requests changes", uiReviewWorld, []string{"r", "c", "fix the tests", "enter"}, uiReviewClosed},

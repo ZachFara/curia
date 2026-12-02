@@ -127,7 +127,7 @@
         "name": "submit_review"
       },
       {
-        "description": "Keep a task up to date as you work: set its status to running when you start it, or dropped when it is no longer needed (only a task you filed), and add a short note. The task is your own task or one you filed; leave id out for your own. Ready, review and done are not yours to set.",
+        "description": "Keep a task up to date as you work: set its status to running when you start it, done when you finish it, or dropped when it is no longer needed (only a task you filed), and add a short note. Leave id out for your own task; for work the owner assigned you in chat, give its T-id or Cairn key (MIT-123). Ready and review are not yours to set.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -137,7 +137,7 @@
             },
             "status": {
               "type": "string",
-              "enum": ["running", "dropped"]
+              "enum": ["running", "done", "dropped"]
             },
             "note": {
               "type": "string",

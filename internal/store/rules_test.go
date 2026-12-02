@@ -48,6 +48,7 @@ func ruleHash(scope model.Scope, repo, text string) string {
 }
 
 func TestCreateRuleIsDecidedPrecedent(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	got := createRule(t, s, repoRule(ruleText), t0)
 	want := model.Decision{
@@ -97,6 +98,7 @@ func TestCreateRuleIsDecidedPrecedent(t *testing.T) {
 }
 
 func TestRuleScopeTable(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	repo := createRule(t, s, repoRule("Kumquat logging goes to stderr."), t0)
@@ -139,6 +141,7 @@ func TestRuleScopeTable(t *testing.T) {
 }
 
 func TestIdenticalRuleCollapses(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -178,6 +181,7 @@ func TestIdenticalRuleCollapses(t *testing.T) {
 }
 
 func TestRuleCanBeRescopedAndSuperseded(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	r := createRule(t, s, repoRule(ruleText), t0)
@@ -208,6 +212,7 @@ func TestRuleCanBeRescopedAndSuperseded(t *testing.T) {
 }
 
 func TestRuleNeverQueuesDelivery(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	liveSession(t, s, "s1", "%1", model.StateIdle)
@@ -236,6 +241,7 @@ func TestRuleNeverQueuesDelivery(t *testing.T) {
 }
 
 func TestFTSStaysInSyncWithRules(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()

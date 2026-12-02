@@ -87,3 +87,85 @@ func (s *Store) AnswerAppPermission(ctx context.Context, id int64, status, messa
 	n, _ := res.RowsAffected()
 	return n > 0, nil
 }
+
+// SessionPermMode is how app session id answers prompts: "ask" (also for an unknown session), "edits" or "all".
+func (s *Store) SessionPermMode(ctx context.Context, id string) (string, error) {
+	var m string
+	err := s.db.QueryRowContext(ctx, `SELECT perm_mode FROM sessions WHERE id = ?`, id).Scan(&m)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "ask", nil
+	}
+	if err != nil {
+		return "ask", fmt.Errorf("store: session perm mode: %w", err)
+	}
+	return m, nil
+}
+
+// SetSessionPermMode sets the mode of session id to ask, edits or all.
+func (s *Store) SetSessionPermMode(ctx context.Context, id, mode string) error {
+	if _, err := s.db.ExecContext(ctx, `UPDATE sessions SET perm_mode = ? WHERE id = ?`, mode, id); err != nil {
+		return fmt.Errorf("store: set perm mode of %s: %w", id, err)
+	}
+	return nil
+}
+
+// AllowPendingAppPermissions allows every pending prompt of a session.
+func (s *Store) AllowPendingAppPermissions(ctx context.Context, sessionID string, now time.Time) error {
+	if _, err := s.db.ExecContext(ctx, `UPDATE app_permissions SET status = 'allow', answered_at = ?
+		WHERE session_id = ? AND status = 'pending'`, formatTime(now), sessionID); err != nil {
+		return fmt.Errorf("store: allow pending app permissions: %w", err)
+	}
+	return nil
+}
+
+// AppPermWait is an answered app-session prompt: how long the owner took.
+type AppPermWait struct {
+	ID, SessionID, Tool, Status string
+	Asked, Answered             time.Time
+}
+
+// AppPermWaits lists the prompts asked at or after since that the owner (or a timeout) answered.
+func (s *Store) AppPermWaits(ctx context.Context, since time.Time) ([]AppPermWait, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, session_id, tool_name, status, created_at, answered_at FROM app_permissions
+		WHERE status != 'pending' AND answered_at IS NOT NULL AND created_at >= ? ORDER BY id`, formatTime(since))
+	if err != nil {
+		return nil, fmt.Errorf("store: app permission waits: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []AppPermWait
+	for rows.Next() {
+		var p AppPermWait
+		var id int64
+		var asked, answered sql.NullString
+		if err = rows.Scan(&id, &p.SessionID, &p.Tool, &p.Status, &asked, &answered); err != nil {
+			return nil, fmt.Errorf("store: scan app permission wait: %w", err)
+		}
+		p.ID = fmt.Sprint(id)
+		if p.Asked, err = parseTime(asked); err == nil {
+			p.Answered, err = parseTime(answered)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("store: scan app permission wait: %w", err)
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// AppPermissionsSince lists the prompts of app sessions asked at or after since, newest first (at most 20000).
+func (s *Store) AppPermissionsSince(ctx context.Context, since time.Time) ([]AppPermission, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+appPermCols+` FROM app_permissions WHERE created_at >= ? ORDER BY created_at DESC, id DESC LIMIT 20000`, sinceText(since))
+	if err != nil {
+		return nil, fmt.Errorf("store: app permissions since: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []AppPermission
+	for rows.Next() {
+		p, err := scanAppPermission(rows)
+		if err != nil {
+			return nil, fmt.Errorf("store: app permissions since: %w", err)
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}

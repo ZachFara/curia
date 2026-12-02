@@ -30,7 +30,7 @@ func chartsSource(st *store.Store, now func() time.Time) ui.ChartsSource {
 }
 
 func chartsPerDay(ctx context.Context, st *store.Store, now time.Time) (ui.ChartData, error) {
-	total, per, keys, err := costStackData(ctx, st, now, "task")
+	total, per, keys, err := costStackData(ctx, st, now, "task", nil)
 	if err != nil {
 		return ui.ChartData{}, err
 	}

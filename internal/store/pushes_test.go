@@ -148,6 +148,7 @@ func pushSent(t *testing.T, s *store.Store, kind model.PushKind, ref, device, ha
 }
 
 func TestEnqueueOnePerDeviceOnce(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	db := rawDB(t, path)
@@ -185,6 +186,7 @@ func TestEnqueueOnePerDeviceOnce(t *testing.T) {
 }
 
 func TestPushEnqueueRefusesBadInput(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	for _, c := range []struct {
@@ -209,6 +211,7 @@ func TestPushEnqueueRefusesBadInput(t *testing.T) {
 }
 
 func TestPushRoundTrip(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	tk := pushTicket(t, s, "Which queue?")
@@ -263,6 +266,7 @@ func TestPushRoundTrip(t *testing.T) {
 }
 
 func TestPushesDueRespectsNotBefore(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -315,6 +319,7 @@ func TestPushesDueRespectsNotBefore(t *testing.T) {
 }
 
 func TestClaimPushOldestDueFirst(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	a := pushTicket(t, s, "First ticket, due later")
 	b := pushTicket(t, s, "Second ticket, due now")
@@ -340,6 +345,7 @@ func TestClaimPushOldestDueFirst(t *testing.T) {
 }
 
 func TestClaimPushReclaimsDeadSender(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	tk := pushTicket(t, s, "Which port?")
 	pushEnqueue(t, s, model.PushDecision, tk.ID, []string{"phone"}, t0)
@@ -436,6 +442,7 @@ func TestPushClaimedExactlyOnce(t *testing.T) {
 }
 
 func TestFinishPushTable(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -503,6 +510,7 @@ func TestFinishPushTable(t *testing.T) {
 }
 
 func TestFinishPushCutsErrorText(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	for i, c := range []struct {
 		text string
@@ -527,6 +535,7 @@ func TestFinishPushCutsErrorText(t *testing.T) {
 }
 
 func TestPushRetriesAreBounded(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	tk := pushTicket(t, s, "Retry bound")
 	pushEnqueue(t, s, model.PushDecision, tk.ID, []string{"phone"}, t0)
@@ -553,6 +562,7 @@ func TestPushRetriesAreBounded(t *testing.T) {
 
 // A sender that dies on the last attempt does not earn a sixth.
 func TestPushDeadLastAttemptFails(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	at := t0
 	tk2 := pushTicket(t, s, "Dead on the last attempt")
@@ -586,6 +596,7 @@ func pushErr(_ model.Decision, err error) error { return err }
 func pushReviewErr(_ model.Review, _ int, err error) error { return err }
 
 func TestPushClaimDropsClosedSubjects(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -654,6 +665,7 @@ func TestPushClaimDropsClosedSubjects(t *testing.T) {
 }
 
 func TestPushClaimRefusesMalformedHash(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	tk := pushTicket(t, s, "Hash format")
 	pushEnqueue(t, s, model.PushDecision, tk.ID, []string{"phone"}, t0)
@@ -668,6 +680,7 @@ func TestPushClaimRefusesMalformedHash(t *testing.T) {
 }
 
 func TestUsePushTokenOnce(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	tk := pushTicket(t, s, "Spend once")
@@ -695,6 +708,7 @@ func TestUsePushTokenOnce(t *testing.T) {
 }
 
 func TestUsePushTokenRefusals(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -827,6 +841,7 @@ func TestUsePushTokenRace(t *testing.T) {
 }
 
 func TestPushQueriesUseIndexes(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	open(t, path)
 	db := rawDB(t, path)
@@ -888,6 +903,7 @@ VALUES ('decision', ?, ?, ?, ?, ?, ?, ?)`, ref, fmt.Sprintf("%s%d", prefix, i), 
 // More rows to settle than one ClaimPush settles: the claim itself still
 // never takes a closed subject or a row out of attempts.
 func TestPushClaimPastSettleBatch(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	db := rawDB(t, path)
@@ -934,6 +950,7 @@ func TestPushClaimPastSettleBatch(t *testing.T) {
 // reports late cannot finish the row another sender claimed again since
 // (M5); the new claim's own finish works.
 func TestFinishIgnoresReclaimedRow(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	tk := pushTicket(t, s, "Which port?")
@@ -965,6 +982,7 @@ func TestFinishIgnoresReclaimedRow(t *testing.T) {
 // TestClearPushToken: the hash of a push being sent is cleared; a row that
 // is not sending is left alone.
 func TestClearPushToken(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	tk := pushTicket(t, s, "Which port?")

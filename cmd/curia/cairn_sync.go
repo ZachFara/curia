@@ -56,9 +56,9 @@ func cairnClose(ctx context.Context, st *store.Store, cli, repo string, listed [
 	if err != nil {
 		return nil, err
 	}
-	derived := map[string]model.TaskStatus{}
+	live := map[string]bool{} // tasks with a live agent
 	for _, c := range cards {
-		derived[c.Task.ID] = c.Status
+		live[c.Task.ID] = len(c.Sessions) > 0
 	}
 	var rows []linearRow
 	for _, k := range cairnUnlisted(prior, listed) {
@@ -70,7 +70,7 @@ func cairnClose(ctx context.Context, st *store.Store, cli, repo string, listed [
 		if perr != nil || is.Key != k || !is.Closed() {
 			continue
 		}
-		row, err := cairnCloseOne(ctx, st, prior[k], derived[prior[k].ID], is.Stored())
+		row, err := cairnCloseOne(ctx, st, prior[k], live[prior[k].ID], is, now)
 		if err != nil {
 			return rows, err
 		}
@@ -98,18 +98,21 @@ func cairnUnlisted(prior map[string]model.Task, listed []task.CairnIssue) []stri
 	return keys
 }
 
-// cairnCloseOne closes t (derived status s) in Curia as to (done or dropped); a row with an empty ref means nothing to report.
-func cairnCloseOne(ctx context.Context, st *store.Store, t model.Task, s, to model.TaskStatus) (linearRow, error) {
+// cairnCloseOne closes t as Cairn did (done or dropped) unless an agent is live on it. A task only started
+// (started_at, no live agent) is closed too: that was the stale Running.
+func cairnCloseOne(ctx context.Context, st *store.Store, t model.Task, live bool, is task.CairnIssue, now time.Time) (linearRow, error) {
+	to := is.Stored()
 	row := linearRow{ref: t.SourceRef, outcome: linearUpdated}
-	switch s {
-	case model.TaskRunning, model.TaskNeedsDecision:
+	if live {
 		_, err := st.ClaimCairnStatus(ctx, t.ID, t.CairnStatus, cairnClosedMark)
 		row.outcome, row.note = linearUnchanged, "closed in Cairn, agent still running: left alone"
 		return row, err
-	case model.TaskDone:
-		return linearRow{}, nil // already finished in Curia
 	}
-	_, err := st.UpdateTask(ctx, t.ID, func(x model.Task) (model.Task, error) { x.Status = to; return x, nil })
+	_, err := st.UpdateTask(ctx, t.ID, func(x model.Task) (model.Task, error) {
+		x.Notes = cairnNote(x.Notes, now, "Cairn is "+is.Status+": "+string(x.Status)+" -> "+string(to))
+		x.Status, x.UpdatedAt = to, now
+		return x, nil
+	})
 	row.note = "closed in Cairn: " + string(to)
 	return row, err
 }

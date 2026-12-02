@@ -176,7 +176,9 @@ type Model struct {
 	filter    string
 	filtering bool   // typing into the filter
 	burnSort  bool   // units ordered by their burn (b), not by rank
-	killPane  string // pane awaiting kill confirmation, if any
+	killPane  string // pane awaiting stop confirmation, if any
+	killDir   string // the session's folder, where the pane restarts
+	killID    string // the session x stops, marked ended when the source can (sessionEnder)
 	notice    string // message for the last key, cleared by the next one
 	err       error  // the last refresh's error, cleared by a good one
 
@@ -794,7 +796,12 @@ func (m Model) buildRows() []row {
 func (m Model) withSubagents(rows []row, r row) []row {
 	rows = append(rows, r)
 	if m.expanded[subKey(r.s.ID)] {
-		for _, sub := range m.subs[r.s.ID] {
+		subs := slices.Clone(m.subs[r.s.ID])
+		// newest first; a tie puts the running one first
+		slices.SortStableFunc(subs, func(a, b model.Subagent) int {
+			return cmp.Or(b.StartedAt.Compare(a.StartedAt), cmp.Compare(btoi(b.Running), btoi(a.Running)))
+		})
+		for _, sub := range subs {
 			rows = append(rows, row{kind: rowSub, s: r.s, team: r.team, sub: sub})
 		}
 	}
@@ -1089,7 +1096,7 @@ func (m Model) askKill() Model {
 		return m
 	}
 	if m.notice = unreachable(r.s, m.live); m.notice == "" {
-		m.killPane = r.s.Pane
+		m.killPane, m.killDir, m.killID = r.s.Pane, r.s.Cwd, r.s.ID
 		m.gate.open(m.now())
 	}
 	return m
@@ -1135,23 +1142,35 @@ func (m Model) killKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 
 // cancelKill closes the kill prompt, and a "y" waiting with it.
 func (m Model) cancelKill() Model {
-	m.killPane, m.gate.confirmAt, m.notice = "", time.Time{}, "kill canceled"
+	m.killPane, m.gate.confirmAt, m.notice = "", time.Time{}, "stop canceled"
 	return m
 }
 
-// kill kills the pane the prompt named. The row disappears or changes on a
-// later refresh; the store is not edited here.
+// kill stops Claude in the pane the prompt named: the pane restarts its
+// shell in the session's folder and stays. The row changes on a later
+// refresh (the hook or monitor sees Claude end); the store is not edited here.
 func (m Model) kill() Model {
 	pane := m.killPane
 	m.killPane, m.gate.confirmAt = "", time.Time{}
 	ctx, cancel := context.WithTimeout(context.Background(), tmuxTimeout)
 	defer cancel()
-	if err := m.tm.KillPane(ctx, pane); err != nil {
-		m.notice = fmt.Sprintf("kill failed: %v", err)
+	if err := m.tm.RespawnPane(ctx, pane, m.killDir); err != nil {
+		m.notice = fmt.Sprintf("stop failed: %v", err)
 		return m
 	}
-	m.notice = "killed pane " + pane
+	m.notice = "stopped Claude in pane " + pane
+	// The pane stays, so nothing else tells Curia the session is over: mark it here.
+	if e, ok := m.src.(sessionEnder); ok && m.killID != "" {
+		if err := e.EndSession(ctx, m.killID); err != nil {
+			m.notice += fmt.Sprintf(" (not marked ended: %v)", err)
+		}
+	}
 	return m
+}
+
+// sessionEnder is a Source that can mark a session ended (the store source can; test fakes need not).
+type sessionEnder interface {
+	EndSession(ctx context.Context, id string) error
 }
 
 // updateMouse selects and jumps to the row under a left click. A click
@@ -1280,4 +1299,11 @@ func (m Model) suggestionMoved() string {
 		return noticeSuggestionMoved + ": nothing to pause now"
 	}
 	return noticeSuggestionMoved + ": now " + m.budget.PauseLabel
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }

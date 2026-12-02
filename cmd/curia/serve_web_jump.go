@@ -48,6 +48,9 @@ func jumpSession(w *serveWeb, c *webCtx, form url.Values) (model.Session, error)
 }
 
 func jumpLabel(s model.Session) string {
+	if s.Pane == "" { // a session with no pane (Claude app, outside tmux) has no window to name
+		return servewebText(sessionLabel(s), 120)
+	}
 	return servewebText(ui.RepoName(s.Repo)+branchAt(s.Branch)+" (window "+s.Pane+")", 120)
 }
 

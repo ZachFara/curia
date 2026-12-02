@@ -16,8 +16,8 @@ import (
 // update_task's fixed texts and schema (MIT-483).
 const (
 	updateName        = "update_task"
-	updateDescription = "Keep a task up to date as you work: set its status to running when you start it, or dropped when it is no longer needed (only a task you filed), and add a short note. The task is your own task or one you filed; leave id out for your own. Ready, review and done are not yours to set."
-	updateSchema      = `{"type":"object","properties":{"id":{"type":"string","maxLength":16},"status":{"type":"string","enum":["running","dropped"]},"note":{"type":"string","maxLength":500}}}`
+	updateDescription = "Keep a task up to date as you work: set its status to running when you start it, done when you finish it, or dropped when it is no longer needed (only a task you filed), and add a short note. Leave id out for your own task; for work the owner assigned you in chat, give its T-id or Cairn key (MIT-123). Ready and review are not yours to set."
+	updateSchema      = `{"type":"object","properties":{"id":{"type":"string","maxLength":16},"status":{"type":"string","enum":["running","done","dropped"]},"note":{"type":"string","maxLength":500}}}`
 
 	maxNote = 500 // characters
 )
@@ -37,9 +37,9 @@ type updateResult struct {
 
 func refused(msg string) *ToolError { return &ToolError{Code: "refused", Message: msg} }
 
-// update is update_task: the caller's session moves or annotates its own task
-// or one it filed. Running is shown through task.Derive (Task.StartedAt), so
-// the existing Cairn write-back carries it; ready, review and done are refused.
+// update is update_task: the caller's session moves or annotates a task of its repository that it names (its own,
+// one it filed, or one the owner assigned in chat). Running is shown through task.Derive (Task.StartedAt) and done
+// is stored; the existing Cairn write-back carries both. Ready and review are refused; a status never applies silently.
 func (t *tools) update(ctx context.Context, args json.RawMessage, now time.Time) (any, *ToolError) {
 	c := t.Caller(ctx)
 	if c.SessionID == "" || c.Repo == "" {
@@ -57,23 +57,14 @@ func (t *tools) update(ctx context.Context, args json.RawMessage, now time.Time)
 		id = c.TaskID
 	}
 	if id == "" {
-		return nil, &ToolError{Code: "no_task", Message: "This session is not linked to a Curia task: give the id of a task you filed."}
+		return nil, &ToolError{Code: "no_task", Message: "This session is not linked to a Curia task: give the T-id or Cairn key of the task you work on."}
 	}
+	id = t.resolveTask(ctx, c.Repo, id)
 	stored, err := t.Store.UpdateTask(ctx, id, func(cur model.Task) (model.Task, error) {
 		if terr = updateGuard(cur, c, a.Status, note); terr != nil {
 			return cur, errRefused
 		}
-		if a.Status == "running" && cur.ID != c.TaskID {
-			cur.StartedAt = now
-		}
-		if a.Status == "dropped" {
-			cur.Status = model.TaskDropped
-		}
-		if note != "" {
-			cur.Notes += now.UTC().Format(time.RFC3339) + " " + c.SessionID + ": " + note + "\n"
-		}
-		cur.UpdatedAt = now
-		return cur, nil
+		return applyUpdate(cur, c, a.Status, note, now), nil
 	})
 	switch {
 	case errors.Is(err, errRefused):
@@ -83,7 +74,43 @@ func (t *tools) update(ctx context.Context, args json.RawMessage, now time.Time)
 	case err != nil:
 		return nil, t.internal(updateName, err)
 	}
-	return updateResult{Task: stored.ID, Status: stored.Status}, nil
+	res := updateResult{Task: stored.ID, Status: stored.Status}
+	if a.Status == "running" {
+		res.Status = model.TaskRunning // shown through task.Derive; the stored status stays backlog or ready
+	}
+	return res, nil
+}
+
+// applyUpdate is cur with status and note applied; the note names the session that set them.
+func applyUpdate(cur model.Task, c Caller, status, note string, now time.Time) model.Task {
+	if status == "running" && cur.ID != c.TaskID {
+		cur.StartedAt = now
+	}
+	if status == "dropped" || status == "done" {
+		cur.Status = model.TaskStatus(status)
+	}
+	if note != "" {
+		cur.Notes += now.UTC().Format(time.RFC3339) + " " + c.SessionID + ": " + note + "\n"
+	}
+	cur.UpdatedAt = now
+	return cur
+}
+
+// resolveTask turns a Cairn key (MIT-123) of a task in repo into its T-id; anything else comes back as given.
+func (t *tools) resolveTask(ctx context.Context, repo, id string) string {
+	if _, ok, err := t.Store.GetTask(ctx, id); ok || err != nil || !task.CairnKeyRe.MatchString(id) {
+		return id
+	}
+	ts, err := t.Store.ListTasks(ctx, store.TaskFilter{Repo: repo})
+	if err != nil {
+		return id
+	}
+	for _, x := range ts {
+		if x.Source == model.SourceCairn && x.SourceRef == id {
+			return x.ID
+		}
+	}
+	return id
 }
 
 // updateInput decodes and checks the arguments; note comes back cleaned.
@@ -98,24 +125,23 @@ func updateInput(args json.RawMessage) (a updateArgs, note string, terr *ToolErr
 	if a.Status == "" && note == "" {
 		return a, "", invalidArguments([]Problem{{Field: "status", Problem: "give a status or a note"}})
 	}
-	if a.Status != "" && a.Status != "running" && a.Status != "dropped" {
-		return a, "", refused("Only the user marks a task ready, review comes from complete_task or submit_review, and done from the merge. You may set running or dropped.")
+	if a.Status != "" && a.Status != "running" && a.Status != "done" && a.Status != "dropped" {
+		return a, "", refused("Only the user marks a task ready, and review comes from complete_task or submit_review. You may set running, done or dropped.")
 	}
 	return a, note, nil
 }
 
-// updateGuard is who may change cur and how: the caller's own task or one it filed.
+// updateGuard is who may change cur and how: any task of the caller's repository that the session names (the owner
+// assigned it in chat; the note records the session), but a task is dropped only by the session that filed it.
 func updateGuard(cur model.Task, c Caller, status, note string) *ToolError {
-	own, filed := cur.ID == c.TaskID, cur.FiledBy != "" && cur.FiledBy == c.SessionID
+	filed := cur.FiledBy != "" && cur.FiledBy == c.SessionID
 	switch {
-	case !own && !filed:
-		return refused("That task is neither yours nor one you filed.")
+	case cur.Repo != c.Repo:
+		return refused("That task is in another repository.")
 	case status == "dropped" && !filed:
 		return refused("You may drop only a task you filed yourself.")
 	case status != "" && (cur.Status == model.TaskDropped || cur.Status == model.TaskDone):
 		return refused("That task is already closed.")
-	case status == "running" && !own && cur.Status != model.TaskBacklog:
-		return refused("Only a backlog task you filed can be set to running; Curia starts a ready one.")
 	case len(cur.Notes)+len(note) > task.MaxBody:
 		return refused("The task's notes are full.")
 	}

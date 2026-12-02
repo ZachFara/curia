@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"net/url"
 	"os"
@@ -32,6 +33,10 @@ func init() {
 	registerWebScreen(webScreen{
 		Name: "code", Path: "/code", Title: "Code", Order: 18, Tmpl: webTmpl("code") + webTmpl("term"),
 		Assets: []string{"code.css"}, Off: off, Page: webCodeChat, Panels: panels,
+	})
+	registerWebScreen(webScreen{ // before code-one: lookup takes the first match, and {id} would claim "new"
+		Name: "code-new", Path: "/code/new", Title: "New session", Tmpl: webTmpl("code_new"), WriteOnly: true,
+		Assets: []string{"code.css"}, Off: func(w *serveWeb) bool { return !w.Code || w.Apps == nil }, Page: webCodeNewPage,
 	})
 	registerWebScreen(webScreen{
 		Name: "code-one", Path: "/code/{id}", Title: "Code", Tmpl: webTmpl("code") + webTmpl("term"),
@@ -76,8 +81,16 @@ type webCodePerm struct {
 // webCodePending is a message the owner sent that the agent has not received.
 type webCodePending struct {
 	ID, Text string
-	Command  bool // a held slash command, typed when the agent is idle
+	Command  bool   // a held slash command, typed when the agent is idle
+	Why      string // what the pane shows that holds it, "" when unknown
+	Since    string // how long it has waited, e.g. "3m"
+	Stuck    bool   // waiting over a minute: the page offers Retry
+	Session  string // the session's id and label, for the Overview
+	Label    string
 }
+
+// codeStuckAfter is how long a queued message waits before the page shows since when and offers Retry.
+const codeStuckAfter = time.Minute
 
 type webCodeSub struct{ Type, Desc, Age, Link, State, Tokens, Status string }
 
@@ -88,6 +101,7 @@ type webCodeView struct {
 	ID, Label, State, Glyph, Model, Dir, Tmux, Query string
 	PTY                                              bool // the real terminal is on for this page (MIT-549)
 	Sessions                                         []webCodeSess
+	CanNew                                           bool // New session is offered
 	Entries                                          []webCodeEntry
 	Earlier                                          int64
 	Live, Working                                    bool
@@ -111,9 +125,12 @@ type webCodeView struct {
 	HeatTip                                          string
 	Dots                                             []int  // the pill's 7x7 grid
 	CurModel                                         string // the entry of Models the session's model id names
-	Kind, Callout                                    string // App or Terminal; the strip's call-out text
+	Outside                                          bool   // Curia can only watch this session (MIT-601)
+	Kind, Callout, EndLabel                          string // App or Terminal; the strip's call-out text; the End button's word ("" when ended)
+	Starting                                         bool   // an app session whose transcript does not exist yet (MIT-586)
 	App, Alive, Idle                                 bool   // an app session; its process is alive; it is idle (MIT-564)
 	Perms                                            []webCodePermCard
+	PermMode                                         string // an app session: ask, edits or all
 	kept                                             string // a finished sub-agent's stored transcript, when its file is gone
 }
 
@@ -139,7 +156,7 @@ func webCodeChat(w *serveWeb, c *webCtx) (any, error) {
 		}
 		return b.UpdatedAt.Compare(a.UpdatedAt)
 	})
-	v := webCodeView{Context: -1}
+	v := w.codeBlankView()
 	for _, s := range live {
 		v.Sessions = append(v.Sessions, webCodeSess{servewebText(s.ID, 40), codeLabel(s), string(s.State), codeKind(s)})
 	}
@@ -169,7 +186,13 @@ func webCodeChat(w *serveWeb, c *webCtx) (any, error) {
 	for _, e := range w.codeSentMerged(c, s, before, win) {
 		v.Entries = append(v.Entries, codeEntryFor(s, e))
 	}
+	v.Starting = codeStarting(v, c, before, win)
 	return v, w.codeSubs(c, &v, s)
+}
+
+// codeStarting is true for an app session whose process runs but whose transcript has no text yet.
+func codeStarting(v webCodeView, c *webCtx, before int64, win transcript.Window) bool {
+	return v.App && v.Alive && before == 0 && c.Query.Get("agent") == "" && len(win.Entries) == 0
 }
 
 // codeEntryFor is codeEntry, linking an Agent call to its sub-agent's view
@@ -196,7 +219,7 @@ func (w *serveWeb) codeHead(c *webCtx, v *webCodeView, s model.Session) (string,
 			v.Perm = w.codePerm(c.Ctx, s)
 		}
 		var err error
-		if v.Pending, err = w.codePending(c.Ctx, s.ID); err == nil {
+		if v.Pending, err = w.codePending(c.Ctx, s, c.Now); err == nil {
 			v.Scheduled, err = w.codeScheduled(c.Ctx, s.ID)
 		}
 		v.SendAt = codeSendAt(c.Now)
@@ -214,8 +237,19 @@ func codeLive(s model.Session) bool {
 	return s.State != model.StateEnded && s.State != model.StateStale
 }
 
+// codeLabel names a session in the Code list. A session started in the home
+// folder can adopt the repository of a worktree it later visits, so it keeps
+// "~" in its name, and one with no repository shows its folder, not ".@".
 func codeLabel(s model.Session) string {
-	return servewebText(filepath.Base(s.Repo)+"@"+s.Branch, servewebTextLimit)
+	dir := servewebDir(s)
+	name := filepath.Base(s.Repo) + "@" + s.Branch
+	switch {
+	case s.Repo == "":
+		name = cmp.Or(dir, "session "+shortSessionID(s.ID))
+	case dir == "~":
+		name += " · ~"
+	}
+	return servewebText(name, servewebTextLimit)
 }
 
 func (w *serveWeb) codeFill(c *webCtx, v *webCodeView, s model.Session) error {
@@ -230,6 +264,9 @@ func (w *serveWeb) codeFill(c *webCtx, v *webCodeView, s model.Session) error {
 		}
 	}
 	v.Query = "?id=" + url.QueryEscape(s.ID)
+	if b := c.Query.Get("before"); b != "" { // a refetch must keep the older window the reader loaded
+		v.Query += "&before=" + url.QueryEscape(b)
+	}
 	v.PTY = w.Term && w.Write && w.Code && codeLive(s)
 	v.Tabs = w.codeTabs(c.Ctx, s)
 	held := w.heldPanes(c.Key, c.Now)
@@ -323,6 +360,9 @@ func (w *serveWeb) codeLiveSession(ctx context.Context, id string) (s model.Sess
 		return s, back, "not sent: no such session"
 	}
 	back = "/code/" + url.PathEscape(s.ID)
+	if codeOutside(s) {
+		return s, back, "not sent: Curia can only watch this session; continue it in Curia first"
+	}
 	if !codeLive(s) && s.Kind != model.SessionKindApp { // an app session resumes on the next send
 		return s, back, "not sent: that session is not live"
 	}
@@ -357,8 +397,8 @@ func (w *serveWeb) codeAction(ctx context.Context, route, device string, f url.V
 		return w.termAction(ctx, route, device, s, f, now), back
 	case "/code/schedule", "/code/schedule-cancel":
 		return w.codeSchedRoute(ctx, route, device, s, f, now), back
-	case "/code/unqueue":
-		return w.codeUnqueue(ctx, device, s, f.Get("id"), now), back
+	case "/code/unqueue", "/code/retry":
+		return w.codeQueued(ctx, route, device, s, f.Get("id"), now), back
 	case "/code/choose":
 		n, _ := strconv.Atoi(f.Get("n"))
 		if why := deliver.Choose(ctx, w.Store, w.Tmux, w.Log, s.ID, n, now); why != "" {
@@ -397,6 +437,14 @@ func (w *serveWeb) codeSend(ctx context.Context, device string, s model.Session,
 	}
 	w.record(ctx, device, s.TaskID, "queued a message from Code", now)
 	return servewebText("queued: the agent is busy ("+why+"); it reads this at its next stop", 300)
+}
+
+// codeQueued retries (types now) or withdraws one still-queued message of session s.
+func (w *serveWeb) codeQueued(ctx context.Context, route, device string, s model.Session, id string, now time.Time) string {
+	if route == "/code/retry" {
+		return w.codeRetry(ctx, device, s, id, now)
+	}
+	return w.codeUnqueue(ctx, device, s, id, now)
 }
 
 // codeUnqueue withdraws one still-queued message of session s.
@@ -518,15 +566,59 @@ func (v *webCodeView) chat(path string, before int64) (transcript.Window, error)
 
 // codePending is the user's messages to session id still queued: sent, not yet
 // handed to the agent. Delivered or canceled ones are gone (the transcript shows them).
-func (w *serveWeb) codePending(ctx context.Context, id string) ([]webCodePending, error) {
+func (w *serveWeb) codePending(ctx context.Context, s model.Session, now time.Time) ([]webCodePending, error) {
+	id := s.ID
 	ms, err := w.Store.ListMessages(ctx, store.MessageFilter{Statuses: []model.MessageStatus{model.MsgQueued}})
 	var out []webCodePending
 	for _, m := range ms {
 		if m.TargetSession == id && m.Sender == model.SenderUser && (m.Kind == model.KindInstruction || m.Kind == model.KindCommand) {
-			out = append(out, webCodePending{m.ID, servewebText(m.Text, codeMaxText), m.Kind == model.KindCommand})
+			out = append(out, webCodePending{
+				ID: m.ID, Text: servewebText(m.Text, codeMaxText), Command: m.Kind == model.KindCommand,
+				Since: ui.Age(m.CreatedAt, now), Stuck: now.Sub(m.CreatedAt) >= codeStuckAfter,
+				Session: s.ID, Label: sessionLabel(s),
+			})
+		}
+	}
+	if len(out) > 0 {
+		why := w.codeWhy(ctx, s)
+		for i := range out {
+			out[i].Why = why
 		}
 	}
 	return out, err
+}
+
+// codeWhy is what the pane of s shows that holds a queued message ("" when unknown).
+// The store keeps no refusal note; the pane says it again (a read, never a key).
+func (w *serveWeb) codeWhy(ctx context.Context, s model.Session) string {
+	why := ""
+	if s.Pane != "" {
+		if capt, err := w.Tmux.CapturePane(ctx, s.Pane); err == nil {
+			why = deliver.WaitReason(capt)
+		}
+	}
+	if why == "" && s.State == model.StateWorking {
+		why = "the agent is busy"
+	}
+	return why
+}
+
+// codeRetry types queued message id now if the pane takes it, and says why not otherwise.
+func (w *serveWeb) codeRetry(ctx context.Context, device string, s model.Session, id string, now time.Time) string {
+	m, found, err := w.Store.GetMessage(ctx, id)
+	if err != nil || !found || m.TargetSession != s.ID || m.Sender != model.SenderUser || m.Status != model.MsgQueued {
+		return "not sent: no such queued message"
+	}
+	out, err := deliver.Message(ctx, w.Store, w.Tmux, w.Log, id, now)
+	if err != nil || out.Message.Status != model.MsgDelivered {
+		why := out.Note
+		if why == "" {
+			why = "still waiting"
+		}
+		return servewebText("not sent: "+why, 300)
+	}
+	w.record(ctx, device, s.TaskID, "retried queued message "+id+" from Code", now)
+	return "sent " + id
 }
 
 // codePillFor sets the composer's status pill: Thinking while the main agent

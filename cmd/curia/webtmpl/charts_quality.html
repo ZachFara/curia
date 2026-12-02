@@ -1,0 +1,31 @@
+{{define "tab-quality"}}{{with .Data}}
+<section class="panel quality"><header><h2>Which sessions got too big?</h2><span class="count">{{.Health.Finding}}</span></header>
+{{if .Health.Dots}}<p class="key">{{range .Health.Counts}}<span>{{.Grade}} {{.N}}</span>{{end}}<span><i class="sw ok"></i>XS to M</span><span><i class="sw warn"></i>L</span><span><i class="sw bad"></i>XL</span></p>
+<svg class="scatter" viewBox="0 0 640 300" role="img" aria-label="Sessions by active time and cost; dot size is owner messages">
+{{range .Health.YTicks}}<line class="grid" x1="52" x2="640" y1="{{.Pos}}" y2="{{.Pos}}"/><text class="tick" x="48" y="{{.Pos}}" text-anchor="end">{{.Label}}</text>{{end}}
+{{range .Health.XTicks}}<text class="tick" x="{{.Pos}}" y="294" text-anchor="middle">{{.Label}}</text>{{end}}
+{{range .Health.Dots}}<a href="{{.Href}}"><circle class="dot {{.Class}}" cx="{{.X}}" cy="{{.Y}}" r="{{.R}}"><title>{{.Title}}</title></circle></a>{{end}}</svg>
+<p class="hint">Across: time the agent worked. Up: cost. Bigger dot: more messages from you.</p>
+{{with .Health.Bad}}<div class="scroll"><table><thead><tr><th>Session</th><th>Size</th><th>Why</th><th class="n">Cost</th></tr></thead>
+{{range .}}<tr><td><a href="{{.Href}}">{{.Label}}</a></td><td>{{.Grade}}</td><td>{{.Why}}</td><td class="n">{{.Cost}}</td></tr>
+{{end}}</table></div>{{end}}
+{{else}}<p class="empty">No sessions with cost or activity in this window.</p>{{end}}</section>
+
+<section class="panel quality"><header><h2>Are reviews passing first time?</h2><span class="count">{{.Review.Finding}}</span></header>
+{{if .Review.Few}}<p class="hint">{{.Review.Few}}</p>{{else}}{{range .Review.Groups}}{{if .Rows}}<h3>{{.Name}}</h3>
+{{range .Rows}}<a class="qbar" href="{{.Href}}" title="{{.Label}}: {{.Approved}} approved, {{.Back}} sent back"><span class="lbl">{{.Label}}</span><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect class="ok" x="0" width="{{.ApprovedW}}" height="10"/><rect class="bad" x="{{.ApprovedW}}" width="{{.BackW}}" height="10"/></svg><span class="val">{{.Approved}} ok, {{.Back}} back</span></a>
+{{end}}{{end}}{{else}}<p class="empty">No closed reviews in this window. Reviews fill this in once you approve or send one back.</p>{{end}}{{end}}
+{{with .Review.Back}}<h3>Sent back</h3><div class="scroll"><table>{{range .}}<tr><td><a href="{{.Href}}">{{.Label}}</a></td><td>{{.Note}}</td></tr>{{end}}</table></div>{{end}}</section>
+
+<section class="panel quality"><header><h2>How much agent code was rewritten soon after?</h2><span class="count">{{.Rework.Finding}}</span></header>
+{{if .Rework.Few}}<p class="hint">{{.Rework.Few}}</p>{{else if .Rework.ByProject}}<h3>By project</h3>{{range .Rework.ByProject}}<div class="qbar" title="{{.Title}}"><span class="lbl">{{.Label}}</span><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect class="warn" x="0" width="{{.Width}}" height="10"/></svg><span class="val">{{.Pct}}% of {{.Agent}} lines</span></div>{{end}}
+<h3>By model</h3>{{range .Rework.ByModel}}<div class="qbar" title="{{.Title}}"><span class="lbl">{{.Label}}</span><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect class="warn" x="0" width="{{.Width}}" height="10"/></svg><span class="val">{{.Pct}}% of {{.Agent}} lines</span></div>{{end}}
+{{else}}<p class="empty">No merges older than 14 days in this window yet.</p>{{end}}
+<p class="hint">{{.Rework.Note}}</p></section>
+
+<section class="panel quality"><header><h2>Where do you overrule the recommendation?</h2><span class="count">{{.Taste.Finding}}</span></header>
+{{if .Taste.Topics}}<div class="scroll"><table><thead><tr><th>Topic</th><th class="n">Overruled</th>{{range .Taste.Weeks}}<th class="n">{{.}}</th>{{end}}<th></th></tr></thead>
+{{range .Taste.Topics}}<tr><td>{{.Name}}</td><td class="n">{{.Over}} of {{.Total}} ({{.Rate}}%)</td>{{range .Cells}}<td class="n" title="{{.Title}}">{{if .Level}}<i class="cell o{{.Level}}"></i>{{end}}</td>{{end}}<td>{{if .Hint}}<a href="{{.HintHref}}">Write this down as a rule</a>{{end}}</td></tr>
+{{end}}</table></div>
+{{else}}<p class="empty">No answered decisions with a recommendation in this window.</p>{{end}}</section>
+{{end}}{{end}}

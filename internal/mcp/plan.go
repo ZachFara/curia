@@ -159,7 +159,7 @@ func (t *tools) fileTasks(ctx context.Context, args json.RawMessage, now time.Ti
 			t.Log.Error("mcp: cairn file tasks", "err", err.Error())
 			return nil, &ToolError{Code: "tracker_failed", Message: "Creating the tasks in the Cairn project failed part way or entirely; some may exist there. Tell the owner and do not file them again."}
 		}
-		return fileTasksResult{Filed: len(pts), Tracker: "cairn", Instruction: "Filed in Cairn; Curia imports them on its next sync. Do not start work on them."}, nil
+		return fileTasksResult{Filed: len(pts), Tracker: "cairn", Instruction: "Filed in Cairn; Curia imports them on its next sync. Do not start work on them unless the owner asked you to in chat."}, nil
 	}
 	ids := make([]string, 0, len(pts))
 	for _, pt := range pts {
@@ -173,5 +173,5 @@ func (t *tools) fileTasks(ctx context.Context, args json.RawMessage, now time.Ti
 		}
 		ids = append(ids, stored.ID)
 	}
-	return fileTasksResult{Filed: len(ids), Tracker: "curia", Tasks: ids, Instruction: "Filed as backlog tasks. Do not start work on them: only the owner readies them."}, nil
+	return fileTasksResult{Filed: len(ids), Tracker: "curia", Tasks: ids, Instruction: "Filed as backlog tasks. Only the owner readies them; do not start them unless the owner asked you to in chat."}, nil
 }

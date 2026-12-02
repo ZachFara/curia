@@ -1,0 +1,27 @@
+{{define "tab-fun"}}{{with .Data}}
+<section class="panel fun"><header><h2>Which days did agents work this year?</h2><span class="count">last 365 days</span></header>
+<p class="hint">{{.Cal.Finding}}</p>
+<div class="cal-wrap"><svg class="cal" viewBox="0 -12 {{.Cal.Width}} {{.Cal.Height}}" role="img" aria-label="Agent hours per day for the last 365 days, darker is more">
+{{range .Cal.Months}}<text x="{{.X}}" y="-4" class="mo">{{.Label}}</text>{{end}}
+<text x="0" y="10" class="mo">Mon</text><text x="0" y="36" class="mo">Wed</text><text x="0" y="62" class="mo">Fri</text>
+{{range .Cal.Cells}}<a href="{{.Href}}"><rect x="{{.X}}" y="{{.Y}}" width="11" height="11" rx="2" class="l{{.Level}}"><title>{{.Title}}</title></rect></a>{{end}}</svg></div>
+<p class="key cal-key">Less <i class="sw l0"></i><i class="sw l1"></i><i class="sw l2"></i><i class="sw l3"></i><i class="sw l4"></i> More. Click a day to open the Audit page.</p>
+<p class="hint">{{.Cal.Note}}</p></section>
+
+<section class="panel fun"><header><h2>What did agents do while you were away?</h2><span class="count">{{len .Nights}} {{if eq (len .Nights) 1}}night{{else}}nights{{end}} with activity</span></header>
+{{range .Nights}}<div class="night"><h3>{{.Title}}</h3>
+<p class="nstats">{{.Sessions}} {{if eq .Sessions 1}}session{{else}}sessions{{end}}, {{.Agent}} of agent time{{if .Idle}} ({{.Idle}} of it waiting on you){{end}}; {{.Done}} tasks finished.{{if .WaitCount}} Waiting for you when it ended: {{range $i, $w := .Waiting}}{{if $i}}, {{end}}<a href="{{$w.Href}}">{{$w.Text}}</a>{{end}}{{if .More}} and {{.More}} more{{end}}.{{else}} Nothing was left waiting.{{end}}</p>
+{{if .Lanes}}{{$n := .}}{{range .Lanes}}<div class="rp-row"><a class="who" href="{{.Href}}">{{.Name}}</a><svg class="rp-lane" viewBox="0 0 {{$n.Cols}} 1" preserveAspectRatio="none" role="img" aria-label="{{.Name}}">{{range .Runs}}<rect class="r {{.Class}}" x="{{.S}}" y="0" width="{{.N}}" height="1"><title>{{.Title}}</title></rect>{{end}}</svg></div>{{end}}
+<div class="rp-row"><span></span><p class="axis"><span>{{index .Axis 0}}</span><span>{{index .Axis 1}}</span></p></div>{{end}}</div>
+{{else}}<p class="empty">No nights yet. Away periods and the hours from 00:00 to 07:00 show here once agents work in them.</p>{{end}}</section>
+
+<section class="panel fun"><header><h2>What was everyone doing at a given minute?</h2><span class="count">last 7 days</span></header>
+{{$day := $.Q.Get "day"}}<p class="legend">{{range .Replays}}{{if or (eq .Key $day) (and (not $day) .Today)}}<strong>{{.Label}}</strong>{{else}}<a href="{{.Href}}">{{.Label}}</a>{{end}}{{end}}</p>
+<p class="key">{{range .Legend}}{{if not .Zero}}<span><i class="sw k-{{.ID}}"></i>{{.Label}}</span>{{end}}{{end}}</p>
+{{range .Replays}}{{if or (eq .Key $day) (and (not $day) .Today)}}
+{{if .Lanes}}<div class="replay" data-m="{{.Start}}"><p class="rp-bar"><label>Time <input type="range" min="0" max="1439" value="{{.Start}}" aria-label="Minute of the day"></label> <output class="rp-time">{{.Clock}}</output></p>
+<div class="rp-floor"><i class="rp-cur"></i>{{range .Lanes}}<div class="rp-row"><a class="who" href="{{.Href}}">{{.Name}}</a><svg class="rp-lane" viewBox="0 0 1440 1" preserveAspectRatio="none" role="img" aria-label="{{.Name}}">{{range .Runs}}<rect class="r {{.Class}}" x="{{.S}}" y="0" width="{{.N}}" height="1" data-s="{{.S}}" data-n="{{.N}}" data-label="{{.Label}}"><title>{{.Title}}</title></rect>{{end}}</svg></div>{{end}}</div>
+{{if gt .Total (len .Lanes)}}<p class="hint">Showing the {{len .Lanes}} busiest of {{.Total}} sessions.</p>{{end}}
+<ul class="rp-now" aria-live="polite"></ul></div>
+{{else}}<p class="empty">No agent time on {{.Label}} (with this filter). Pick another day or widen the filter.</p>{{end}}{{end}}{{end}}</section>
+{{end}}{{end}}

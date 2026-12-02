@@ -32,6 +32,7 @@ var testNow = time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
 // fakeSource returns sessions, or err when it is set, and counts, or
 // countsErr when it is set.
 type fakeSource struct {
+	ended     []string // EndSession calls (the x key)
 	sessions  []model.Session
 	err       error
 	counts    map[string]model.OpenCount
@@ -382,23 +383,32 @@ func confirmY(t *testing.T, m tea.Model) tea.Model {
 	return p.m
 }
 
+// EndSession records the session x marked ended.
+func (f *fakeSource) EndSession(_ context.Context, id string) error {
+	f.ended = append(f.ended, id)
+	return nil
+}
+
 func TestKillRequiresConfirmation(t *testing.T) {
-	m, fake, _ := newTest(t, ModePopup, threeSessions()...)
+	m, fake, src := newTest(t, ModePopup, threeSessions()...)
 	m, _ = press(m, "down", "x")
-	if got := calls(fake, "KillPane"); len(got) != 0 {
+	if got := calls(fake, "RespawnPane"); len(got) != 0 {
 		t.Fatalf("x alone killed: %q", got)
 	}
 	if s := statusLine(m); !strings.Contains(s, "%5") || !strings.Contains(s, "y") {
 		t.Errorf("status line = %q, want a confirmation prompt naming %%5", s)
 	}
 	m, _ = press(m, "j") // any other key cancels, and does nothing else
-	if got := calls(fake, "KillPane"); len(got) != 0 {
+	if got := calls(fake, "RespawnPane"); len(got) != 0 {
 		t.Fatalf("x then j killed: %q", got)
 	}
 	m, _ = press(m, "x")
 	m = confirmY(t, m)
-	if got := calls(fake, "KillPane"); !slices.Equal(got, []string{"KillPane %5"}) {
+	if got := calls(fake, "RespawnPane"); !slices.Equal(got, []string{"RespawnPane %5 "}) {
 		t.Errorf("KillPane calls = %q, want [KillPane %%5]", got)
+	}
+	if len(src.ended) != 1 {
+		t.Errorf("sessions marked ended = %q, want the one in %%5", src.ended)
 	}
 	if _, ok := m.(Model); !ok {
 		t.Error("popup quit after killing")
@@ -412,7 +422,7 @@ func TestKillTargetsPaneChosenAtPrompt(t *testing.T) {
 	src.sessions = slices.Concat(threeSessions()[1:2], threeSessions()[:1], threeSessions()[2:])
 	m = refresh(t, m)
 	_ = confirmY(t, m)
-	if got := calls(fake, "KillPane"); !slices.Equal(got, []string{"KillPane %5"}) {
+	if got := calls(fake, "RespawnPane"); !slices.Equal(got, []string{"RespawnPane %5 "}) {
 		t.Errorf("KillPane calls = %q, want [KillPane %%5]", got)
 	}
 }
@@ -424,7 +434,7 @@ func TestKillWithoutPaneRefused(t *testing.T) {
 		t.Errorf("status line = %q, want not in tmux", s)
 	}
 	_, _ = press(m, "y")
-	if got := calls(fake, "KillPane"); len(got) != 0 {
+	if got := calls(fake, "RespawnPane"); len(got) != 0 {
 		t.Errorf("killed a session with no pane: %q", got)
 	}
 }
@@ -466,7 +476,7 @@ func TestFilterNarrowsRows(t *testing.T) {
 func TestFilterKeysAreText(t *testing.T) {
 	m, fake, _ := newTest(t, ModePopup, threeSessions()...)
 	m, cmd := press(m, "/", "q", "x", "j", "k")
-	if isQuit(cmd) || len(calls(fake, "KillPane")) != 0 {
+	if isQuit(cmd) || len(calls(fake, "RespawnPane")) != 0 {
 		t.Fatal("keys typed into the filter acted as commands")
 	}
 	if s := statusLine(m); !strings.Contains(s, "/qxjk") {
@@ -662,13 +672,13 @@ func TestFastTypedKeysEachCount(t *testing.T) {
 	m, fake, _ := newTest(t, ModePopup, threeSessions()...)
 	m, _ = m.Update(key("jj"))
 	m, _ = m.Update(key("kx")) // the k moves, the x opens the kill prompt
-	if s := statusLine(m); !strings.Contains(s, "kill pane %5?") {
+	if s := statusLine(m); !strings.Contains(s, "stop Claude in pane %5?") {
 		t.Errorf("status line = %q, want the kill prompt after jjkx", s)
 	}
 	// A y typed into a read of several keys no longer kills (D-3): the kill
 	// is behind the shared confirm gate, as pause is.
 	_, _ = m.Update(key("yy"))
-	if got := calls(fake, "KillPane"); len(got) != 0 {
+	if got := calls(fake, "RespawnPane"); len(got) != 0 {
 		t.Errorf("KillPane calls = %q, want none for a y in a burst", got)
 	}
 	m, _, _ = newTest(t, ModePopup, threeSessions()...)
@@ -685,7 +695,7 @@ func TestPasteIsNotACommand(t *testing.T) {
 	m, fake, _ := newTest(t, ModePopup, threeSessions()...)
 	paste := func(s string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s), Paste: true} }
 	m, _ = m.Update(paste("jxy"))
-	if _, cmd := m.Update(paste("q")); isQuit(cmd) || len(calls(fake, "KillPane")) != 0 {
+	if _, cmd := m.Update(paste("q")); isQuit(cmd) || len(calls(fake, "RespawnPane")) != 0 {
 		t.Error("pasted text acted as commands")
 	}
 	m, _ = press(m, "/")
@@ -715,7 +725,7 @@ func TestStaleRowNotJumpableOrKillable(t *testing.T) {
 		t.Errorf("x on a stale row: status %q, want pane gone", s)
 	}
 	_, _ = press(m, "y")
-	if got := slices.Concat(calls(fake, "SwitchTo"), calls(fake, "KillPane")); len(got) != 0 {
+	if got := slices.Concat(calls(fake, "SwitchTo"), calls(fake, "RespawnPane")); len(got) != 0 {
 		t.Errorf("tmux calls on a stale row = %q, want none", got)
 	}
 }
@@ -1316,6 +1326,20 @@ func TestTaskColumnShowsIdAndTitle(t *testing.T) {
 	}
 }
 
+// A dropped or done task labels no session: neither its own (kept id) nor
+// those in its old folder (T-82's "worktree" was the whole projects folder).
+func TestTaskColumnHidesFinishedTasks(t *testing.T) {
+	s := threeSessions()
+	s[0].TaskID = "T-82"
+	s[1].Cwd = "/projects/life-log"
+	tasks := map[string]model.Task{"T-82": {ID: "T-82", Title: "old batch", Status: model.TaskDropped, Worktree: "/projects"}}
+	m := refresh(t, New(&fakeSource{sessions: s, tasks: tasks}, &tmux.Fake{}, config.Default(), func() time.Time { return testNow }, ModePopup))
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 200, Height: 20})
+	if view := m.View(); strings.Contains(view, "T-82") {
+		t.Errorf("a dropped task still labels a session:\n%s", view)
+	}
+}
+
 // widthSessions are two sessions with a known task, in source order.
 func widthSessions() []model.Session {
 	s := threeSessions()[:2]
@@ -1533,14 +1557,14 @@ func TestKillRefusedOnGroupRow(t *testing.T) {
 		t.Errorf("status line = %q, want the refusal", s)
 	}
 	_, _ = press(m, "y")
-	if got := calls(fake, "KillPane"); len(got) != 0 {
+	if got := calls(fake, "RespawnPane"); len(got) != 0 {
 		t.Errorf("killed from a group row: %q", got)
 	}
 	// Expanded, x on a teammate asks for that pane.
 	m, fake, _ = newTeamTest(t, ModePopup)
 	m, _ = press(m, " ", "j", "x")
 	_ = confirmY(t, m)
-	if got := calls(fake, "KillPane"); !slices.Equal(got, []string{"KillPane %11"}) {
+	if got := calls(fake, "RespawnPane"); !slices.Equal(got, []string{"RespawnPane %11 "}) {
 		t.Errorf("KillPane calls = %q, want alpha's pane", got)
 	}
 }
@@ -2517,7 +2541,7 @@ func TestKillAndJumpRefuseOtherServer(t *testing.T) {
 	m = selectID(t, m, "b")
 	m, _ = press(m, "x", "y")
 	m, cmd := press(m, "enter")
-	if got := append(calls(fake, "KillPane"), calls(fake, "SwitchTo")...); len(got) != 0 {
+	if got := append(calls(fake, "RespawnPane"), calls(fake, "SwitchTo")...); len(got) != 0 {
 		t.Errorf("tmux calls %q for a session on another server", got)
 	}
 	if cmd != nil && isQuit(cmd) {
@@ -2529,7 +2553,7 @@ func TestKillAndJumpRefuseOtherServer(t *testing.T) {
 	m = selectID(t, m, "a")
 	m, _ = press(m, "x")
 	_ = confirmY(t, m)
-	if got := calls(fake, "KillPane"); !slices.Equal(got, []string{"KillPane %3"}) {
+	if got := calls(fake, "RespawnPane"); !slices.Equal(got, []string{"RespawnPane %3 "}) {
 		t.Errorf("this server's session: kill calls %q", got)
 	}
 }
@@ -3548,8 +3572,8 @@ func TestPauseNoticeBusyOffersNoP(t *testing.T) {
 func TestSpaceExpandsSessionSubagents(t *testing.T) {
 	m, _, src := newTest(t, ModePopup, threeSessions()...)
 	src.subagents = map[string][]model.Subagent{"a": {
-		{Key: "k1", AgentType: "Explore", Description: "find the store", Running: true, StartedAt: testNow.Add(-90 * time.Second)},
 		{Key: "k2", AgentType: "general-purpose", Description: "write tests", StartedAt: testNow.Add(-10 * time.Minute), EndedAt: testNow.Add(-2 * time.Minute)},
+		{Key: "k1", AgentType: "Explore", Description: "find the store", Running: true, StartedAt: testNow.Add(-90 * time.Second), SubagentStats: model.SubagentStats{LastTool: "Grep"}},
 	}}
 	m = refresh(t, m)
 	if rows := bodyLines(m); len(rows) != 3 {
@@ -3560,12 +3584,15 @@ func TestSpaceExpandsSessionSubagents(t *testing.T) {
 	if len(rows) != 5 {
 		t.Fatalf("expanded rows = %q, want the session, its two sub-agents and two more sessions", rows)
 	}
-	for i, want := range [][]string{{"Explore", "find the store", "1m"}, {"general-purpose", "write tests", "8m"}} {
+	for i, want := range [][]string{{"find the store", "Grep", "1m"}, {"write tests", "8m"}} {
 		for _, w := range want {
 			if !strings.Contains(rows[i+1], w) {
 				t.Errorf("sub-agent row %q lacks %q", rows[i+1], w)
 			}
 		}
+	}
+	if strings.Contains(rows[1], "general-p") {
+		t.Errorf("name column %q shows the type, want the description", rows[1])
 	}
 	m, _ = press(m, "j", " ") // on a sub-agent row, Space collapses
 	if rows := bodyLines(m); len(rows) != 3 {

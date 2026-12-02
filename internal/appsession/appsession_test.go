@@ -164,3 +164,12 @@ func TestMCPConfigMustBeAbsolute(t *testing.T) {
 		t.Fatal("relative MCPConfig accepted")
 	}
 }
+
+func TestArgsFork(t *testing.T) {
+	got := strings.Join(args("haiku", "new1", Options{ForkFrom: "old1"}), " ")
+	for _, want := range []string{"--resume old1", "--fork-session", "--session-id new1", "--model haiku"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("args lack %q: %s", want, got)
+		}
+	}
+}

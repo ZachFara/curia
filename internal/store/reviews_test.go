@@ -112,6 +112,7 @@ var mergedClose = store.ReviewClose{
 }
 
 func TestMigrationAddsReviewsAndPushes(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	open(t, path)
 	db := rawDB(t, path)
@@ -154,6 +155,7 @@ func TestMigrationAddsReviewsAndPushes(t *testing.T) {
 // The constraints of migration 0005, which no later task can change, on
 // the pinned driver (the plan checked them with the system sqlite3).
 func TestReviewMigrationConstraints(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	open(t, path)
 	db := rawDB(t, path)
@@ -283,6 +285,7 @@ VALUES ('M-' || (SELECT COALESCE(MAX(n), 0) + 1 FROM messages), 'Use the v2 endp
 }
 
 func TestMigrationOnPlan3Database(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	const at = "2026-11-13T14:00:05.000000000Z"
 	db := plan3Database(t, path, at)
@@ -362,6 +365,7 @@ func assertPlan3Runs(t *testing.T, db *sql.DB, at string) {
 }
 
 func TestSessionSocketRoundTrip(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -400,6 +404,7 @@ func TestSessionSocketRoundTrip(t *testing.T) {
 }
 
 func TestOldUpsertKeepsSocket(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	upsert(t, s, model.Session{ID: "lead", Agent: "claude", State: model.StateWorking, Socket: "/tmp/tmux-501/work"})
@@ -432,6 +437,7 @@ func endReasonOf(t *testing.T, path, id string) (string, bool) {
 
 // Ruling 117: an ended session keeps why it ended.
 func TestSessionEndReasonRoundTrip(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -462,6 +468,7 @@ func TestSessionEndReasonRoundTrip(t *testing.T) {
 }
 
 func TestOldUpsertKeepsEndReason(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	upsert(t, s, model.Session{ID: "lead", Agent: "claude", State: model.StateEnded, EndReason: "other"})
@@ -480,6 +487,7 @@ func TestOldUpsertKeepsEndReason(t *testing.T) {
 // and the state machine keeps every other field) loses its end reason, as
 // does one marked stale; ending others in a pane records none.
 func TestSessionEndReasonClearedOnResume(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -512,6 +520,7 @@ func TestSessionEndReasonClearedOnResume(t *testing.T) {
 // The reason comes from a hook payload: 1 to 64 bytes of [a-z0-9_] are kept,
 // anything else is stored as other.
 func TestSessionEndReasonNormalized(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	for i, c := range []struct{ in, want string }{
@@ -543,6 +552,7 @@ func TestSessionEndReasonNormalized(t *testing.T) {
 }
 
 func TestCompleteTaskOpensThenUpdates(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	createTask(t, s, newTask("Fix the auth refresh"))
@@ -579,6 +589,7 @@ func TestCompleteTaskOpensThenUpdates(t *testing.T) {
 }
 
 func TestCompleteTaskAfterCloseOpensNew(t *testing.T) {
+	t.Parallel()
 	for _, c := range []store.ReviewClose{
 		{Status: model.ReviewChanges, Notes: "Add a test for the retry.", Via: model.AnsweredPopup},
 		{Status: model.ReviewApproved, How: model.ApprovePR, PRURL: "https://github.com/o/r/pull/9", Via: model.AnsweredCLI},
@@ -601,6 +612,7 @@ func TestCompleteTaskAfterCloseOpensNew(t *testing.T) {
 }
 
 func TestCompleteTaskNeedsLiveTask(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	dropped := newTask("Abandoned")
@@ -619,6 +631,7 @@ func TestCompleteTaskNeedsLiveTask(t *testing.T) {
 
 // A bad tests status is refused by the table and stores nothing.
 func TestReviewCompleteRejectsUnknownTestsStatus(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	createTask(t, s, newTask("Fix"))
@@ -726,6 +739,7 @@ func TestConcurrentCompletesDistinctIDs(t *testing.T) {
 }
 
 func TestReviewRoundTrip(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	est := time.FixedZone("EST", -5*3600)
@@ -772,6 +786,7 @@ func TestReviewRoundTrip(t *testing.T) {
 }
 
 func TestCloseReviewTable(t *testing.T) {
+	t.Parallel()
 	now := reviewT0.Add(time.Hour + 3)
 	everything := func(st model.ReviewStatus, how model.ApproveHow, via model.AnsweredVia) store.ReviewClose {
 		return store.ReviewClose{
@@ -832,6 +847,7 @@ func TestCloseReviewTable(t *testing.T) {
 }
 
 func TestCloseReviewTwiceIsRefused(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	r := reviewFor(t, s, "Merge me")
@@ -918,6 +934,7 @@ func taskTicket(t *testing.T, s *store.Store, question string, mode model.Mode, 
 }
 
 func TestApproveExpiresTaskAssumptions(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -978,6 +995,7 @@ func TestApproveExpiresTaskAssumptions(t *testing.T) {
 
 // When the expiry fails, the approval is rolled back with it.
 func TestReviewApproveRollsBackWithItsExpiry(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	r := reviewFor(t, s, "Fix")
@@ -994,6 +1012,7 @@ BEGIN SELECT RAISE(ABORT, 'forced failure'); END`)
 }
 
 func TestChangesRequestedExpiresNothing(t *testing.T) {
+	t.Parallel()
 	for _, c := range []store.ReviewClose{
 		{Status: model.ReviewChanges, Notes: "Add a test.", Via: model.AnsweredPopup},
 		{Status: model.ReviewDropped, Via: model.AnsweredPopup},
@@ -1011,6 +1030,7 @@ func TestChangesRequestedExpiresNothing(t *testing.T) {
 }
 
 func TestDropSetsTaskDropped(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	r := reviewFor(t, s, "Drop me")
@@ -1039,6 +1059,7 @@ BEGIN SELECT RAISE(ABORT, 'forced failure'); END`)
 }
 
 func TestLatestReviewsIsNewestPerTask(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	now := reviewT0.Add(time.Minute)
@@ -1061,6 +1082,7 @@ func TestLatestReviewsIsNewestPerTask(t *testing.T) {
 }
 
 func TestPendingReviewsSkipsDroppedTasks(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -1082,6 +1104,7 @@ func TestPendingReviewsSkipsDroppedTasks(t *testing.T) {
 }
 
 func TestListReviewsFilters(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	now := reviewT0.Add(time.Minute)
@@ -1130,6 +1153,7 @@ func TestListReviewsFilters(t *testing.T) {
 }
 
 func TestTaskDecisionsByTask(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	d1 := taskTicket(t, s, "First of T-1?", model.ModeBlocking, "T-1", t0)
@@ -1156,6 +1180,7 @@ func TestTaskDecisionsByTask(t *testing.T) {
 }
 
 func TestTaskRun(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -1204,6 +1229,7 @@ func TestTaskRun(t *testing.T) {
 // Every list and count of reviews, and the task reads, use an index: no
 // statement scans a table, and each reads through one of the indexes named.
 func TestReviewQueriesUseIndexes(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	open(t, path)
 	db := rawDB(t, path)
@@ -1252,6 +1278,7 @@ func TestReviewQueriesUseIndexes(t *testing.T) {
 // release clears only its own, and a change request or a drop that asks is
 // refused while it stands.
 func TestClaimReviewIntent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := open(t, dbPath(t))
 	r := reviewFor(t, s, "Claim me")
@@ -1337,6 +1364,7 @@ func claimRetakeAndClose(t *testing.T, s *store.Store, r model.Review, in, other
 // TestDropWithoutHoldIgnoresIntent: a close that gives no hold (zero) does
 // not look at an intent.
 func TestDropWithoutHoldIgnoresIntent(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	r := reviewFor(t, s, "Drop me")
 	if _, err := s.ClaimReviewIntent(context.Background(), r.ID, store.ReviewIntent{How: model.ApproveMerge, Head: "h"}, reviewT0, time.Hour); err != nil {
@@ -1351,6 +1379,7 @@ func TestDropWithoutHoldIgnoresIntent(t *testing.T) {
 // puts that intent back exactly when its approval fails; it changes only its
 // own claim, and with no earlier intent it clears its own.
 func TestRestoreReviewIntent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := open(t, dbPath(t))
 	r := reviewFor(t, s, "Restore me")

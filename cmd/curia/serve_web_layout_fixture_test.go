@@ -98,7 +98,7 @@ func TestWriteLayoutFixtures(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeVendor(t, root)
-	for _, n := range []string{"web.css", "code.css", "app.js", "timeline.css", "overview.css", "charts.css"} {
+	for _, n := range []string{"web.css", "themes.css", "code.css", "app.js", "timeline.css", "overview.css", "charts.css"} {
 		if b, err := servewebFiles.ReadFile("webtmpl/" + n); err == nil {
 			if err := root.WriteFile("static/"+n, b, 0o600); err != nil {
 				t.Fatal(err)

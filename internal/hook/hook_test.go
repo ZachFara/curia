@@ -58,7 +58,7 @@ func TestParseFixtures(t *testing.T) {
 		with(model.SessionStart, func(e *model.Event) { e.Model, e.Source = "claude-haiku-5-5", "startup" }),
 		with(model.UserPromptSubmit, func(e *model.Event) { e.Prompt = "Fix the login bug" }),
 		with(model.PreToolUse, func(e *model.Event) { e.ToolName, e.ToolTarget = "Edit", "src/api.ts" }),
-		with(model.PostToolUse, func(e *model.Event) { e.ToolName, e.ToolTarget = "Grep", "func Parse" }),
+		with(model.PostToolUse, func(e *model.Event) { e.ToolName, e.ToolTarget, e.ToolSummary = "Grep", "func Parse", "internal" }),
 		with(model.Notification, func(e *model.Event) {
 			e.Message, e.NotificationType = "Claude needs your permission to use Bash", "permission_prompt"
 		}),

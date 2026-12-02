@@ -37,10 +37,13 @@ func LoadViews(path string) (Views, error) {
 		return Views{}, fmt.Errorf("read views: %w", err)
 	}
 	var first error
+	seen := map[string]bool{}
 	vs.Saved = slices.DeleteFunc(vs.Saved, func(v View) bool {
-		e := v.validate()
-		if e == nil && vs.isBuiltin(v.Name) {
-			e = fmt.Errorf("view %q is a built-in name", v.Name)
+		e := v.validate() // a saved view under a built-in's name is that built-in's edits
+		if k := strings.ToLower(v.Name); e == nil && seen[k] {
+			e = fmt.Errorf("view %q is saved twice", v.Name)
+		} else {
+			seen[k] = true
 		}
 		if e != nil && first == nil {
 			first = e
@@ -73,8 +76,25 @@ func (vs Views) isBuiltin(name string) bool {
 	return slices.ContainsFunc(BuiltinViews(), func(v View) bool { return strings.EqualFold(v.Name, name) })
 }
 
-// All are the built-in views, then the saved ones.
-func (vs Views) All() []View { return append(BuiltinViews(), vs.Saved...) }
+// All are the built-in views, each replaced by its edited version when one is saved
+// under its name, then the other saved views.
+func (vs Views) All() []View {
+	out := BuiltinViews()
+	for i, b := range out {
+		if j := slices.IndexFunc(vs.Saved, func(v View) bool { return strings.EqualFold(v.Name, b.Name) }); j >= 0 {
+			out[i] = vs.Saved[j]
+		}
+	}
+	for _, v := range vs.Saved {
+		if !vs.isBuiltin(v.Name) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// Edited reports whether name is a built-in view with saved edits.
+func (vs Views) Edited(name string) bool { return vs.isBuiltin(name) && vs.savedIndex(name) >= 0 }
 
 // Find is the view a name or an old ?view= key means.
 func (vs Views) Find(name string) (View, bool) {
@@ -186,7 +206,7 @@ func (v *View) edit(op, path, arg string) error {
 	}
 	n := &(*list)[i]
 	switch op {
-	case "open", "hide", "rename", "color", "delete":
+	case "open", "hide", "nopie", "rename", "color", "delete":
 		return n.change(op, arg, list, i)
 	case "up", "down":
 		j := i - 1
@@ -211,8 +231,13 @@ func (n *ViewNode) change(op, arg string, list *[]ViewNode, i int) error {
 			return errors.New("only a group opens")
 		}
 		n.Open = !n.Open
+		if !n.Open { // closing a group puts its states back in the pie
+			clearNoPie(n.Kids)
+		}
 	case "hide":
 		n.Hidden = !n.Hidden
+	case "nopie":
+		n.NoPie = !n.NoPie
 	case "rename":
 		name, err := CleanName(arg)
 		if err != nil || !n.Group {
@@ -231,6 +256,13 @@ func (n *ViewNode) change(op, arg string, list *[]ViewNode, i int) error {
 		*list = slices.Replace(*list, i, i+1, n.Kids...)
 	}
 	return nil
+}
+
+func clearNoPie(ns []ViewNode) {
+	for i := range ns {
+		ns[i].NoPie = false
+		clearNoPie(ns[i].Kids)
+	}
 }
 
 func cmpErr(err error, msg string) error {
@@ -309,8 +341,9 @@ func cmpOr(s, def string) string {
 }
 
 // Apply does one menu command on the view named cur and returns the name of
-// the view to show afterwards. A built-in view is copied first ("Simple
-// copy"); the file is not written here.
+// the view to show afterwards. An edit to a built-in view is saved under the
+// built-in's own name (never as a copy: the owner, 2026-12-01); Delete then
+// resets it. The file is not written here.
 func (vs *Views) Apply(cur, op, path, arg string, known []string) (string, error) {
 	switch op {
 	case "use":
@@ -339,14 +372,13 @@ func (vs *Views) Apply(cur, op, path, arg string, known []string) (string, error
 	if err := v.Edit(op, path, arg); err != nil {
 		return "", err
 	}
-	if vs.isBuiltin(v.Name) {
-		v.Name = vs.uniqueName(v.Name + " copy")
+	if i := vs.savedIndex(v.Name); i >= 0 {
+		vs.Saved[i] = v
+	} else {
 		if len(vs.Saved) >= maxViews {
 			return "", fmt.Errorf("at most %d saved views", maxViews)
 		}
-		vs.Saved = append(vs.Saved, v)
-	} else {
-		vs.Saved[vs.savedIndex(v.Name)] = v
+		vs.Saved = append(vs.Saved, v) // a built-in's first edit
 	}
 	vs.Current = v.Name
 	return v.Name, nil
@@ -367,14 +399,6 @@ func (vs Views) UnusedCopies(cur string) []string {
 
 func (vs Views) savedIndex(name string) int {
 	return slices.IndexFunc(vs.Saved, func(v View) bool { return v.Name == name })
-}
-
-func (vs Views) uniqueName(base string) string {
-	name := base
-	for k := 2; vs.hasName(name); k++ {
-		name = base + " " + strconv.Itoa(k)
-	}
-	return name
 }
 
 func (vs Views) hasName(name string) bool {
@@ -426,9 +450,12 @@ func (vs *Views) remove(cur string) (string, error) {
 	if i < 0 {
 		return "", errors.New("a built-in view cannot be deleted")
 	}
-	vs.Saved = slices.Delete(vs.Saved, i, i+1)
-	if vs.Current == cur {
-		vs.Current = "Simple"
+	next := cur // an edited built-in is reset and stays shown
+	if !vs.isBuiltin(cur) {
+		names := vs.Names()
+		next = names[slices.Index(names, cur)-1] // the view above it in the menu
 	}
-	return "Simple", nil
+	vs.Saved = slices.Delete(vs.Saved, i, i+1)
+	vs.Current = next
+	return next, nil
 }

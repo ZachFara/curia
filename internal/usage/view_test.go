@@ -82,11 +82,11 @@ func TestEditAndRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "views.json")
 	known := KnownStates([]string{"containers"})
 	vs := Views{}
-	name, err := vs.Apply("Simple", "newgroup", "", "Slow things", known) // a built-in is copied first
-	if err != nil || name != "Simple copy" || len(vs.Saved) != 1 {
+	name, err := vs.Apply("Simple", "newgroup", "", "Slow things", known) // a built-in is edited in place, never copied
+	if err != nil || name != "Simple" || len(vs.Saved) != 1 {
 		t.Fatalf("newgroup: %q %v %v", name, err, vs.Saved)
 	}
-	for _, s := range [][3]string{{"move", "0.7", "g-slowthings"}, {"color", "7", "#112233"}, {"up", "7", ""}} { // other work into the new group (node 7, after Other at 6)
+	for _, s := range [][3]string{{"move", "0.8", "g-slowthings"}, {"color", "7", "#112233"}, {"up", "7", ""}} { // other work into the new group (node 8, after driving)
 		if _, err = vs.Apply(name, s[0], s[1], s[2], known); err != nil {
 			t.Fatalf("%v: %v", s, err)
 		}
@@ -95,10 +95,10 @@ func TestEditAndRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	back, err := LoadViews(path)
-	if err != nil || len(back.Saved) != 1 || back.Current != "Simple copy" {
+	if err != nil || len(back.Saved) != 1 || back.Current != "Simple" {
 		t.Fatalf("round trip: %v %+v", err, back)
 	}
-	got, _ := back.Find("Simple copy")
+	got, _ := back.Find("Simple")
 	if g, ok := got.Node("6"); !ok || g.ID != "g-slowthings" || len(g.Kids) != 1 || g.Kids[0].ID != "other" {
 		t.Errorf("other did not move into the new group: %+v", g)
 	}
@@ -109,11 +109,32 @@ func TestEditAndRoundTrip(t *testing.T) {
 
 func TestDeleteView(t *testing.T) {
 	vs := Views{Current: "x copy", Saved: []View{{Name: "x copy", Nodes: []ViewNode{{ID: "idle"}}}}}
-	if _, err := vs.Apply("x copy", "deleteview", "", "", nil); err != nil || len(vs.Saved) != 0 || vs.Current != "Simple" {
+	if _, err := vs.Apply("x copy", "deleteview", "", "", nil); err != nil || len(vs.Saved) != 0 || vs.Current != "Everything" { // the view above it
 		t.Errorf("delete: %v %+v", err, vs)
 	}
 	if _, err := vs.Apply("Simple", "deleteview", "", "", nil); err == nil {
 		t.Error("a built-in view cannot be deleted")
+	}
+	// Deleting a later saved view goes to the one above it in the menu.
+	vs = Views{Current: "Simple copy 4", Saved: []View{{Name: "Simple copy", Nodes: []ViewNode{{ID: "idle"}}}, {Name: "Simple copy 4", Nodes: []ViewNode{{ID: "idle"}}}}}
+	if shown, err := vs.Apply("Simple copy 4", "deleteview", "", "", nil); err != nil || shown != "Simple copy" || vs.Current != "Simple copy" || len(vs.Saved) != 1 {
+		t.Errorf("delete the second copy: %q %v %+v", shown, err, vs)
+	}
+}
+
+// The owner, 2026-12-01: edits never make copies. A built-in is edited in place and Reset (deleteview) puts it back.
+func TestEditBuiltinInPlace(t *testing.T) {
+	vs := Views{}
+	for range 3 {
+		if _, err := vs.Apply("Simple", "hide", "1", "", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(vs.Saved) != 1 || vs.Saved[0].Name != "Simple" || !vs.Edited("Simple") || len(vs.All()) != len(BuiltinViews()) {
+		t.Fatalf("three edits of a built-in: %+v", vs.Saved)
+	}
+	if shown, err := vs.Apply("Simple", "deleteview", "", "", nil); err != nil || shown != "Simple" || len(vs.Saved) != 0 || vs.Edited("Simple") {
+		t.Errorf("reset: %q %v %+v", shown, err, vs)
 	}
 	if _, err := vs.Apply("Simple", "rename", "1", "Nope", nil); err == nil {
 		t.Error("a leaf cannot be renamed")
@@ -122,11 +143,86 @@ func TestDeleteView(t *testing.T) {
 
 func TestLoadDropsBadViews(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "views.json")
-	if err := SaveViews(path, Views{Saved: []View{{Name: "Simple"}, {Name: "ok", Nodes: []ViewNode{{ID: "idle"}}}, {Name: "bad", Nodes: []ViewNode{{ID: "Bad Id"}}}}}); err != nil {
+	if err := SaveViews(path, Views{Saved: []View{{Name: "ok", Nodes: []ViewNode{{ID: "idle"}}}, {Name: "OK", Nodes: []ViewNode{{ID: "idle"}}}, {Name: "bad", Nodes: []ViewNode{{ID: "Bad Id"}}}}}); err != nil {
 		t.Fatal(err)
 	}
 	vs, err := LoadViews(path)
 	if err == nil || len(vs.Saved) != 1 || vs.Saved[0].Name != "ok" {
 		t.Errorf("got %v %+v", err, vs.Saved)
+	}
+}
+
+// Closing a group puts its states back in the pie (the owner, 2026-12-01): a state left out while its group was open
+// counts again once the group closes, both for an older file (ignored while closed) and through the open command (cleared).
+func TestClosingAGroupPutsItsStatesBack(t *testing.T) {
+	vs := Views{}
+	for _, c := range [][2]string{{"open", "3"}, {"nopie", "3.3"}} { // open Waiting on you, leave turn ended out
+		if _, err := vs.Apply("Simple", c[0], c[1], "", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v, _ := vs.Find("Simple")
+	if !v.Resolve().PieOff["wait-turn"] {
+		t.Fatal("turn ended is not left out while its group is open")
+	}
+	stale := v
+	stale.Nodes = cloneNodes(v.Nodes)
+	stale.Nodes[3].Open = false // an older file: closed, the child's flag still set
+	if stale.Resolve().PieOff["wait-turn"] {
+		t.Error("a closed group still leaves its state out")
+	}
+	if _, err := vs.Apply("Simple", "open", "3", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	v, _ = vs.Find("Simple")
+	if v.Nodes[3].Kids[3].NoPie || v.Resolve().PieOff["wait-turn"] {
+		t.Errorf("closing did not clear it: %+v", v.Nodes[3].Kids[3])
+	}
+}
+
+// 2026-12-01: most of "other" was shell commands behind a cd/export step, shell reads and edits,
+// screen driving and polling loops. Each now has its class.
+func TestShellCommandsAreClassified(t *testing.T) {
+	r, err := NewActivityRules(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ tool, cmd, want string }{
+		{"Bash", "cd /r && export PATH=/x:$PATH && go install ./cmd/curia", ClassBuilding},
+		{"Bash", "cd /r && go test ./...", ClassTesting},
+		{"Bash", "cd /r && git commit -m 'x'", ClassGit},
+		{"Bash", "sed -n 1,20p a.go", ClassReading},
+		{"Bash", "cd /r && grep -n foo a.go", ClassReading},
+		{"Bash", "sed -i '' 's/a/b/' a.go", ClassCoding},
+		{"Bash", "cat > a.txt <<'EOF'", ClassCoding},
+		{"Bash", "screencapture -x out.png", ClassDriving},
+		{"Bash", "swift $S/click.swift 41 331 && osascript -e 'delay 4'", ClassDriving},
+		{"mcp__claude-in-chrome__computer", "", ClassDriving},
+		{"Bash", "for i in 1 2 3; do curl -s x; sleep 5; done", ClassLooping},
+		{"Bash", "until [ -f done ]; do sleep 2; done", ClassLooping},
+		{"Bash", "sleep 30", ClassLooping},
+		{"Bash", "python3 - <<'EOF'", ClassOther},
+		{"Bash", "category=x echo hi", ClassOther},
+	} {
+		if got := r.Class(c.tool, c.cmd); got != c.want {
+			t.Errorf("%s %q = %q, want %q", c.tool, c.cmd, got, c.want)
+		}
+	}
+}
+
+// A saved view made before a state existed gets it in its built-in group, after the state before it, not in "Other".
+func TestNewStatesJoinTheirGroup(t *testing.T) {
+	old := builtin("Mine", true, true, true)
+	old.Nodes[0].Kids = slices.DeleteFunc(old.Nodes[0].Kids, func(n ViewNode) bool { return n.ID == "driving" })
+	old.Nodes[3].Kids = slices.DeleteFunc(old.Nodes[3].Kids, func(n ViewNode) bool { return n.ID == "wait-away" })
+	v := old.Effective(KnownStates(nil))
+	if g, _ := v.Node("0.7"); g.ID != "driving" {
+		t.Errorf("working kid 7 = %q, want driving", g.ID)
+	}
+	if g, _ := v.Node("3.4"); g.ID != "wait-away" {
+		t.Errorf("waiting kid 4 = %q, want wait-away", g.ID)
+	}
+	if slices.ContainsFunc(v.Nodes, func(n ViewNode) bool { return n.ID == otherGroup }) {
+		t.Error("a built-in state went to Other")
 	}
 }

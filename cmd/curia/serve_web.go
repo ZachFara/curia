@@ -105,6 +105,7 @@ type serveWeb struct {
 	ptyWG    sync.WaitGroup
 	ptyN     map[string]int // open terminals by device
 	ptyStart webPTYStart
+	ptyShell webPTYShell
 	heatSrc  webHeat
 }
 
@@ -112,7 +113,7 @@ func servewebNew(o servewebOpts) *serveWeb {
 	w := &serveWeb{
 		servewebOpts: o, lim: servewebNewLimiter(servewebMaxFailures), wlim: servewebNewLimiter(servewebMaxWrites), rlim: servewebNewLimiter(servewebMaxReads),
 		reg: webScreens, beat: 5 * time.Second, sessions: map[[32]byte]servewebSession{}, held: map[string]webHeldAction{},
-		ptyN: map[string]int{}, ptyStart: webPTYTmux,
+		ptyN: map[string]int{}, ptyStart: webPTYTmux, ptyShell: webPTYLoginShell,
 	}
 	w.ptyCtx, w.ptyStop = context.WithCancel(context.Background())
 	if u, err := url.Parse(o.PublicURL); err == nil {

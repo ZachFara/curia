@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ZachFara/curia/internal/config"
@@ -29,11 +30,20 @@ const (
 	ClassGit         = "git"
 	ClassThinking    = "thinking"
 	ClassResearching = "researching"
+	ClassDriving     = "driving the app"   // screenshots, clicks, AppleScript, browser control
+	ClassLooping     = "waiting in a loop" // a shell for/while/until loop or sleep: polling
 	ClassOther       = "other"
+	// ClassIdle is the wait after a finished turn, up to IdleCap: the agent is
+	// done and nobody is blocked, so it is not agent time and not "waiting on me".
+	ClassIdle = "idle"
 )
 
 // ActivityClasses lists the classes in report order.
-var ActivityClasses = []string{ClassCoding, ClassReading, ClassTesting, ClassBuilding, ClassCI, ClassGit, ClassThinking, ClassResearching, ClassWaitingMe, ClassWaitingTask, ClassOther}
+var ActivityClasses = []string{ClassCoding, ClassReading, ClassTesting, ClassBuilding, ClassCI, ClassGit, ClassThinking, ClassResearching, ClassDriving, ClassWaitingMe, ClassWaitingTask, ClassLooping, ClassOther, ClassIdle}
+
+// shellLead is what may come before the command a rule names: cd or export steps and VAR=value
+// prefixes ("cd repo && go install" is building). 2026-12-01: these hid most of "other".
+const shellLead = `^\s*((cd|pushd|export)\s+[^;&|]*?\s*(&&|;)\s*|[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*`
 
 const (
 	maxActivityRules   = 64  // user rules
@@ -48,8 +58,16 @@ type activityRule struct {
 	bashOnlyCm bool           // cmd is tested only against Bash commands
 }
 
-// ActivityRules is a compiled, ordered rules table.
-type ActivityRules struct{ rules []activityRule }
+// ActivityRules is a compiled, ordered rules table. memo caches Class by tool
+// and command (the regexps are the cost, and every chart tab classifies the
+// same events); it is dropped when it grows past maxClassMemo.
+type ActivityRules struct {
+	rules []activityRule
+	mu    sync.Mutex
+	memo  map[[2]string]string
+}
+
+const maxClassMemo = 20000
 
 // defaultActivityRules are the spec's defaults, in match order: CI before
 // git (gh), a command that starts with git before testing (so a commit
@@ -63,8 +81,13 @@ var defaultActivityRules = []config.ActivityRule{
 	{Class: ClassCI, Match: `\bgh (run watch|pr checks\b.*--watch)`},
 	{Class: ClassGit, Match: `^\s*(git|gh) `},
 	{Class: ClassTesting, Match: `\b(go test|npm (run )?test|pytest|make (test|check)[\w-]*)\b`},
-	{Class: ClassBuilding, Match: `\b(go build|npm run build|make|docker build)\b`},
+	{Class: ClassBuilding, Match: `\b(go (build|install|vet)|npm run build|make|docker build|swiftc|gofumpt|golangci-lint|staticcheck)\b`},
 	{Class: ClassGit, Match: `(^|&&|;|\|)\s*(git|gh) `},
+	{Class: ClassDriving, Tool: `(?i)^mcp__.*(claude-in-chrome|computer-use|computer_|Claude_Browser).*$`},
+	{Class: ClassDriving, Match: shellLead + `(screencapture|osascript|cliclick)\b|\bswift\s+\S*(click|move|scroll|drag|key)\w*\.swift`},
+	{Class: ClassLooping, Match: shellLead + `(for|while|until)\s|` + shellLead + `sleep\s`},
+	{Class: ClassCoding, Match: shellLead + `(sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i|cat\s*>|tee\s)`},
+	{Class: ClassReading, Match: shellLead + `(cat|head|tail|sed|grep|rg|ls|find|wc|jq|less|tree|diff|file|stat)\b`},
 }
 
 // NewActivityRules compiles user rules (before the defaults). Go's regexp
@@ -128,6 +151,27 @@ func (r *ActivityRules) Class(tool, command string) string {
 	if tool != "Bash" {
 		command = ""
 	}
+	key := [2]string{tool, command}
+	r.mu.Lock()
+	class, ok := r.memo[key]
+	r.mu.Unlock()
+	if ok {
+		return class
+	}
+	class = r.classOf(tool, command)
+	r.mu.Lock()
+	if len(r.memo) >= maxClassMemo {
+		r.memo = nil
+	}
+	if r.memo == nil {
+		r.memo = map[[2]string]string{}
+	}
+	r.memo[key] = class
+	r.mu.Unlock()
+	return class
+}
+
+func (r *ActivityRules) classOf(tool, command string) string {
 	for _, rule := range r.rules {
 		if rule.tool != nil && !rule.tool.MatchString(tool) {
 			continue
@@ -174,7 +218,8 @@ type ActivityEvent struct {
 	Listed     []string
 	HasList    bool
 	Prompt     string
-	// Note is a Notification's notification_type (permission_prompt, idle_prompt), bounded.
+	// Note is a Notification's notification_type (permission_prompt, idle_prompt), or a PostToolUseFailure's error
+	// text ("Exit code N" for a non-zero exit, "[Request interrupted by user...]" for an Esc), bounded.
 	Note string
 	// Interrupted marks a failure: a PostToolUse whose tool_response says the
 	// call was interrupted, a PostToolUseFailure, or a StopFailure (MIT-437).
@@ -507,7 +552,7 @@ func (r *activityRun) flush(to time.Time) {
 		return
 	}
 	if r.cur != ClassWaitingMe || !r.capped {
-		r.add(r.cur, r.t, to)
+		r.addOpen(to)
 		return
 	}
 	cuts := []time.Time{r.t, to}
@@ -528,8 +573,29 @@ func (r *activityRun) flush(to time.Time) {
 		}
 		end := a.Add(min(b.Sub(a), r.capLeft))
 		r.capLeft -= end.Sub(a)
-		r.addWhy(ClassWaitingMe, r.askWhy(a, end), a, end)
+		why := r.askWhy(a, end)
+		class := ClassWaitingMe
+		if why == WaitTurn { // a finished turn blocks nobody
+			class = ClassIdle
+		}
+		r.addWhy(class, why, a, end)
 	}
+}
+
+// addOpen counts a non-capped interval up to to. With no hook event for more
+// than IdleCap it is stuck or abandoned (an open turn nobody closed, a wait
+// nobody answered): thinking ends at the last event and counts nothing, a
+// wait on a Notification counts the cap only.
+func (r *activityRun) addOpen(to time.Time) {
+	if c := r.o.IdleCap; c > 0 && to.Sub(r.t) > c {
+		switch r.cur {
+		case ClassThinking:
+			return
+		case ClassWaitingMe:
+			to = r.t.Add(c)
+		}
+	}
+	r.add(r.cur, r.t, to)
 }
 
 // askWhy is the open decision or review that covers [a, b), else a plain turn end.
@@ -642,6 +708,9 @@ func WallTime(ts ...ActivityTime) time.Duration {
 	var total time.Duration
 	var end time.Time
 	for _, s := range spans {
+		if s.Class == ClassIdle { // nobody is working
+			continue
+		}
 		if s.Start.Before(end) {
 			s.Start = end
 		}
@@ -668,8 +737,10 @@ func ActivityTaskType(branch string, types []string) string {
 // waiting on me.
 func ActivityHeadline(byClass map[string]time.Duration, wall time.Duration) string {
 	var total time.Duration
-	for _, d := range byClass {
-		total += d
+	for c, d := range byClass {
+		if c != ClassIdle {
+			total += d
+		}
 	}
 	if total <= 0 {
 		return "no agent time in this window"

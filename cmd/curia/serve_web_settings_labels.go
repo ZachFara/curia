@@ -7,7 +7,7 @@ type webSettingLabel struct{ Label, Help string }
 
 // webSettingLabels holds an entry for every config key (TestServewebSettingsEveryKeyHasLabel).
 var webSettingLabels = map[string]webSettingLabel{
-	"activity.idle_cap":                    {"Idle time that does not count as waiting on you", "Longest gap after an agent ends its turn that still counts as waiting on you. Default 30 minutes."},
+	"activity.idle_cap":                    {"Idle time that does not count as waiting on you", "Longest gap after an agent ends its turn that still counts as waiting on you. Default 15 minutes."},
 	"activity.rules":                       {"Activity rules", "Your own rules for classifying agent work, tried before the built-in ones. The first match wins. Edit the file to change them."},
 	"activity.task_types":                  {"Task type branch prefixes", "Branch prefixes that name a task type. Any other branch counts as untyped."},
 	"agent.answer_ticket":                  {"Agents may answer decision tickets", "Lets agents answer tickets in repositories you allow. Off by default."},
@@ -77,8 +77,8 @@ var webSettingLabels = map[string]webSettingLabel{
 	"review.pinned_skills":                 {"Skills shown on reviews", "Skills whose run a pre-PR review shows: ran on this commit, on an older one, or not run. Edit the file to change them."},
 	"review.remote":                        {"Git remote for review", "The git remote used for review. Default origin."},
 	"routing.aliases":                      {"Routing aliases", "Short names that stand for a session, used by curia say. Edit the file to change them."},
-	"routing.auto_send":                    {"routing.auto_send", ""},
-	"routing.auto_threshold":               {"routing.auto_threshold", ""},
+	"routing.auto_send":                    {"Send routed messages without asking", "When the router is confident which agent a Talk message is for, send it there at once instead of asking you to confirm. Off by default."},
+	"routing.auto_threshold":               {"Confidence needed to send without asking", "How sure the router must be (0 to 1) before it sends a Talk message on its own. Default 0.9."},
 	"schedule.late_window":                 {"How late a scheduled message may fire", "How late a scheduled message may fire after a monitor outage or sleep. Default 30 minutes."},
 	"schedule.limited_pct":                 {"Usage percent that counts as limited", "The usage percent at which --only limited treats a window as stopped. Default 100."},
 	"schedule.reset_grace":                 {"Grace after a usage reset", "How long after a window resets the --on reset message fires. Default 1 minute."},
@@ -104,5 +104,7 @@ var webSettingLabels = map[string]webSettingLabel{
 	"web.board.repo":                       {"Show repository", "The task's repository."},
 	"web.board.review":                     {"Show the newest review", "The newest review: status, tests and PR."},
 	"web.board.session":                    {"Show the session", "The agent session working on the task, with its state."},
+	"web.theme":                            {"Light or dark", "Match my Mac follows macOS; Light or Dark always uses that one. Default: match my Mac."},
+	"web.palette":                          {"Color palette", "The colors of every page. Each has a light and a dark version; Light or dark picks which."},
 	"web.board.time":                       {"Show agent time", "Agent time over the last 30 days."},
 }

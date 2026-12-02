@@ -162,10 +162,10 @@ func TestViewWriteAppliesAtOnce(t *testing.T) {
 		t.Fatalf("apply = %d to %q", c.StatusCode, c.Header.Get("Location"))
 	}
 	vs, err := usage.LoadViews(viewsPath())
-	if err != nil || vs.Current != "Simple copy" || len(vs.Saved) != 1 {
+	if err != nil || vs.Current != "Simple" || len(vs.Saved) != 1 || !vs.Edited("Simple") {
 		t.Fatalf("views = %+v, %v", vs, err)
 	}
-	if page := servewebGet(t, f, cookie, "/timeline"); !strings.Contains(page, `View: <b>Simple copy</b>`) || !strings.Contains(page, `Slow things`) {
+	if page := servewebGet(t, f, cookie, "/timeline"); !strings.Contains(page, `View: <b>Simple</b>`) || !strings.Contains(page, `Slow things`) {
 		t.Error("the saved view is not the one shown")
 	}
 	if r := f.post("/timeline/view", cookie, tok, url.Values{"op": {"deleteview"}, "view": {"Simple"}}); r.StatusCode != http.StatusSeeOther {
@@ -200,7 +200,10 @@ func TestViewMenuOffersUnusedCopies(t *testing.T) {
 	f := servewebWFix(t)
 	cookie := f.login(f.device("phone"))
 	tok := f.csrf(cookie)
-	f.post("/timeline/view", cookie, tok, url.Values{"op": {"hide"}, "path": {"0"}, "view": {"Simple"}})
+	vs := usage.Views{Saved: []usage.View{{Name: "Simple copy", Nodes: []usage.ViewNode{{ID: "idle"}}}}} // left over from before copies stopped
+	if err := usage.SaveViews(viewsPath(), vs); err != nil {
+		t.Fatal(err)
+	}
 	f.post("/timeline/view", cookie, tok, url.Values{"op": {"saveas"}, "name": {"fc-test"}, "view": {"Simple copy"}})
 	page := servewebGet(t, f, cookie, "/timeline")
 	if !strings.Contains(page, "Delete unused copies…") || !strings.Contains(page, "Not used anywhere: Simple copy") || !strings.Contains(page, `autocapitalize="off"`) {
@@ -215,26 +218,32 @@ func TestViewMenuOffersUnusedCopies(t *testing.T) {
 	}
 }
 
-// MIT-553: a command that names the copy it made edits that copy; only a command that names the built-in view copies it.
-// Delete takes the row out of the page at once and falls back to Simple.
-func TestViewCommandsMakeNoUnaskedCopy(t *testing.T) {
+// Edits never make a copy (the owner, 2026-12-01: deleted views kept coming back as new copies). Editing a
+// built-in saves it under its own name; Reset (deleteview) puts it back, and nothing else appears.
+func TestViewCommandsMakeNoCopy(t *testing.T) {
 	f := servewebWFix(t)
 	cookie := f.login(f.device("phone"))
 	tok := f.csrf(cookie)
 	for _, form := range []url.Values{
 		{"op": {"hide"}, "path": {"0"}, "view": {"Simple"}},
-		{"op": {"hide"}, "path": {"1"}, "view": {"Simple copy"}},
-		{"op": {"hide"}, "path": {"2"}, "view": {"Simple copy"}},
+		{"op": {"hide"}, "path": {"1"}, "view": {"Simple"}},
+		{"op": {"hide"}, "path": {"2"}, "view": {"Simple"}},
 	} {
 		if r := f.post("/timeline/view", cookie, tok, form); r.StatusCode != http.StatusSeeOther {
 			t.Fatalf("%v = %d", form, r.StatusCode)
 		}
 	}
-	if vs, _ := usage.LoadViews(viewsPath()); len(vs.Saved) != 1 {
-		t.Fatalf("saved views = %d, want 1", len(vs.Saved))
+	if vs, _ := usage.LoadViews(viewsPath()); len(vs.Saved) != 1 || vs.Saved[0].Name != "Simple" {
+		t.Fatalf("saved views = %+v, want only Simple's edits", vs.Saved)
 	}
-	f.post("/timeline/view", cookie, tok, url.Values{"op": {"deleteview"}, "view": {"Simple copy"}})
-	if page := servewebGet(t, f, cookie, "/timeline?view=Simple+copy"); strings.Contains(page, "Simple copy") || !strings.Contains(page, `View: <b>Simple</b>`) {
-		t.Error("the deleted view is still in the menu or the trigger")
+	if page := servewebGet(t, f, cookie, "/timeline"); !strings.Contains(page, "built in · edited") || !strings.Contains(page, `value="deleteview">Reset</button>`) {
+		t.Error("the edited built-in is not marked, or has no Reset")
+	}
+	f.post("/timeline/view", cookie, tok, url.Values{"op": {"deleteview"}, "view": {"Simple"}})
+	if vs, _ := usage.LoadViews(viewsPath()); len(vs.Saved) != 0 {
+		t.Fatalf("after reset: %+v", vs.Saved)
+	}
+	if page := servewebGet(t, f, cookie, "/timeline"); strings.Contains(page, " copy") || strings.Contains(page, "edited") || !strings.Contains(page, `View: <b>Simple</b>`) {
+		t.Error("a copy or the edits are still in the menu")
 	}
 }

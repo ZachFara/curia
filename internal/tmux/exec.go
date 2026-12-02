@@ -134,6 +134,28 @@ func (c *execClient) KillPane(ctx context.Context, pane string) error {
 	return err
 }
 
+func (c *execClient) RespawnPane(ctx context.Context, pane, dir string) error {
+	args := []string{"respawn-pane", "-k", "-t", pane}
+	if dir != "" {
+		args = append(args, "-c", dir)
+	}
+	// With no command tmux reruns the pane's original one (claude, for a launched
+	// agent), so name the shell: tmux's default-shell, else $SHELL.
+	_, err := c.run(ctx, append(args, c.defaultShell(ctx))...)
+	return err
+}
+
+// defaultShell is the shell tmux opens new panes with.
+func (c *execClient) defaultShell(ctx context.Context) string {
+	if out, err := c.run(ctx, "show-options", "-gv", "default-shell"); err == nil && strings.TrimSpace(out) != "" {
+		return strings.TrimSpace(out)
+	}
+	if sh := os.Getenv("SHELL"); sh != "" {
+		return sh
+	}
+	return "/bin/sh"
+}
+
 // paneIDPattern matches a pane id, the only target SendKeys and Bell accept:
 // a session, window or other target could resolve to a pane nobody chose.
 var paneIDPattern = regexp.MustCompile(`^%[0-9]+$`)
@@ -222,8 +244,8 @@ func (c *execClient) SendKeys(ctx context.Context, pane, text string) error {
 	return nil
 }
 
-// pressKeys are the only keys Press sends.
-var pressKeys = []string{"Escape", "Up", "Down", "Enter", "Tab", "C-c"}
+// pressKeys are the only keys Press sends ("0" dismisses Claude Code's feedback survey).
+var pressKeys = []string{"Escape", "Up", "Down", "Enter", "Tab", "C-c", "0"}
 
 func (c *execClient) Press(ctx context.Context, pane string, keys ...string) error {
 	if !paneIDPattern.MatchString(pane) {

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"sync"
 	"text/tabwriter"
 	"time"
 
@@ -162,8 +163,10 @@ func activityItems(ctx context.Context, st *store.Store, now, since time.Time, r
 		ao := usage.ActivityOpts{IdleCap: idleCap, Since: since, Now: now, Live: live, Tasks: tasks[s.ID], Asks: asks[s.ID]}
 		it.t = usage.ClassifyActivity(evs[s.ID], rulesFor(s.Repo), ao)
 		it.agents = usage.ClassifyAgents(evs[s.ID], rulesFor(s.Repo), ao)
-		for _, d := range it.t.ByClass {
-			it.agent += d
+		for c, d := range it.t.ByClass {
+			if c != usage.ClassIdle {
+				it.agent += d
+			}
 		}
 		items = append(items, it)
 	}
@@ -379,6 +382,10 @@ func activityRepoRules(user []config.ActivityRule, root string) ([]config.Activi
 
 // activityRulesFor is activityBuild's rulesFor: the user's rules, then the
 // rules of the repository's own .curia/config.toml, for that repository only.
+// activityRulesCache shares compiled rules (and their classification memo)
+// between the chart tabs, which each classify the same events.
+var activityRulesCache sync.Map // by the rules' text
+
 func activityRulesFor(user []config.ActivityRule) func(string) *usage.ActivityRules {
 	byRepo := map[string]*usage.ActivityRules{}
 	return func(repo string) *usage.ActivityRules {
@@ -386,10 +393,17 @@ func activityRulesFor(user []config.ActivityRule) func(string) *usage.ActivityRu
 			return r
 		}
 		extra, _ := activityRepoRules(user, config.FindRepoRoot(repo))
-		r, err := usage.NewActivityRules(append(slices.Clone(user), extra...))
-		if err != nil { // cannot happen: every rule compiled alone and the total is capped
-			r, _ = usage.NewActivityRules(user)
+		all := append(slices.Clone(user), extra...)
+		key := fmt.Sprint(all)
+		v, ok := activityRulesCache.Load(key)
+		if !ok {
+			r, err := usage.NewActivityRules(all)
+			if err != nil { // cannot happen: every rule compiled alone and the total is capped
+				r, _ = usage.NewActivityRules(user)
+			}
+			v, _ = activityRulesCache.LoadOrStore(key, r)
 		}
+		r, _ := v.(*usage.ActivityRules)
 		byRepo[repo] = r
 		return r
 	}

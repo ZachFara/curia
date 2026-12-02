@@ -337,7 +337,7 @@ func TestMonitorJobOrder(t *testing.T) {
 	for _, j := range monitorJobs {
 		names = append(names, j.name)
 	}
-	want := []string{"end away", "fire schedules", "auto-spawn", "auto-continue", "flush messages", "pr watch", "sync cairn", "write cairn status", "sample resources", "prune resources", "sample containers"}
+	want := []string{"end away", "fire schedules", "auto-spawn", "auto-continue", "flush messages", "pr watch", "sync cairn", "done on merge", "write cairn status", "sample resources", "prune resources", "sample containers", "roll up days"}
 	if !slices.Equal(names, want) {
 		t.Errorf("job order %v, want %v", names, want)
 	}

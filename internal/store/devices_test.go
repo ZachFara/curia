@@ -15,6 +15,7 @@ func devHash(i int) string { return fmt.Sprintf("%064x", i+1) }
 // Review C2: the cap of MaxDevices and the duplicate-name refusal are the
 // store's own errors, not a raw constraint failure.
 func TestAddDeviceCapAndDuplicateName(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	for i := range store.MaxDevices {

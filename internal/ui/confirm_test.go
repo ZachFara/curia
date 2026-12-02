@@ -28,14 +28,14 @@ func TestKillIsBehindTheConfirmGate(t *testing.T) {
 	m, fake, _ := newTest(t, ModePopup, threeSessions()...)
 	m, _ = m.Update(key("jjk"))
 	m, _ = m.Update(key("xy"))
-	if got := calls(fake, "KillPane"); len(got) != 0 {
+	if got := calls(fake, "RespawnPane"); len(got) != 0 {
 		t.Fatalf("x and y in one read killed: %q", got)
 	}
 	m, _ = m.Update(key("esc"))
 	m, _ = press(m, "x") // fresh prompt
 	dashClock.advance(100 * time.Millisecond)
 	m, _ = m.Update(key("y")) // inside the dwell
-	if got := calls(fake, "KillPane"); len(got) != 0 {
+	if got := calls(fake, "RespawnPane"); len(got) != 0 {
 		t.Fatalf("y inside the dwell killed: %q", got)
 	}
 	dashClock.advance(quietPeriod + time.Millisecond)
@@ -47,12 +47,12 @@ func TestKillIsBehindTheConfirmGate(t *testing.T) {
 	dashClock.advance(10 * time.Millisecond) // a key follows within burstGap of the y
 	p.m, _ = p.m.Update(key("j"))
 	p.m, _ = p.m.Update(wait())
-	if got := calls(fake, "KillPane"); len(got) != 0 {
+	if got := calls(fake, "RespawnPane"); len(got) != 0 {
 		t.Fatalf("a y that another key followed killed: %q", got)
 	}
 	dashClock.advance(quietPeriod + time.Millisecond) // the refused y restarted the wait
 	_ = confirmY(t, p.m)
-	if got := calls(fake, "KillPane"); len(got) != 1 {
+	if got := calls(fake, "RespawnPane"); len(got) != 1 {
 		t.Errorf("a lone y after the dwell: KillPane calls %q, want one", got)
 	}
 }

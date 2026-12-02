@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ZachFara/curia/internal/config"
+	"github.com/ZachFara/curia/internal/model"
 	"github.com/ZachFara/curia/internal/store"
 )
 
@@ -56,6 +57,39 @@ func waitPending(t *testing.T, st *store.Store, n int) []store.AppPermission {
 	}
 	t.Fatalf("never saw %d pending prompts", n)
 	return nil
+}
+
+func TestPermissionModeAutoAllows(t *testing.T) {
+	ctx := context.Background()
+	st, tl := permFixture(t, true, 30*time.Millisecond)
+	if err := st.UpsertSession(ctx, model.Session{ID: "A1", Cwd: "/x"}); err != nil {
+		t.Fatal(err)
+	}
+	call := func(tool string) string {
+		i := slices.IndexFunc(tl, func(x Tool) bool { return x.Name == "permission_prompt" })
+		res, terr := tl[i].Call(ctx, json.RawMessage(`{"tool_name":"`+tool+`","input":{"file_path":"/x"}}`))
+		if terr != nil {
+			t.Fatal(terr)
+		}
+		d, _ := res.(permissionDecision)
+		return d.Behavior
+	}
+	if err := st.SetSessionPermMode(ctx, "A1", "edits"); err != nil {
+		t.Fatal(err)
+	}
+	if got := call("Edit"); got != "allow" {
+		t.Errorf("Edit in edits mode = %s", got)
+	}
+	if got := call("Bash"); got != "deny" { // asked, nobody answered: timeout
+		t.Errorf("Bash in edits mode = %s, want asked (timeout deny)", got)
+	}
+	_ = st.SetSessionPermMode(ctx, "A1", "all")
+	if got := call("Bash"); got != "allow" {
+		t.Errorf("Bash in all mode = %s", got)
+	}
+	if ps, _ := st.PendingAppPermissions(ctx, "A1"); len(ps) != 0 {
+		t.Errorf("%d pending cards", len(ps))
+	}
 }
 
 func TestPermissionToolOnlyForAppSessions(t *testing.T) {

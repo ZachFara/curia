@@ -150,7 +150,7 @@ func Run(ctx context.Context, kind model.EventKind, payload []byte, env Env, st 
 	links := callerLink(ctx, st, ev)
 	err = st.UpdateSessionTx(ctx, ev.SessionID, func(tx *store.Tx, s model.Session, _ bool) (model.Session, error) {
 		out, readErr = apply(s, ev, start, cfg, nil)
-		return out, errors.Join(trackSubagent(ctx, tx, ev, nil, stats), linkAgents(ctx, tx, ev.SessionID, links), reopenCaller(ctx, tx, ev, &out))
+		return out, errors.Join(trackSubagent(ctx, tx, ev, nil, stats), linkAgents(ctx, tx, ev.SessionID, links), reopenCaller(ctx, tx, ev, &out), trackPrompt(ctx, tx, ev))
 	})
 	if err != nil {
 		return Result{}, err
@@ -215,7 +215,7 @@ func runConfirming(ctx context.Context, ev model.Event, start *startInfo, st *st
 		if err == nil && strings.Contains(ev.Prompt, messageMarker) {
 			_, err = tx.ConfirmTypedMessages(ctx, ev.SessionID, ev.Prompt, ev.At)
 		}
-		return out, err
+		return out, errors.Join(err, trackPrompt(ctx, tx, ev))
 	})
 	if err != nil {
 		return Result{}, err
@@ -338,7 +338,7 @@ func runStop(ctx context.Context, ev model.Event, payload []byte, start *startIn
 			return open
 		})
 		errs = errors.Join(readErr, claimErr)
-		return out, errors.Join(trackSubagent(ctx, tx, ev, backgroundSubagents(payload), model.SubagentStats{}), linkAgents(ctx, tx, ev.SessionID, links))
+		return out, errors.Join(trackSubagent(ctx, tx, ev, backgroundSubagents(payload), model.SubagentStats{}), linkAgents(ctx, tx, ev.SessionID, links), trackPrompt(ctx, tx, ev))
 	})
 	if err != nil {
 		return Result{}, err

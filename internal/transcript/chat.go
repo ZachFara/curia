@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"html"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -66,18 +65,25 @@ type chatBlock struct {
 // marker and the answer to an AskUserQuestion. A missing or irregular file
 // yields an empty Chat.
 func Chat(path string, before int64, n int) (Window, error) {
-	data, start, err := chatRead(path, before)
-	if err != nil || data == nil {
+	lines, err := chatRead(path, before)
+	if err != nil || lines == nil {
 		return Window{}, err
 	}
-	return chatWindow(data, start, n), nil
+	return chatWindow(lines, n), nil
 }
 
-// ChatTail is the last chatWindowBytes of the transcript at path, from a
-// line start: what a finished sub-agent keeps (nil for a missing file).
+// ChatTail is the recent end of the transcript at path, from a line start
+// (image lines reduced): what a finished sub-agent keeps (nil for a missing file).
 func ChatTail(path string) ([]byte, error) {
-	data, _, err := chatRead(path, 0)
-	return data, err
+	lines, err := chatRead(path, 0)
+	if err != nil || lines == nil {
+		return nil, err
+	}
+	out := []byte{}
+	for _, l := range lines {
+		out = append(out, l.b...)
+	}
+	return out, nil
 }
 
 // ChatBlob is Chat over a kept ChatTail instead of a file.
@@ -85,11 +91,23 @@ func ChatBlob(blob string, before int64, n int) Window {
 	if before > 0 && before < int64(len(blob)) {
 		blob = blob[:before]
 	}
-	return chatWindow([]byte(blob), 0, n)
+	var lines []rawLine
+	off := int64(0)
+	for _, l := range bytes.SplitAfter([]byte(blob), []byte("\n")) {
+		lines = append(lines, rawLine{off, l})
+		off += int64(len(l))
+	}
+	return chatWindow(lines, n)
 }
 
-// chatWindow is the last n entries of data, whose first byte is at offset start.
-func chatWindow(data []byte, start int64, n int) Window {
+// rawLine is one transcript line (with its newline) and its byte offset in the file.
+type rawLine struct {
+	off int64
+	b   []byte
+}
+
+// chatWindow is the last n entries of lines.
+func chatWindow(lines []rawLine, n int) Window {
 	var out Window
 	type group struct {
 		off int64
@@ -97,20 +115,23 @@ func chatWindow(data []byte, start int64, n int) Window {
 	}
 	var groups []group
 	calls := map[string][2]int{} // tool_use_id -> group, entry (asks and tool calls)
-	off := start
 	// shortcut: a window with no explicit isSidechain:false line is taken to be a
 	// sub-agent's own file (every line sidechain); upgrade if main files ever omit it.
-	hideSide := bytes.Contains(data, []byte(`"isSidechain":false`))
-	for _, l := range bytes.SplitAfter(data, []byte("\n")) {
-		es := chatLine(l, hideSide, func(id, result string) {
+	hideSide := false
+	for _, l := range lines {
+		if hideSide = bytes.Contains(l.b, []byte(`"isSidechain":false`)); hideSide {
+			break
+		}
+	}
+	for _, l := range lines {
+		es := chatLine(l.b, hideSide, func(id, result string) {
 			if a, ok := calls[id]; ok {
 				groups[a[0]].es[a[1]].setResult(result)
 			}
 		}, func(id string, i int) { calls[id] = [2]int{len(groups), i} })
 		if len(es) > 0 {
-			groups = append(groups, group{off, es})
+			groups = append(groups, group{l.off, es})
 		}
-		off += int64(len(l))
 	}
 	count, first := 0, len(groups)
 	for first > 0 && count < n {
@@ -126,42 +147,101 @@ func chatWindow(data []byte, start int64, n int) Window {
 	return out
 }
 
-// chatRead is the bytes of the window ending before byte offset before (0: the
-// end), starting at a line, and the offset of the first byte; nil for a
-// missing or irregular file.
-func chatRead(path string, before int64) ([]byte, int64, error) {
+const (
+	chatBlockBytes = 1 << 20  // one backward read
+	chatScanBytes  = 64 << 20 // most a Chat call scans, image lines included
+	chatBigLine    = 64 << 10 // a line this long with an image is not decoded
+	chatMaxCarry   = 8 << 20  // a longer line is dropped unread
+)
+
+var toolUseIDKey = []byte(`"tool_use_id":"`)
+
+// chatRead is the lines of the window ending before byte offset before (0: the
+// end), oldest first, each whole; nil for a missing or irregular file. It reads
+// backwards until chatWindowBytes of lines are kept or chatScanBytes scanned. A
+// long line holding an image becomes a short tool result "[image]" without being
+// decoded, so screenshots do not crowd out the conversation.
+func chatRead(path string, before int64) ([]rawLine, error) {
 	f, err := os.Open(filepath.Clean(path))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, 0, nil
+		return nil, nil
 	}
 	if err != nil {
-		return nil, 0, wrap("open transcript", err)
+		return nil, wrap("open transcript", err)
 	}
 	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() {
-		return nil, 0, wrap("stat transcript", err)
+		return nil, wrap("stat transcript", err)
 	}
-	end := info.Size()
-	if before > 0 && before < end {
-		end = before
+	pos := info.Size()
+	if before > 0 && before < pos {
+		pos = before
 	}
-	start := max(end-chatWindowBytes, 0)
-	data, err := io.ReadAll(io.NewSectionReader(f, start, end-start))
-	if err != nil {
-		return nil, 0, wrap("read transcript", err)
-	}
-	if start > 0 { // the first line is cut: drop it
-		cut := bytes.IndexByte(data, '\n') + 1
-		if cut == 0 {
-			cut = len(data)
+	var sc chatScan
+	for pos > 0 && sc.kept < chatWindowBytes && sc.scanned < chatScanBytes {
+		start := max(pos-chatBlockBytes, 0)
+		buf := make([]byte, int(pos-start)+len(sc.carry))
+		if _, err := f.ReadAt(buf[:pos-start], start); err != nil {
+			return nil, wrap("read transcript", err)
 		}
-		data, start = data[cut:], start+int64(cut)
+		copy(buf[pos-start:], sc.carry)
+		sc.scanned += int(pos - start)
+		pos = start
+		sc.block(buf, start)
 	}
-	if data == nil {
-		data = []byte{}
+	lines := sc.lines
+	if lines == nil {
+		lines = []rawLine{}
 	}
-	return data, start, nil
+	for i, j := 0, len(lines)-1; i < j; i, j = i+1, j-1 {
+		lines[i], lines[j] = lines[j], lines[i]
+	}
+	return lines, nil
+}
+
+// chatScan is the state of reading a file backwards: lines newest first.
+type chatScan struct {
+	lines         []rawLine
+	kept, scanned int
+	carry         []byte // the cut start of a line whose beginning is still to read
+	skipping      bool   // carry grew too long: drop that line
+}
+
+// block takes the lines of buf (whose first byte is at offset start) from the end.
+func (sc *chatScan) block(buf []byte, start int64) {
+	sc.carry = nil
+	e := len(buf)
+	for e > 0 && sc.kept < chatWindowBytes {
+		i := bytes.LastIndexByte(buf[:e-1], '\n')
+		if i < 0 && start > 0 {
+			break // the line starts in an earlier block
+		}
+		if !sc.skipping {
+			if l, ok := chatReduce(buf[i+1 : e]); ok {
+				sc.lines, sc.kept = append(sc.lines, rawLine{start + int64(i+1), l}), sc.kept+len(l)
+			}
+		}
+		sc.skipping, e = false, i+1
+	}
+	if e > 0 && start > 0 && sc.kept < chatWindowBytes {
+		if sc.carry = buf[:e]; len(sc.carry) > chatMaxCarry {
+			sc.carry, sc.skipping = nil, true
+		}
+	}
+}
+
+// chatReduce is l, or for a long image line a stub tool result (false: drop it).
+func chatReduce(l []byte) ([]byte, bool) {
+	if len(l) < chatBigLine || !bytes.Contains(l, []byte(`"type":"image"`)) {
+		return l, true
+	}
+	_, rest, ok := bytes.Cut(l, toolUseIDKey)
+	id, _, _ := bytes.Cut(rest, []byte(`"`))
+	if !ok || len(id) > 80 || bytes.ContainsAny(id, "\\") {
+		return nil, false
+	}
+	return []byte(`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"` + string(id) + `","content":"[image]"}]}}` + "\n"), true
 }
 
 // chatLine is the entries of one transcript line. ask registers an ask entry
@@ -176,8 +256,19 @@ func chatLine(data []byte, hideSide bool, answer func(id, text string), ask func
 		Message     struct {
 			Content json.RawMessage `json:"content"`
 		} `json:"message"`
+		Attachment struct {
+			Type        string `json:"type"`
+			Prompt      string `json:"prompt"`
+			CommandMode string `json:"commandMode"`
+		} `json:"attachment"`
 	}
-	if json.Unmarshal(data, &l) != nil || l.IsMeta || (l.IsSidechain && hideSide) || (l.Type != "user" && l.Type != "assistant") {
+	if json.Unmarshal(data, &l) != nil || l.IsMeta || (l.IsSidechain && hideSide) {
+		return nil
+	}
+	if l.Type == "attachment" { // a message typed mid-turn: Claude Code records it as a queued_command attachment
+		return chatQueued(l.Attachment.Type, l.Attachment.CommandMode, l.Attachment.Prompt, l.Timestamp)
+	}
+	if l.Type != "user" && l.Type != "assistant" {
 		return nil
 	}
 	var blocks []chatBlock
@@ -198,6 +289,16 @@ func chatLine(data []byte, hideSide bool, answer func(id, text string), ask func
 		}
 	}
 	return out
+}
+
+// chatQueued is the user entry for a prompt the owner typed while the agent worked.
+func chatQueued(typ, mode, prompt, stamp string) []Entry {
+	t := chatText(prompt)
+	if typ != "queued_command" || mode != "prompt" || t == "" {
+		return nil
+	}
+	at, _ := time.Parse(time.RFC3339Nano, stamp) // a bad stamp leaves At zero
+	return []Entry{{Kind: "user", Text: t, At: at}}
 }
 
 func chatBlockEntry(b chatBlock, lineType string, answer func(id, text string)) (Entry, bool) {

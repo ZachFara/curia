@@ -370,10 +370,12 @@ func (r *delivery) paneRefusal(ctx context.Context, id string, sess model.Sessio
 		return noteSynchronized
 	}
 	state := readCapture(capt)
+	capt, state = r.dismissSurvey(ctx, id, sess, capt, state)
 	if state == promptEmpty || r.takesTyping(ctx, sess, state, capt.Screen) {
 		return ""
 	}
 	note := promptNotes[state]
+	logUnknownScreen(r.log, state, id, sess.Pane, capt.Screen, r.now)
 	switch {
 	case state == promptManage && sess.TeamRole == model.RoleLead:
 		note = noteTeamLead
@@ -386,6 +388,29 @@ func (r *delivery) paneRefusal(ctx context.Context, id string, sess model.Sessio
 	}
 	r.log.Info("deliver: not typing into the agent's pane", "id", id, "pane", sess.Pane, "why", note)
 	return note
+}
+
+// dismissSurvey presses 0 (Dismiss, no rating) on a pane whose capture just
+// showed the survey over an empty box, and captures the pane again. It never
+// presses another digit. When the survey is not over an empty box, or on any
+// failure, it returns the capture it was given.
+func (r *delivery) dismissSurvey(ctx context.Context, id string, sess model.Session, capt tmux.Capture, state promptState) (tmux.Capture, promptState) {
+	// "0: Dismiss" too: surveyOverBox alone would match a numbered list the agent printed, and 0 would land in the box.
+	if !surveyOverBox(capt.Screen) || !strings.Contains(capt.Screen, "0: Dismiss") || boxInput(capt.Screen) != promptEmpty {
+		return capt, state
+	}
+	cctx, cancel := context.WithTimeout(ctx, tmuxTimeout)
+	defer cancel()
+	if err := r.tm.Press(cctx, sess.Pane, "0"); err != nil {
+		r.log.Warn("deliver: could not dismiss the feedback survey", "id", id, "pane", sess.Pane, "err", err.Error())
+		return capt, state
+	}
+	again, err := r.tm.CapturePane(cctx, sess.Pane)
+	if err != nil || again.Synchronized {
+		return capt, state
+	}
+	r.log.Info("deliver: dismissed the feedback survey", "id", id, "pane", sess.Pane)
+	return again, readCapture(again)
 }
 
 // takesTyping reports whether a pane that is not at an empty prompt may still

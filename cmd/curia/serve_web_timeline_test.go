@@ -81,10 +81,10 @@ func TestServewebTimelineLanes(t *testing.T) {
 			t.Errorf("no element with class %q", c)
 		}
 	}
-	// The table fallback: T-1 waited 25 minutes (turn end to prompt), within the idle cap; the gap between its sessions is idle.
+	// The table fallback: T-1 waited 25 minutes (turn end to prompt), counted up to the 15-minute idle cap (MIT-634); the gap between its sessions is idle.
 	_, row, _ := strings.Cut(page, `<td class="lane" title="T-1`)
 	row, _, _ = strings.Cut(row, "</tr>")
-	if !strings.Contains(row, "25m") || !strings.Contains(row, `<td class="n">1</td><td class="n">1</td><td class="n">1</td>`) {
+	if !strings.Contains(row, "15m") || strings.Contains(row, "25m") || !strings.Contains(row, `<td class="n">1</td><td class="n">1</td><td class="n">1</td>`) {
 		t.Errorf("T-1 row = %s", row)
 	}
 	// Groups, in order: T-1 has a pending review, T-2 is blocked, the loose session has no task.
@@ -161,6 +161,21 @@ func TestServewebTimelineWindowLinks(t *testing.T) {
 	marks := func(s string) int { return strings.Count(s, `class="mark ticket"`) }
 	if marks(def) != 1 || marks(day) != 2 || marks(week) != 2 || marks(bad) != 1 {
 		t.Errorf("ticket marks 6h=%d 24h=%d 7d=%d bad=%d, want 1 2 2 1", marks(def), marks(day), marks(week), marks(bad))
+	}
+}
+
+// TestServewebTimelineOneHour: the 1h window renders with the current link unlinked and ten-minute ticks on its lanes.
+func TestServewebTimelineOneHour(t *testing.T) {
+	f := servewebNewFix(t, true, "http")
+	servewebLanesSeed(t, f)
+	page := servewebGet(t, f, f.login(f.device("phone")), "/timeline?since=1h")
+	if !strings.Contains(page, `<strong>1h</strong>`) || strings.Contains(page, `href="/timeline?since=1h"`) || !strings.Contains(page, `href="/timeline?since=6h"`) {
+		t.Errorf("1h is not the current window, or the other links are missing")
+	}
+	_, lanes, _ := strings.Cut(page, `<svg class="lanes"`)
+	lanes, _, _ = strings.Cut(lanes, "</svg>")
+	if n := strings.Count(lanes, `class="tick"`); n != 6 {
+		t.Errorf("%d tick labels on the 1h lanes, want 6", n)
 	}
 }
 
@@ -284,8 +299,12 @@ func TestServewebTimelineCommandCIAndFailed(t *testing.T) {
 			t.Errorf("no element with class %q", c)
 		}
 	}
-	if n := strings.Count(page, `class="mark failed"`); n != 2 { // the interrupted call and the denied action
-		t.Errorf("%d failed marks, want 2", n)
+	hist, lanes, _ := strings.Cut(page, `<svg class="lanes"`)
+	if n := strings.Count(lanes, `class="mark failed"`); n != 2 { // the interrupted call and the denied action
+		t.Errorf("%d failed marks in the lanes, want 2", n)
+	}
+	if n := strings.Count(hist, `class="mark failed"`); n != 1 { // both in one histogram slot
+		t.Errorf("%d failed marks under the histogram, want 1", n)
 	}
 	for _, c := range []string{"k-cmd", "k-ci"} {
 		if !strings.Contains(page, `class="sw `+c+`"`) {
@@ -325,8 +344,10 @@ func TestServewebTimelineAxis(t *testing.T) {
 	f := servewebNewFix(t, true, "http")
 	servewebLanesSeed(t, f)
 	page := servewebGet(t, f, f.login(f.device("phone")), "/timeline")
-	if n := strings.Count(page, `class="tick"`); n != 6 {
-		t.Errorf("%d tick labels on the 6h page, want 6", n)
+	_, lanes, _ := strings.Cut(page, `<svg class="lanes"`) // the histogram above has its own axis
+	lanes, _, _ = strings.Cut(lanes, "</svg>")
+	if n := strings.Count(lanes, `class="tick"`); n != 6 {
+		t.Errorf("%d tick labels on the 6h lanes, want 6", n)
 	}
 }
 
@@ -465,7 +486,7 @@ func TestSubagentToolCallsAttributedByToolUseID(t *testing.T) {
 	tx(func(tx *store.Tx) error {
 		return tx.OpenSubagent(ctx, "c3", "tu1", "general-purpose", "Sub job", at(-55))
 	})
-	ev(model.PreToolUse, -50, `{"tool_name":"Bash","tool_use_id":"toolu_s1","tool_input":{"command":"sleep 600"}}`)
+	ev(model.PreToolUse, -50, `{"tool_name":"Bash","tool_use_id":"toolu_s1","tool_input":{"command":"python3 slow_job.py"}}`)
 	ev(model.PostToolUse, -40, `{"tool_use_id":"toolu_s1"}`)
 	ev(model.PreToolUse, -39, `{"tool_name":"Bash","tool_use_id":"toolu_s2","tool_input":{"command":"false"}}`)
 	ev(model.PostToolUseFailure, -38, `{"tool":"Bash","reason":"The user doesn't want to proceed with this tool use.","tool_use_id":"toolu_s2"}`)
@@ -487,7 +508,8 @@ func TestSubagentToolCallsAttributedByToolUseID(t *testing.T) {
 		t.Errorf("sub-agent spans = %+v, want a command first", a.Spans)
 	}
 	page := servewebGet(t, f, f.login(f.device("phone")), "/timeline")
-	if n := strings.Count(page, `class="mark failed"`); n != 1 {
+	_, lanes, _ := strings.Cut(page, `<svg class="lanes"`) // the histogram above has its own failure row
+	if n := strings.Count(lanes, `class="mark failed"`); n != 1 {
 		t.Errorf("%d failed marks, want 1 (on the sub-agent's lane)", n)
 	}
 }

@@ -19,6 +19,7 @@ func exportQueued(t *testing.T, s *store.Store, all, retry bool) []string {
 }
 
 func TestMarkExportedIfGuardsTheVersionWritten(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -89,6 +90,7 @@ func skip(t *testing.T, s *store.Store, d model.Decision, at time.Time, want boo
 }
 
 func TestExportSkipMovesPastAndLapses(t *testing.T) {
+	t.Parallel()
 	s0path := dbPath(t)
 	s := open(t, s0path)
 	ctx := context.Background()

@@ -53,6 +53,7 @@ func tlKinds(evs []model.TimelineEvent) []string {
 }
 
 func TestTimelineOrdersAcrossTables(t *testing.T) {
+	t.Parallel()
 	s, _ := tlSeed(t)
 	evs, err := s.Timeline(context.Background(), store.TimelineQuery{})
 	if err != nil {
@@ -79,6 +80,7 @@ func TestTimelineOrdersAcrossTables(t *testing.T) {
 }
 
 func TestTimelineFilters(t *testing.T) {
+	t.Parallel()
 	s, _ := tlSeed(t)
 	ctx := context.Background()
 	task, _ := s.Timeline(ctx, store.TimelineQuery{TaskID: "T-1"})
@@ -101,6 +103,7 @@ func TestTimelineFilters(t *testing.T) {
 }
 
 func TestTimelinePages(t *testing.T) {
+	t.Parallel()
 	s, _ := tlSeed(t)
 	ctx := context.Background()
 	p1, _ := s.Timeline(ctx, store.TimelineQuery{Limit: 5})
@@ -112,6 +115,7 @@ func TestTimelinePages(t *testing.T) {
 }
 
 func TestTimelineCountsGroupBySessionAndKind(t *testing.T) {
+	t.Parallel()
 	s, _ := tlSeed(t)
 	c, err := s.TimelineCounts(context.Background(), t0, t0.Add(5*time.Minute), "turn_end", "ticket_raised")
 	if err != nil {
@@ -124,6 +128,7 @@ func TestTimelineCountsGroupBySessionAndKind(t *testing.T) {
 
 // More events than the timeline's cap are all counted (C2-3).
 func TestTimelineCountsAboveTheCap(t *testing.T) {
+	t.Parallel()
 	s, db := tlSeed(t)
 	tlExec(t, db, `WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 1200)
 INSERT INTO events (session_id, kind, payload, at) SELECT 's1', 'Stop', '{}', ? FROM c`, tlAt(30))
@@ -138,6 +143,7 @@ INSERT INTO events (session_id, kind, payload, at) SELECT 's1', 'Stop', '{}', ? 
 
 // One row with an unreadable time is skipped and counted; the rest is read (C2-5).
 func TestTimelineSkipsAnUnreadableRow(t *testing.T) {
+	t.Parallel()
 	s, db := tlSeed(t)
 	tlExec(t, db, `INSERT INTO events (session_id, kind, payload, at) VALUES ('s2','Stop','{}','2026-12-01 bogus')`)
 	r, err := s.TimelineRead(context.Background(), store.TimelineQuery{Limit: 1000})
@@ -151,6 +157,7 @@ func TestTimelineSkipsAnUnreadableRow(t *testing.T) {
 
 // Away periods and denied actions are timeline sources (C2-2).
 func TestTimelineAwayAndDenials(t *testing.T) {
+	t.Parallel()
 	s, db := tlSeed(t)
 	tlExec(t, db, `INSERT INTO away_runs (started_at, ends_at, ended_at) VALUES (?, ?, ?)`, tlAt(20), tlAt(60), tlAt(40))
 	tlExec(t, db, `INSERT INTO permission_events (session_id, at, last_at, mode, tool, summary, verdict, n) VALUES ('s2', ?, ?, 'away', 'Bash', 'rm -rf x', 'deny', 7)`, tlAt(21), tlAt(25))
@@ -172,6 +179,7 @@ var tlScan = regexp.MustCompile(`^SCAN [A-Za-z_]+( [A-Za-z_]+)?$`)
 
 // A large store is read through the time indexes, never scanned whole.
 func TestTimelineQueryUsesIndexes(t *testing.T) {
+	t.Parallel()
 	s, db := tlSeed(t)
 	// 30000 Stop events and 3000 answered decisions, one second apart.
 	const gen = `WITH RECURSIVE c(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM c WHERE i < 30000),
@@ -193,6 +201,7 @@ SELECT 'D-x' || i, 'q', '[]', 'a', 'r', 'cheap', 'blocking', 'repo', 'answered',
 // Events that share one timestamp across a page edge are neither skipped
 // nor repeated when paging with the last event as the cursor.
 func TestTimelinePagesThroughIdenticalTimestamps(t *testing.T) {
+	t.Parallel()
 	s, db := tlSeed(t)
 	for range 7 {
 		tlExec(t, db, `INSERT INTO events (session_id, kind, payload, at) VALUES ('s2','Stop','{}',?)`, tlAt(20))
@@ -222,6 +231,7 @@ func TestTimelinePagesThroughIdenticalTimestamps(t *testing.T) {
 }
 
 func TestTimelineTextIsTheWholeLine(t *testing.T) {
+	t.Parallel()
 	s, db := tlSeed(t)
 	long := strings.Repeat("word ", 200)
 	tlExec(t, db, `INSERT INTO events (session_id, kind, payload, at) VALUES ('s1','Stop',json_object('last_assistant_message', ?),?)`, long, tlAt(30))

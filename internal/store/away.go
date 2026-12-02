@@ -74,6 +74,24 @@ func (s *Store) awayWhere(ctx context.Context, where string, args ...any) (AwayR
 	return r, true, nil
 }
 
+// AwayRuns are the periods that ended at or after since, or are still open, newest first.
+func (s *Store) AwayRuns(ctx context.Context, since time.Time) ([]AwayRun, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+awayCols+` FROM away_runs WHERE ended_at IS NULL OR ended_at >= ? ORDER BY id DESC`, formatTime(since))
+	if err != nil {
+		return nil, fmt.Errorf("store: away runs: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []AwayRun
+	for rows.Next() {
+		r, err := scanAway(rows)
+		if err != nil {
+			return nil, fmt.Errorf("store: away runs: %w", err)
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // OpenAway is the running away period, if any.
 func (s *Store) OpenAway(ctx context.Context) (AwayRun, bool, error) {
 	return s.awayWhere(ctx, `ended_at IS NULL`)

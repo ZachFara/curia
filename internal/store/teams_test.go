@@ -56,6 +56,7 @@ func assertMembership(t *testing.T, s *store.Store, id string, m team.Membership
 }
 
 func TestSetTeamsSetsAndClears(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	for i, id := range []string{"a", "b", "c", "d", "e"} {
@@ -101,6 +102,7 @@ func TestSetTeamsSetsAndClears(t *testing.T) {
 // name it (its team's config went with its lead after a power cut); it is
 // never assigned anything.
 func TestSetTeamsKeepsStaleMembership(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	teamSession(t, s, "lead", "%1", model.StateWorking, "")
@@ -129,6 +131,7 @@ func membershipOf(t *testing.T, s *store.Store, id string) team.Membership {
 }
 
 func TestSetTeamsWritesOnlyChanges(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	teamSession(t, s, "lead", "%1", model.StateWorking, "")
@@ -163,6 +166,7 @@ func TestSetTeamsWritesOnlyChanges(t *testing.T) {
 }
 
 func TestTeammateInheritsLeadTask(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	teamSession(t, s, "lead", "%1", model.StateWorking, "T-3")
@@ -189,6 +193,7 @@ func TestTeammateInheritsLeadTask(t *testing.T) {
 }
 
 func TestTeamTeammateIgnoresEndedLead(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	teamSession(t, s, "oldlead", "%1", model.StateEnded, "T-9")

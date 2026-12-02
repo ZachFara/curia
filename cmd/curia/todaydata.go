@@ -31,6 +31,7 @@ func todayData(ctx context.Context, st *store.Store, now time.Time) (todayInfo, 
 	cards, err := taskCards(ctx, st, now)
 	info := todayInfo{Lists: taskTodayOf(cards, now.Add(-servewebSince))}
 	ss, serr := st.ListSessions(ctx, store.ListFilter{IncludeEnded: true})
+	clearOverTasks(ctx, st, ss)
 	for i := range ss {
 		if servewebNeedsYou(ss[i]) && (info.Longest == nil || ss[i].UpdatedAt.Before(info.Longest.UpdatedAt)) {
 			info.Longest = &ss[i]

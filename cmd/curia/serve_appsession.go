@@ -140,7 +140,17 @@ func (r *appRegistry) costBase(id string) float64 {
 
 // Start opens a new app session in repo: it picks the id, writes the MCP config, records the
 // session row (kind app) so the page has it before the first hook, and sends the first prompt.
-func (r *appRegistry) Start(ctx context.Context, repo, mdl, prompt string) (string, error) {
+func (r *appRegistry) Start(ctx context.Context, repo, mdl, effort, prompt string) (string, error) {
+	return r.start(ctx, repo, mdl, prompt, appsession.Options{Effort: effort})
+}
+
+// Fork is Start from session from's history (claude --resume from --fork-session): a new session
+// in repo that continues the conversation without writing the original.
+func (r *appRegistry) Fork(ctx context.Context, repo, mdl, from, prompt string) (string, error) {
+	return r.start(ctx, repo, mdl, prompt, appsession.Options{ForkFrom: from})
+}
+
+func (r *appRegistry) start(ctx context.Context, repo, mdl, prompt string, o appsession.Options) (string, error) {
 	id, err := appsession.NewID()
 	if err != nil {
 		return "", err
@@ -151,7 +161,11 @@ func (r *appRegistry) Start(ctx context.Context, repo, mdl, prompt string) (stri
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	s, err := r.run(repo, mdl, appsession.Options{Bin: r.bin, MCPConfig: cfg, ID: id})
+	o.Bin, o.MCPConfig, o.ID = r.bin, cfg, id
+	if r.sent == nil {
+		r.sent = map[string][]appSent{}
+	}
+	s, err := r.run(repo, mdl, o)
 	if err != nil {
 		return "", err
 	}
@@ -160,7 +174,12 @@ func (r *appRegistry) Start(ctx context.Context, repo, mdl, prompt string) (stri
 	if err = r.st.UpsertSession(ctx, row); err == nil {
 		err = r.st.SetSessionKind(ctx, id, model.SessionKindApp)
 	}
+	if err == nil && o.Effort != "" {
+		err = r.st.SetSessionEffort(ctx, id, o.Effort)
+	}
 	if err == nil && prompt != "" {
+		// The page shows it as the first message until the transcript has it (MIT-586). r.mu is held.
+		r.sent[id] = append(r.sent[id], appSent{r.now(), prompt})
 		err = s.Send(prompt)
 	}
 	return id, err
@@ -184,7 +203,15 @@ func (r *appRegistry) ensure(ctx context.Context, id string) (*appsession.Sessio
 	if err != nil {
 		return nil, err
 	}
-	return r.run(row.Cwd, row.Model, appsession.Options{Bin: r.bin, ResumeID: id, MCPConfig: cfg})
+	effort, err := r.st.SessionEffort(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	mdl := row.Model
+	if mdl == "-" { // the hook's "unknown"
+		mdl = ""
+	}
+	return r.run(row.Cwd, mdl, appsession.Options{Bin: r.bin, ResumeID: id, MCPConfig: cfg, Effort: effort})
 }
 
 // Send writes text to the session's child, starting it again first when it is gone.

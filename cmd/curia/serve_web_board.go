@@ -215,7 +215,7 @@ func boardAgentSecs(w *serveWeb, c *webCtx, cfg config.WebBoard) (map[string]tim
 	if !cfg.Time {
 		return agentSecs, nil
 	}
-	items, err := activityItems(c.Ctx, w.Store, c.Now, c.Now.Add(-30*24*time.Hour), activityRulesFor(w.Activity.Rules), max(cmp.Or(w.Activity.IdleCap, 30*time.Minute), time.Minute), w.Activity.TaskTypes, activityOpts{})
+	items, err := activityItems(c.Ctx, w.Store, c.Now, c.Now.Add(-30*24*time.Hour), activityRulesFor(w.Activity.Rules), max(cmp.Or(w.Activity.IdleCap, 15*time.Minute), time.Minute), w.Activity.TaskTypes, activityOpts{})
 	for _, it := range items {
 		agentSecs[it.s.TaskID] += it.agent
 	}

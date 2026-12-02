@@ -32,6 +32,8 @@ const (
 	// A tool call that failed (non-zero exit, interrupt) and a turn that ended on an API error (MIT-437).
 	PostToolUseFailure EventKind = "PostToolUseFailure"
 	StopFailure        EventKind = "StopFailure"
+	// Claude Code is about to ask the user whether a tool call may run (MIT-627).
+	PermissionRequest EventKind = "PermissionRequest"
 )
 
 // Session is one row of the store: an agent session and its latest state.
@@ -141,6 +143,9 @@ type Event struct {
 	CallerAgent string
 	// AgentTranscript is a SubagentStop's agent_transcript_path (untrusted).
 	AgentTranscript string
+	// ToolSummary is the call's command or path (untrusted, unbounded), on PermissionRequest, PostToolUse and
+	// PostToolUseFailure; it ties a permission prompt to the call it asked about (MIT-627).
+	ToolSummary string
 }
 
 // Subagent is one row of a session's sub-agents (S3): an Agent or Task call

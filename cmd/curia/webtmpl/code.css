@@ -3,6 +3,10 @@
 .code{display:grid;grid-template-columns:minmax(0,1fr);font:14px/1.6 var(--font)}
 .code[data-split]{grid-template-columns:var(--left,minmax(0,1fr)) 6px minmax(0,1fr)}
 .code[data-max]{grid-template-columns:minmax(0,1fr)}
+.code[data-termhide]{grid-template-columns:minmax(0,1fr)}
+.code[data-termhide]>.divider,.code[data-termhide]>.pane.right{display:none}
+.code[data-termhide] .strip .restore[data-termshow]{display:inline-flex;align-items:center}
+.code[data-termhide][data-max] .strip .restore[data-max]{display:none}
 .code[data-max=left]>.divider,.code[data-max=left]>.pane.right,.code[data-max=right]>.divider,.code[data-max=right]>.pane.left{display:none}
 .pane{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0}
 .pane.left>[data-panel],.code .cols{display:flex;flex-direction:column;flex:1;min-height:0}
@@ -18,8 +22,21 @@
 .strip .newterm button,.strip summary{height:26px;padding:0 8px;border:0;background:none;color:var(--muted);font-size:13px;cursor:pointer}
 .strip .newterm button:hover,.strip summary:hover{color:var(--text)}
 .strip .ctl{display:flex;align-items:center;gap:2px;margin-left:auto;min-width:0}
+.strip .ctl>button{flex:none}
+.strip .callout{flex:0 1 auto;min-width:0;white-space:nowrap}
 .strip .callout{overflow:hidden;text-overflow:ellipsis;max-width:260px;margin-right:6px}
 .pane.left .strip .tab{flex:none}
+.pane.left .strip{overflow:visible;position:relative;z-index:6} /* the + menu hangs below the strip */
+.pane.right .strip{overflow-x:auto;scrollbar-width:none}
+.pane.right .strip::-webkit-scrollbar{display:none}
+.pane.right .strip>*{flex-shrink:0}
+.pane.right .strip .tab{flex-shrink:1;min-width:48px}
+.pane.right .strip .ctl{position:sticky;right:0;background:var(--bg);flex-shrink:0}
+.strip .tab:has(.confirm){flex:none}
+.strip .tab:has(.confirm)>button{display:none} /* the confirm takes the tab's place, not a second wide element */
+.strip .tab>.confirm{display:flex;align-items:center;gap:8px;max-width:none;margin:0 8px;overflow:visible;white-space:nowrap}
+.strip .tab>.confirm a{color:var(--muted)}
+.add .menu a.new{margin-bottom:4px;padding-bottom:10px;border-bottom:1px solid var(--rule);border-radius:var(--rc) var(--rc) 0 0}
 .strip .ico{width:26px;height:26px;padding:0;border:0;background:none;color:var(--muted);font-size:14px}
 .strip .ico:hover,.strip .ico[aria-pressed=true]{color:var(--text)}
 .strip .ico[aria-pressed=true]{box-shadow:inset 0 -1px 0 var(--accent)}
@@ -30,7 +47,7 @@
 .add{position:relative}
 .add summary{display:flex;align-items:center;list-style:none}
 .add summary::-webkit-details-marker{display:none}
-.add .menu{position:absolute;z-index:6;top:100%;left:0;min-width:280px;padding:6px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);box-shadow:0 10px 30px rgba(0,0,0,.14);display:flex;flex-direction:column;font-size:13px}
+.add .menu{position:absolute;z-index:6;top:100%;left:0;min-width:280px;padding:6px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);box-shadow:0 10px 30px var(--shadow);display:flex;flex-direction:column;font-size:13px}
 .add .menu a{display:flex;gap:8px;padding:6px 10px;border-radius:var(--rc);color:var(--text)}
 .add .menu a:hover{background:var(--hover);text-decoration:none}
 .code .top2{margin:0;padding:8px 12px 0}
@@ -39,7 +56,7 @@
 .code .bar{flex:none;padding:8px 16px 16px}
 /* The session info (the old right rail) is a drawer over the conversation pane, opened from the strip's info button.
    One designed panel: a header with its close control, then blocks that share one left edge and one rhythm. */
-.side{display:none;position:absolute;top:44px;right:0;bottom:0;z-index:4;width:340px;max-width:100%;overflow-y:auto;background:var(--surface);border-left:1px solid var(--border);box-shadow:-10px 0 24px rgba(0,0,0,.12);font-size:13px}
+.side{display:none;position:absolute;top:44px;right:0;bottom:0;z-index:4;width:340px;max-width:100%;overflow-y:auto;background:var(--surface);border-left:1px solid var(--border);box-shadow:-10px 0 24px var(--shadow);font-size:13px}
 .code[data-info] .side{display:block;animation:drawer .16s ease-out}
 @keyframes drawer{from{transform:translateX(16px);opacity:0}}
 @media(prefers-reduced-motion:reduce){.code[data-info] .side{animation:none}}
@@ -67,7 +84,7 @@ progress.gauge::-moz-progress-bar{background:var(--text)}
 .switch summary{display:inline-flex;align-items:center;gap:8px;height:30px;padding:0 12px;list-style:none;cursor:pointer;border:1px solid var(--control);border-radius:var(--rc);background:var(--surface);color:var(--text);font-size:13px;font-weight:500}
 .switch summary::-webkit-details-marker{display:none}
 .switch summary::after{content:"";width:6px;height:6px;margin:-3px 0 0 4px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg)}
-.switch .menu{position:absolute;z-index:5;min-width:300px;margin-top:6px;padding:6px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);box-shadow:0 10px 30px rgba(0,0,0,.14);display:flex;flex-direction:column;font-size:13px}
+.switch .menu{position:absolute;z-index:5;min-width:300px;margin-top:6px;padding:6px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);box-shadow:0 10px 30px var(--shadow);display:flex;flex-direction:column;font-size:13px}
 .switch .menu a{display:flex;gap:8px;padding:6px 10px;border-radius:var(--rc);color:var(--text)}
 .switch .menu a:hover{background:var(--hover);text-decoration:none}
 .subhdr{margin:0 0 12px;padding:10px 14px;border-radius:var(--rc);background:var(--raised);font-size:13px}
@@ -106,24 +123,25 @@ progress.gauge::-moz-progress-bar{background:var(--text)}
 .more{margin:0 0 12px}
 
 /* composer: one box, the text on top and one toolbar row inside it; every control 28px */
-.bar{position:sticky;bottom:0;padding:8px 0 16px;background:var(--ground)}
+.bar{position:sticky;bottom:0;padding:8px 0 16px;background:var(--ground);container-type:inline-size}
 .bar>.send,.bar>.meta{background:var(--surface);border:1px solid var(--control);margin:0}
 .bar>.send{position:relative;border-bottom:0;border-radius:10px 10px 0 0}
-.bar>.meta{display:flex;align-items:center;gap:6px;padding:6px 8px 8px 10px;border-top:0;border-radius:0 0 10px 10px;color:var(--muted);font-size:12px}
+.bar>.meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;padding:6px 8px 8px 10px;border-top:0;border-radius:0 0 10px 10px;color:var(--muted);font-size:12px}
 .bar:focus-within>.send,.bar:focus-within>.meta{border-color:var(--muted)}
 .box textarea{display:block;width:100%;min-height:52px;max-height:40vh;padding:12px 14px 4px;resize:none;border:0;outline:0;background:transparent;color:var(--text);font:14px/1.5 var(--font)}
 .box textarea:focus-visible{outline:0}
-.meta .gap{flex:1}
+.meta .gap{flex:1 1 0;min-width:0}
 .meta form{display:inline-flex;align-items:center;margin:0}
 .meta form[hidden]{display:none} /* the display rule above beat the hidden attribute: Stop showed on idle sessions (MIT-581) */
-.meta button{height:28px;font-size:12px}
+.meta button,.meta .when summary{height:28px;font-size:12px}
 .meta .work button{padding:0 10px}
-.pick{position:relative;gap:2px}
+.pick{position:relative;gap:2px;flex:0 1 auto;min-width:0}
 .pick label{padding-left:6px;color:var(--muted);font-size:12px}
-.pick select{height:28px;padding:0 22px 0 6px;border:0;border-radius:var(--rc);background:transparent;color:var(--text);font:500 12px var(--font);cursor:pointer;-webkit-appearance:none;appearance:none}
+.pick select{min-width:0;max-width:100%;text-overflow:ellipsis;height:28px;padding:0 22px 0 6px;border:0;border-radius:var(--rc);background:transparent;color:var(--text);font:500 12px var(--font);cursor:pointer;-webkit-appearance:none;appearance:none}
 .pick select:hover{background:var(--hover)}
 .pick::after{content:"";position:absolute;right:9px;top:50%;width:5px;height:5px;margin-top:-4px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg);pointer-events:none}
 .send-btn{margin-left:4px;padding:0 14px}
+@container(max-width:480px){.meta .pick label{display:none}}
 .meta>span:not(.pill):not(.gap){padding:0 4px}
 /* rail session list: rows 30px; it replaces the dropdown at desktop width */
 .side .sess{padding:8px 8px 10px}
@@ -134,7 +152,7 @@ progress.gauge::-moz-progress-bar{background:var(--text)}
 .sessions .lb{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sessions .st{flex:none;font-size:12px;min-width:84px}
 /* Narrow windows stack the two panes in one fixed-height column; the page never scrolls (MIT-542). */
-@media(max-width:1100px){.code[data-split]{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,3fr) minmax(0,2fr)}.divider{display:none}.code[data-max]{grid-template-rows:minmax(0,1fr)}}
+@media(max-width:1100px){.code[data-split]{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,3fr) minmax(0,2fr)}.divider{display:none}.code[data-max],.code[data-termhide]{grid-template-rows:minmax(0,1fr)}}
 
 /* Status pill: a 7x7 dot grid and a word. The colours are registered properties, so a state change eases over 800ms. */
 @property --on{syntax:"<color>";inherits:true;initial-value:#ffb347}
@@ -196,7 +214,7 @@ progress.gauge::-moz-progress-bar{background:var(--text)}
 @keyframes shim{from{background-position:100% 0}to{background-position:-100% 0}}
 @media(prefers-reduced-motion:reduce){.pill,.pill *{animation:none!important;transition:none!important}.pill[data-state=working][data-heat] .dots i{--t:1}.dots i:nth-child(5n+1){background:var(--on)}.pill[data-state=idle] .lbl,.pill .lbl{background:none;-webkit-text-fill-color:var(--txt)}}
 
-.slash{position:absolute;z-index:2;bottom:100%;left:0;right:0;max-height:260px;overflow:auto;margin:0 0 6px;padding:6px;list-style:none;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);box-shadow:0 10px 30px rgba(0,0,0,.14)}
+.slash{position:absolute;z-index:2;bottom:100%;left:0;right:0;max-height:260px;overflow:auto;margin:0 0 6px;padding:6px;list-style:none;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);box-shadow:0 10px 30px var(--shadow)}
 .slash li{padding:5px 10px;border-radius:8px;cursor:pointer}
 .slash li:hover,.slash li.on{background:var(--hover)}
 .perm{margin:14px 0;padding:12px 16px;border:1px solid var(--control);border-radius:12px;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
@@ -267,10 +285,10 @@ main:has(.code){display:flex;flex-direction:column;min-height:0;padding-bottom:0
 @media(max-width:760px){body:has(.code){display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}}
 
 /* Send at… (MIT-555): a caret joined to Send opens a small menu above it; the amber line marks the open state. */
-.sendat{display:inline-flex;align-items:stretch;position:relative;margin-left:4px}
+.sendat{display:inline-flex;flex:none;align-items:center;position:relative;margin-left:auto}
 .sendat .send-btn{margin-left:0;border-top-right-radius:0;border-bottom-right-radius:0}
-.when{display:flex}
-.when summary{display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:28px;height:100%;list-style:none;cursor:pointer;border-radius:0 var(--rc) var(--rc) 0;border-left:1px solid var(--ground)}
+.when{display:flex;margin:0}
+.when summary{display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:28px;list-style:none;cursor:pointer;border-radius:0 var(--rc) var(--rc) 0;border-left:1px solid var(--ground)}
 .when summary.primary{background:var(--primary);color:var(--on-primary)}
 .when summary::-webkit-details-marker{display:none}
 .when summary::after{content:"";width:5px;height:5px;margin-top:-2px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg)}
@@ -284,3 +302,23 @@ main:has(.code){display:flex;flex-direction:column;min-height:0;padding-bottom:0
 .sched{border-left:2px solid var(--accent)}
 .sched .fig{font-variant-numeric:tabular-nums;font-weight:500;color:var(--text)}
 .sched button{height:24px;padding:0 8px;font-size:12px}
+/* New session (MIT-582) */
+.newsess{display:flex;justify-content:center;padding:24px 0}
+.newsess .card{width:min(640px,100%);display:flex;flex-direction:column;gap:12px}
+.newsess .folders{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.newsess h2{margin:0;font-size:20px;font-weight:600}
+.newsess h3{margin:8px 0 -4px;font-size:12px;font-weight:600;color:var(--muted)}
+.newsess .folders button{display:flex;align-items:baseline;gap:8px;width:100%;min-width:0;min-height:34px;padding:6px 10px;border:0;border-radius:var(--rc);background:transparent;color:var(--text);font:13px var(--font);text-align:left;cursor:pointer}
+.newsess .folders b{flex:none;max-width:50%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.newsess .folders .dim{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:12px}
+.newsess .folders .age{flex:none}
+.newsess .folders button.on{background:var(--active);box-shadow:inset 2px 0 0 var(--accent)}
+.newsess .folders button:hover{background:var(--hover)}
+.newsess .choose{align-self:flex-start}
+.newsess .composer{background:var(--surface);border:1px solid var(--control);border-radius:10px}
+.newsess .composer:focus-within{border-color:var(--muted)}
+.newsess .composer textarea{display:block;width:100%;min-height:96px;padding:12px 14px 4px;resize:none;border:0;outline:0;background:transparent;color:var(--text);font:14px/1.5 var(--font)}
+.newsess .meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 8px 8px 10px;color:var(--muted);font-size:12px}
+.newsess .chip{flex:1 1 140px;min-width:0;overflow:hidden;text-overflow:ellipsis;height:28px;padding:0 8px;border:1px solid var(--border);border-radius:var(--rc);background:var(--raised);color:var(--text);font:12px var(--font)}
+.newsess .pick{display:flex;align-items:center}
+.sessions nav a.new{color:var(--accent)}

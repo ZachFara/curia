@@ -1,0 +1,42 @@
+{{define "tab-flow"}}{{with .Data}}{{$f := $.F}}
+<section class="chart flow"><h2>How did each task move, {{$f.Span}}?</h2>
+{{if .Paths.Rows}}
+<p class="key flow-key"><span><i class="sw fl-working"></i>Working</span><span><i class="sw fl-review"></i>In review</span><span><i class="sw fl-rework"></i>Rework after a send-back</span><span><i class="sw fl-ci"></i>PR checks running</span><span><i class="sw fl-failed"></i>PR checks failed</span><span><i class="sw fl-pr"></i>Other PR phase</span><span class="mk-sent">&#9670; Sent back</span><span class="mk-approved">&#9670; Approved</span><span class="mk-merged">&#9670; Merged</span></p>
+<div class="scroll"><svg class="flow-paths" viewBox="0 0 1000 {{.Paths.H}}" role="img" aria-label="Each task as a line from start to done">
+{{range .Paths.Ticks}}<line class="grid" x1="{{.X}}" x2="{{.X}}" y1="0" y2="{{$.Data.Paths.AxisY}}"/><text class="tick" x="{{.X}}" y="{{$.Data.Paths.AxisY}}" dy="14" text-anchor="middle">{{.Label}}</text>
+{{end}}{{range .Paths.Rows}}{{$y := .Y}}<a href="{{.Href}}"><text class="lane" x="2" y="{{$y}}" dy="15">{{.Label}}<title>{{.Title}}</title></text></a>
+{{range .Segs}}<rect class="seg {{.Class}}" x="{{.X}}" y="{{$y}}" width="{{.W}}" height="12" transform="translate(0 4)"><title>{{.Title}}</title></rect>
+{{end}}{{range .Marks}}<path class="mark {{.Class}}" d="{{.D}}"><title>{{.Title}}</title></path>
+{{end}}{{end}}</svg></div>
+{{if .Paths.More}}<p class="hint">and {{.Paths.More}} more tasks in this window</p>{{end}}
+{{if .Paths.Bars}}<h3>How long tasks took, start to done</h3><p class="hint">{{.Paths.Finding}}</p>{{template "flowbars" .Paths.Bars}}{{end}}
+{{else}}<p class="empty">No task started in this window. Tasks appear here once an agent starts one.</p>{{end}}</section>
+
+<section class="chart flow"><h2>Where did agent time go, per {{.Bands.Step}}?</h2>
+{{if .Bands.Cols}}{{with .Bands.Finding}}<p class="hint">{{.}}</p>{{end}}
+<div class="flow-bands"><p class="key flow-toggles">{{range .Bands.Key}}<label><input type="checkbox" id="fb-{{.Key}}" checked><i class="sw k-{{.K}}"></i>{{.Label}}</label>{{end}}</p>
+<svg class="cols" viewBox="0 0 {{.Bands.Width}} 100" preserveAspectRatio="none" role="img" aria-label="Agent time per {{.Bands.Step}} by kind of work">{{range .Bands.Cols}}{{$x := .X}}<a href="{{.Href}}"><g><title>{{.Title}}</title><rect class="hit" x="{{$x}}" y="0" width="10" height="100"/>{{range .Rects}}<rect class="band band-{{.Group}} {{.Class}}" x="{{$x}}" y="{{.Y}}" width="8" height="{{.H}}"/>{{end}}</g></a>{{end}}</svg>
+<div class="flow-days">{{range .Bands.Cols}}<span>{{.Label}}</span>{{end}}</div></div>
+<p class="hint">Click a column to open the Audit page. Untick a kind to fade it. Days older than 7 days come from daily totals.</p>
+{{else}}<p class="empty">No agent time in this window.</p>{{end}}</section>
+
+<section class="chart flow"><h2>Which turns ran long?</h2>
+{{with .Turns.Note}}<p class="hint">{{.}}</p>{{end}}
+{{if .Turns.Bars}}<p class="hint">{{.Turns.Summary}}</p>{{template "flowbars" .Turns.Bars}}
+{{if .Turns.Long}}<h3>Longest turns</h3><div class="scroll"><table><thead><tr><th>Started</th><th class="n">Took</th><th>Prompt</th><th>Session</th></tr></thead>
+{{range .Turns.Long}}<tr><td>{{.When}}</td><td class="n">{{.Dur}}</td><td>{{.Prompt}}</td><td><a href="{{.Href}}">{{.Session}}</a></td></tr>
+{{end}}</table></div>{{end}}
+{{else}}<p class="empty">No finished turns in this window. A turn is one prompt until the agent stops.</p>{{end}}</section>
+
+<section class="chart flow"><h2>How many agents ran at once, and what did that cost the Mac?</h2>
+<p class="hint">CPU and memory samples are kept for 24 hours, so this chart shows at most the last day.</p>
+{{if .Load.Empty}}<p class="empty">No agents worked and no samples were taken in this period.</p>{{else}}<p class="hint">{{.Load.Finding}}</p>
+<div class="scroll"><svg class="flow-load" viewBox="0 0 1000 {{.Load.H}}" role="img" aria-label="Agents working, CPU and memory per minute">
+<text class="tick" x="2" y="22">Agents</text><text class="tick" x="2" y="102">CPU</text><text class="tick" x="2" y="182">Memory</text>
+<text class="tick" x="2" y="38">up to {{index .Load.Tops 0}}</text><text class="tick" x="2" y="118">up to {{index .Load.Tops 1}}</text><text class="tick" x="2" y="198">up to {{index .Load.Tops 2}}</text>
+<path class="ld-agents" d="{{.Load.Agents}}"/><path class="ld-cpu" d="{{.Load.CPU}}"/><path class="ld-mem" d="{{.Load.Mem}}"/>
+{{range .Load.Ticks}}<text class="tick" x="{{.X}}" y="{{$.Data.Load.AxisY}}" text-anchor="middle">{{.Label}}</text>{{end}}
+{{range .Load.Hovers}}<a href="{{.Href}}"><rect class="hit" x="{{.X}}" y="0" width="{{.W}}" height="236"><title>{{.Title}}</title></rect></a>{{end}}</svg></div>{{end}}</section>
+{{end}}{{end}}
+{{define "flowbars"}}{{range .}}<div class="bar{{if .Long}} long{{end}}"><span class="lbl">{{.Label}}</span><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y="0" width="{{.Width}}" height="10"/></svg><span class="val">{{.Value}}</span></div>
+{{end}}{{end}}

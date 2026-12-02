@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/ZachFara/curia/internal/store"
@@ -70,6 +71,12 @@ func (t *tools) askOwner(ctx context.Context, p permissionArgs) (permissionDecis
 	if err != nil {
 		return permissionDecision{}, err
 	}
+	if mode, err := t.Store.SessionPermMode(ctx, t.Caller(ctx).SessionID); err == nil && modeAllows(mode, p.ToolName) {
+		if _, err := t.Store.AnswerAppPermission(ctx, id, "allow", "", "", t.Now()); err != nil {
+			return permissionDecision{}, err
+		}
+		return permissionDecision{Behavior: "allow", UpdatedInput: p.Input}, nil
+	}
 	timeout, poll := t.PermissionTimeout, t.PermissionPoll
 	if timeout <= 0 {
 		timeout = defaultPermissionTimeout
@@ -97,6 +104,17 @@ func (t *tools) askOwner(ctx context.Context, p permissionArgs) (permissionDecis
 			return t.expire(id, p.Input)
 		}
 	}
+}
+
+// modeAllows reports whether the session's permission mode allows tool without asking.
+func modeAllows(mode, tool string) bool {
+	switch mode {
+	case "all":
+		return true
+	case "edits":
+		return slices.Contains([]string{"Edit", "Write", "MultiEdit", "NotebookEdit"}, tool)
+	}
+	return false
 }
 
 // expire turns a still-pending prompt into a timeout, unless the owner just

@@ -48,6 +48,7 @@ func caller(text string) store.PrecedentQuery {
 }
 
 func TestSearchFindsDecidedOnly(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	now := t0.Add(time.Hour)
@@ -87,6 +88,7 @@ func TestSearchFindsDecidedOnly(t *testing.T) {
 }
 
 func TestSearchScopeTable(t *testing.T) {
+	t.Parallel()
 	const word = "quince"
 	cases := []struct {
 		name                string
@@ -126,6 +128,7 @@ func TestSearchScopeTable(t *testing.T) {
 }
 
 func TestSearchRanksQuestionAboveContext(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	// The question row is answered first, so only the ranking puts it first.
 	inQuestion := ticket(t, "Ripen the persimmon queue?", model.ModeBlocking, "s1", t0)
@@ -140,6 +143,7 @@ func TestSearchRanksQuestionAboveContext(t *testing.T) {
 }
 
 func TestSearchNewestFirstOnEqualRank(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	older := decide(t, s, ticket(t, "Prune the walnut log?", model.ModeBlocking, "s1", t0), t0.Add(time.Hour))
 	newer := decide(t, s, ticket(t, "Prune the walnut log?", model.ModeBlocking, "s2", t0), t0.Add(2*time.Hour))
@@ -149,6 +153,7 @@ func TestSearchNewestFirstOnEqualRank(t *testing.T) {
 }
 
 func TestSearchStemming(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	d := decided(t, s, "Squash the old migrations?", "s1", testRepo, model.ScopeRepo)
 	if got := search(t, s, caller("migration")); !reflect.DeepEqual(got, []string{d.ID}) {
@@ -157,6 +162,7 @@ func TestSearchStemming(t *testing.T) {
 }
 
 func TestSearchTagsAnyOf(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	mk := func(session string, tags ...string) string {
 		d := ticket(t, "Index the mango table?", model.ModeBlocking, session, t0)
@@ -195,6 +201,7 @@ func TestSearchTagsAnyOf(t *testing.T) {
 }
 
 func TestSearchExcludeAndLimit(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	var all []string
 	for i := range 12 {
@@ -221,6 +228,7 @@ func TestSearchExcludeAndLimit(t *testing.T) {
 }
 
 func TestSearchHostileQuery(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	d := decided(t, s, "Paint the zebra crossing?", "s1", testRepo, model.ScopeGlobal)
@@ -253,6 +261,7 @@ func TestSearchHostileQuery(t *testing.T) {
 }
 
 func TestSearchSeesAnswerText(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	d := create(t, s, ticket(t, "Ship the release today?", model.ModeBlocking, "s1", t0))
 	q := caller("tangerine")

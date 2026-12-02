@@ -144,6 +144,7 @@ func usageActivityColumns(t *testing.T, path, id string) string {
 }
 
 func TestMigrationAddsCostTables(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	open(t, path)
 	db := rawDB(t, path)
@@ -275,6 +276,7 @@ VALUES ('review', 'R-1', 'phone', 'pending', '` + at + `', 'abc', '` + at + `')`
 }
 
 func TestMigrationOnPlan4Database(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	const at = "2026-11-14T14:00:05.000000000Z"
 	db := plan4Database(t, path, at)
@@ -373,6 +375,7 @@ VALUES ('T-' || (SELECT COALESCE(MAX(n), 0) + 1 FROM tasks), 'Old binary task', 
 }
 
 func TestMigrationChecks(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	open(t, path)
 	db := rawDB(t, path)
@@ -421,6 +424,7 @@ VALUES ('T-' || (SELECT COALESCE(MAX(n), 0) + 1 FROM tasks), 'x', '/src/curia', 
 }
 
 func TestSessionCostAndCacheRoundTrip(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	usageSession(t, s, "s1")
@@ -470,6 +474,7 @@ func usageAssertCost(t *testing.T, got model.Session, want usageCost) {
 }
 
 func TestOldUpsertKeepsCostColumns(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -510,6 +515,7 @@ func TestOldUpsertKeepsCostColumns(t *testing.T) {
 }
 
 func TestIngestWritesSessionAndSamples(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	usageSession(t, s, "s1")
@@ -548,6 +554,7 @@ func usageAssertSamples(t *testing.T, path string, r store.Reading) {
 }
 
 func TestIngestDefaultsAtToNow(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	usageSession(t, s, "s1")
@@ -563,6 +570,7 @@ func TestIngestDefaultsAtToNow(t *testing.T) {
 }
 
 func TestIngestAbsentFieldsChangeNothing(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	usageSession(t, s, "s1")
@@ -598,6 +606,7 @@ func TestIngestAbsentFieldsChangeNothing(t *testing.T) {
 }
 
 func TestIngestIsNotActivity(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	usageSession(t, s, "s1")
@@ -610,6 +619,7 @@ func TestIngestIsNotActivity(t *testing.T) {
 }
 
 func TestIngestUnknownSessionStoresNothing(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	res := usageIngest(t, s, usageFull("ghost", usageNow), usageNow)
@@ -726,6 +736,7 @@ func capCount(t *testing.T, path, table string) int {
 }
 
 func TestIngestSkipsRepeatedReading(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	usageSession(t, s, "s1")
@@ -771,6 +782,7 @@ func TestIngestSkipsRepeatedReading(t *testing.T) {
 // SampleRepeat after the newest sample adds nothing, one at exactly
 // SampleRepeat adds a row.
 func TestIngestRepeatBoundary(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	usageSession(t, s, "s1")
@@ -884,6 +896,7 @@ func usageOldestFirst(rows []model.UsageSample) []model.UsageSample {
 }
 
 func TestIngestPrunesBounded(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	db := rawDB(t, path)
@@ -935,6 +948,7 @@ func TestIngestPrunesBounded(t *testing.T) {
 // of a session (cost: CostSince's baseline) until it is older than
 // BaselineKeep.
 func TestIngestPruneKeepsNewestReading(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	db := rawDB(t, path)
@@ -1018,6 +1032,7 @@ func usageTimesUTC(m map[string][]time.Time) map[string][]string {
 // every session's old samples go in turn, however many sessions there are,
 // and one ingest never touches more than PruneWalk sessions.
 func TestIngestPruneWalksEverySession(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	db := rawDB(t, path)
@@ -1188,6 +1203,7 @@ func usageDistinctN(rows []model.UsageSample) bool {
 }
 
 func TestUsageSinceOrderAndBound(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	five := func(pct float64, resets time.Time) []model.UsageSample {
@@ -1245,6 +1261,7 @@ func TestUsageSinceOrderAndBound(t *testing.T) {
 // the order: the same samples, with the same n, time, window, percentage
 // and reset, so usage.Forecasts computes the same forecast from either.
 func TestUsageReadingsMatchUsageSince(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	now := usageNow.Add(time.Hour)
@@ -1299,6 +1316,7 @@ func TestUsageReadingsMatchUsageSince(t *testing.T) {
 // alone: it searches that index and never visits the table rows, on an
 // empty file and on a filled and analyzed one.
 func TestUsageReadingsReadOnlyTheCoveringIndex(t *testing.T) {
+	t.Parallel()
 	at := "2026-11-15T12:00:00.000000000Z"
 	for _, c := range []struct {
 		name          string
@@ -1321,6 +1339,7 @@ func TestUsageReadingsReadOnlyTheCoveringIndex(t *testing.T) {
 }
 
 func TestCostSinceIncludesBaseline(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	for _, id := range []string{"s1", "s2", "s3", "s4"} {
@@ -1361,6 +1380,7 @@ func TestCostSinceIncludesBaseline(t *testing.T) {
 }
 
 func TestTicketsSeeIngestedCache(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	usageSession(t, s, "a")
@@ -1398,6 +1418,7 @@ func TestTicketsSeeIngestedCache(t *testing.T) {
 }
 
 func TestIngestOnClosedStoreIsAnError(t *testing.T) {
+	t.Parallel()
 	s, err := store.Open(dbPath(t))
 	if err != nil {
 		t.Fatal(err)
@@ -1421,6 +1442,7 @@ func TestIngestOnClosedStoreIsAnError(t *testing.T) {
 // refuses a reading with any value out of the ingest contract's range,
 // writing nothing, rather than store it.
 func TestIngestValidatesAtTheStore(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	usageSession(t, s, "s1")
@@ -1560,6 +1582,7 @@ func usageAssertPlan(t *testing.T, name, plan string, indexes []string) {
 // Every statement of the ingest path and of the two readers searches an
 // index, on an empty file and on a filled and analyzed one.
 func TestUsageQueriesUseIndexes(t *testing.T) {
+	t.Parallel()
 	type query struct {
 		name, sql string
 		args      []any
@@ -1634,6 +1657,7 @@ func BenchmarkIngest(b *testing.B) {
 // A reading with no context (the status line's null used_percentage, which
 // the cmd layer turns into size 0) leaves the last known context in place.
 func TestIngestWithoutContextKeepsLastKnown(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	usageSession(t, s, "s1")
 	usageIngest(t, s, store.Reading{SessionID: "s1", At: usageNow, ContextSize: 200_000, ContextPct: 40}, usageNow)
@@ -1645,6 +1669,7 @@ func TestIngestWithoutContextKeepsLastKnown(t *testing.T) {
 }
 
 func TestIngestContextWindowOwnsContextFields(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	usageSession(t, s, "s1")
 	usageIngest(t, s, store.Reading{SessionID: "s1", At: usageNow, ContextSize: 1_000_000, ContextPct: 4}, usageNow)

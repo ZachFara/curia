@@ -15,6 +15,7 @@ func denial(sess, summary string) store.PermissionEvent {
 
 // Identical denials are one row with a count; a different denial after a flood is still recorded.
 func TestPermissionEventsRepeatsAreOneCountedRow(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	start := time.Now()
@@ -39,6 +40,7 @@ func TestPermissionEventsRepeatsAreOneCountedRow(t *testing.T) {
 
 // Past the distinct limit a session's further refusals are counted in one overflow row, and recorded ones keep counting.
 func TestPermissionEventsOverflowCountsWhatIsNotKept(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	for i := range store.PermissionDistinctCap + 50 {
@@ -63,6 +65,7 @@ func TestPermissionEventsOverflowCountsWhatIsNotKept(t *testing.T) {
 
 // Rows older than the retention go; recent rows stay.
 func TestPrunePermissionEventsByAge(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	for i, at := range []time.Time{autoT.Add(-store.PermissionEventKeep - time.Hour), autoT} {
@@ -80,6 +83,7 @@ func TestPrunePermissionEventsByAge(t *testing.T) {
 
 // The auto log and the schedule runs drop rows past their age.
 func TestPruneAutoLogAndScheduleRunsByAge(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	old := autoT.Add(-store.HistoryKeep - time.Hour)
@@ -108,6 +112,7 @@ func TestPruneAutoLogAndScheduleRunsByAge(t *testing.T) {
 }
 
 func TestPruneConfigRevisionsKeepsBaselineAndNewest(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	old := autoT.Add(-store.HistoryKeep - time.Hour)
@@ -137,6 +142,7 @@ func TestPruneConfigRevisionsKeepsBaselineAndNewest(t *testing.T) {
 
 // Rows old by id but kept fresh by repeats must not hide expired rows behind them from the prune.
 func TestPruneFindsExpiredRowsBehindFreshOnes(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	old := autoT.Add(-store.PermissionEventKeep - time.Hour)
@@ -169,6 +175,7 @@ func TestPruneFindsExpiredRowsBehindFreshOnes(t *testing.T) {
 
 // Groups are listed by first sight, so repeats cannot push a distinct refusal off the list, and the groups left out are counted.
 func TestDenialsListByFirstSeenAndCountWhatIsOmitted(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	for i := range 31 {

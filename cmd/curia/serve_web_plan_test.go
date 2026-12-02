@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ZachFara/curia/internal/model"
 )
@@ -42,6 +43,27 @@ func TestPlanStartIsHeldThenLaunchesWithTheFirstPrompt(t *testing.T) {
 	}
 	if body := z.do(http.MethodGet, "/plan", z.cookie, nil).body; !strings.Contains(body, "Atlas") {
 		t.Errorf("the plan is not listed:\n%s", body)
+	}
+}
+
+// MIT-645: a plan whose folder is gone, or that has been starting for over an hour, is failed.
+func TestPlanStateFlagsGoneFoldersAndEndedPlans(t *testing.T) {
+	now := serveT0
+	cases := []struct {
+		name, folder string
+		started      time.Time
+		linked       bool
+		want         string
+	}{
+		{"folder gone", "/no/such/dir", now, true, "failed"},
+		{"no session after an hour", t.TempDir(), now.Add(-2 * time.Hour), false, "ended"},
+		{"no session yet", t.TempDir(), now.Add(-10 * time.Minute), false, "starting"},
+		{"session linked", t.TempDir(), now.Add(-2 * time.Hour), true, ""},
+	}
+	for _, c := range cases {
+		if got := planState(c.folder, c.started, now, c.linked); got != c.want {
+			t.Errorf("%s: planState = %q, want %q", c.name, got, c.want)
+		}
 	}
 }
 

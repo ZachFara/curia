@@ -15,6 +15,7 @@ import (
 )
 
 func TestActivityEvents(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	t0 := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
@@ -58,8 +59,9 @@ func probe(t *testing.T, name string) string {
 
 // The probe's captured payloads (Claude Code 2.1.329) through the store
 // read and the classifier: a background command, from its Pre to the task
-// notification, is testing time and not waiting on me.
+// notification, is background time (its sleep is waiting in a loop), not waiting on me.
 func TestActivityEventsBackgroundFromProbe(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	t0 := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
@@ -92,12 +94,13 @@ func TestActivityEventsBackgroundFromProbe(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := usage.ClassifyActivity(e, r, usage.ActivityOpts{IdleCap: 30 * time.Minute, Now: t0.Add(time.Hour)})
-	if a.ByClass[usage.ClassWaitingMe] != 0 || a.Background[usage.ClassOther] != 62*time.Second || a.Unfinished != 0 {
+	if a.ByClass[usage.ClassWaitingMe] != 0 || a.Background[usage.ClassLooping] != 62*time.Second || a.Unfinished != 0 {
 		t.Errorf("by class %v, background %v, unfinished %d", a.ByClass, a.Background, a.Unfinished)
 	}
 }
 
 func TestActivityEventsHostileBackgroundFields(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	t0 := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
@@ -150,6 +153,7 @@ func checkProbeFields(t *testing.T, e []usage.ActivityEvent) {
 }
 
 func TestActivitySubagentSpans(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	t0 := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
@@ -191,6 +195,7 @@ func TestActivitySubagentSpans(t *testing.T) {
 // non-zero exit (real payload shapes, MIT-539): a grep with no match, a test
 // that failed by design. An interrupt, a denial and an API error stay marked.
 func TestActivityEventsPlainExitIsNotFailed(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	t0 := time.Date(2026, 11, 30, 21, 0, 0, 0, time.UTC)

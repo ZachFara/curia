@@ -8,6 +8,7 @@ import (
 )
 
 func TestAppSessionKindAndDelivery(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := open(t, dbPath(t))
 	liveSession(t, s, "a1", "", model.StateIdle)
@@ -38,5 +39,24 @@ func TestAppSessionKindAndDelivery(t *testing.T) {
 	}
 	if ok, _ := s.DeliverApp(ctx, m.ID, t0); !ok {
 		t.Error("not claimable after requeue")
+	}
+}
+
+func TestSessionEffort(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := open(t, dbPath(t))
+	liveSession(t, s, "e1", "", model.StateIdle)
+	if got, err := s.SessionEffort(ctx, "e1"); err != nil || got != "" {
+		t.Fatalf("default effort = %q, %v", got, err)
+	}
+	if err := s.SetSessionEffort(ctx, "e1", "high"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.SessionEffort(ctx, "e1"); got != "high" {
+		t.Errorf("effort = %q, want high", got)
+	}
+	if got, err := s.SessionEffort(ctx, "nope"); err != nil || got != "" {
+		t.Errorf("unknown session effort = %q, %v", got, err)
 	}
 }

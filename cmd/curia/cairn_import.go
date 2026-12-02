@@ -224,19 +224,36 @@ func cairnStoreOne(ctx context.Context, st *store.Store, is task.CairnIssue, bef
 }
 
 // cairnFollowStatus moves a stored task to the status Cairn maps to (Stored, "" for none) and sets its started_at
-// from Cairn's In Progress. A dropped task stays dropped (Curia's own call, or Cairn closed it), and Cairn Backlog
-// never takes a task back from ready: the owner readied it here.
+// from Cairn's In Progress. A dropped task stays dropped (Curia's own call, or Cairn closed it). On a conflict the
+// latest change wins: Cairn's status is taken only when Cairn changed after the task did (an unknown time counts as
+// newer), and the move is noted on the task.
 func cairnFollowStatus(ctx context.Context, st *store.Store, s model.Task, is task.CairnIssue, now time.Time) (model.Task, error) {
 	want := is.Stored()
 	status := want
-	if want == "" || want == s.Status || s.Status == model.TaskDropped || (want == model.TaskBacklog && s.Status == model.TaskReady) {
+	if want == "" || want == s.Status || s.Status == model.TaskDropped || (!is.UpdatedAt.IsZero() && !is.UpdatedAt.After(s.UpdatedAt)) {
 		status = s.Status
 	}
 	started := cairnStarted(is.Status, s.StartedAt, now)
 	if status == s.Status && started.Equal(s.StartedAt) {
 		return s, nil
 	}
-	return st.UpdateTask(ctx, s.ID, func(t model.Task) (model.Task, error) { t.Status, t.StartedAt = status, started; return t, nil })
+	return st.UpdateTask(ctx, s.ID, func(t model.Task) (model.Task, error) {
+		if status != t.Status {
+			t.Notes = cairnNote(t.Notes, now, "Cairn is "+is.Status+": "+string(t.Status)+" -> "+string(status))
+			t.UpdatedAt = now
+		}
+		t.Status, t.StartedAt = status, started
+		return t, nil
+	})
+}
+
+// cairnNote adds one dated line to a task's notes, unless they are full.
+func cairnNote(notes string, now time.Time, line string) string {
+	line = now.UTC().Format(time.RFC3339) + " cairn sync: " + sanitize.Line(line, 200) + "\n"
+	if len(notes)+len(line) > task.MaxBody {
+		return notes
+	}
+	return notes + line
 }
 
 // cairnStarted is the started_at Cairn's status gives: now when it is In Progress and cur is zero, cur kept while

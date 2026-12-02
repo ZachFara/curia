@@ -36,8 +36,11 @@ const (
 	tlRowH, tlHeadH   = 29, 20 // a row is the 14px bar and the 7px event rail under it
 )
 
-// tlWindows are the windows the links offer; the first is the default.
-var tlWindows = []tlWindow{{"6h", 6 * time.Hour}, {"24h", 24 * time.Hour}, {"7d", 7 * 24 * time.Hour}}
+// tlWindows are the windows the links offer, shortest first; tlDefault is the one shown without ?since=.
+var (
+	tlWindows = []tlWindow{{"1h", time.Hour}, {"6h", 6 * time.Hour}, {"24h", 24 * time.Hour}, {"7d", 7 * 24 * time.Hour}}
+	tlDefault = tlWindows[1]
+)
 
 type tlWindow struct {
 	Label string
@@ -48,7 +51,7 @@ type tlWindow struct {
 var tlStep = map[time.Duration]struct {
 	Every  time.Duration
 	Layout string
-}{6 * time.Hour: {time.Hour, "15:04"}, 24 * time.Hour: {4 * time.Hour, "Mon 15:04"}, 7 * 24 * time.Hour: {24 * time.Hour, "Mon 02"}}
+}{time.Hour: {10 * time.Minute, "15:04"}, 6 * time.Hour: {time.Hour, "15:04"}, 24 * time.Hour: {4 * time.Hour, "Mon 15:04"}, 7 * 24 * time.Hour: {24 * time.Hour, "Mon 02"}}
 
 const tlAxisH = 18
 
@@ -228,6 +231,7 @@ type servewebLanes struct {
 	Query    string   // "" or "?since=...&project=...", so a refetch of the panel keeps both
 	Since    string   // the window's label, for the project form
 	Project  string   // the project filter, "" for all
+	View     string   // the view named in the page's ?view=, kept by the filter, the window links and the panel refetch
 	Projects []string // every project with a lane in the window
 	Pie      tlPie    // the donut of the view; no slices when there is no time
 	Legend   []legendItem
@@ -235,6 +239,7 @@ type servewebLanes struct {
 	Height   int
 	AxisY    int
 	Ticks    []servewebTick
+	Hist     tlHist // what all the agents were doing, per slot of the window
 	Width    int
 	LabelW   int
 	NowX     int
@@ -247,7 +252,7 @@ type servewebLanes struct {
 }
 
 func webTimeline(w *serveWeb, c *webCtx) (any, error) {
-	win := tlWindows[0]
+	win := tlDefault
 	for _, o := range tlWindows {
 		if c.Query.Get("since") == o.Label {
 			win = o
@@ -267,18 +272,110 @@ func webTimeline(w *serveWeb, c *webCtx) (any, error) {
 		lanes = tlFilter(lanes, p)
 		quiet = tlFilter(quiet, p)
 	}
+	if c.Query.Get("view") != "" {
+		out.View = view.Name
+	}
 	tlLinks(&out, win)
 	var y int
 	out.Groups, out.Lanes, y = tlLayout(tlSections(lanes, quiet), c.Now.Add(-win.Span), win.Span, view)
 	out.AxisY, out.Height = y, y+tlAxisH
-	out.Pie = tlPieOf(out.Lanes, view)
-	out.Legend = tlLegend(out.Pie, view)
+	tlCharts(&out, view, c.Now.Add(-win.Span), win.Span)
 	out.Heads, out.Table = tlTable(out.Groups)
 	out.Cols = len(out.Heads) + 1
 	out.Ticks = tlTicks(c.Now, win.Span)
 	evs, err := w.Store.Timeline(c.Ctx, store.TimelineQuery{Since: c.Now.Add(-servewebSince), Limit: servewebRowCap})
 	out.Events = tlEventRows(evs)
 	return out, err
+}
+
+// tlCharts fills the pie (with each row's view node, for its tick box), the legend and the histogram.
+func tlCharts(out *servewebLanes, view tlView, since time.Time, span time.Duration) {
+	out.Pie = tlPieOf(out.Lanes, view)
+	rows := map[string]servewebViewRow{}
+	for _, r := range out.Menu.Rows {
+		rows[r.ID] = r
+		if r.Group && r.Open && !r.Hidden && !r.Off {
+			out.Pie.Split = append(out.Pie.Split, tlPieSplit{r.Name, r.Path})
+		}
+	}
+	var order []string
+	labels := map[string]string{}
+	for i, s := range out.Pie.Slices {
+		out.Pie.Slices[i].Path, out.Pie.Slices[i].Group = rows[s.ID].Path, rows[s.ID].Group
+		out.Pie.Slices[i].Without = tlWithout(view, s.ID)
+		if !s.Off {
+			order = append(order, s.ID)
+			labels[s.ID] = s.Label
+		}
+	}
+	tlPieTips(out, view)
+	out.Legend = tlLegend(out.Pie, view)
+	out.Hist = tlHistOf(out.Lanes, view, order, labels, since, span)
+}
+
+// tlPieTips gives each closed group slice its states' shares of the whole pie, largest first, for the hover card.
+func tlPieTips(out *servewebLanes, view tlView) {
+	fine := map[string]int64{}
+	var total int64
+	for _, l := range out.Lanes {
+		if l.Sub {
+			continue
+		}
+		for state, d := range l.Fine {
+			if _, shown := view.bucket(state); shown && !view.Res.PieOff[state] {
+				fine[state] += int64(d)
+				total += int64(d)
+			}
+		}
+	}
+	if total == 0 {
+		return
+	}
+	for i, s := range out.Pie.Slices {
+		for _, r := range out.Menu.Rows {
+			if r.ID == s.ID && r.Group && !s.Off {
+				out.Pie.Slices[i].Parts = tlPieParts(out.Menu.Rows, r.Path+".", fine, total)
+			}
+		}
+	}
+}
+
+// tlPieParts are the states under path (a group's) with time, largest first, as shares of total.
+func tlPieParts(rows []servewebViewRow, path string, fine map[string]int64, total int64) []tlPiePart {
+	var kids []servewebViewRow
+	for _, r := range rows {
+		if strings.HasPrefix(r.Path, path) && !r.Group && fine[r.ID] > 0 {
+			kids = append(kids, r)
+		}
+	}
+	slices.SortStableFunc(kids, func(a, b servewebViewRow) int { return cmp.Compare(fine[b.ID], fine[a.ID]) })
+	out := make([]tlPiePart, len(kids))
+	for i, r := range kids {
+		pct := "<1%"
+		if p := fine[r.ID] * 100 / total; p > 0 {
+			pct = strconv.FormatInt(p, 10) + "%"
+		}
+		out[i] = tlPiePart{r.ID, r.Name, pct}
+	}
+	return out
+}
+
+// tlWithout names the states under the closed group id that are left out of the pie.
+func tlWithout(view tlView, id string) string {
+	rows, _ := viewRows(view.View.Nodes, "", 0, false, nil, nil)
+	prefix := ""
+	for _, r := range rows {
+		if r.ID == id && r.Group {
+			prefix = r.Path + "."
+		}
+	}
+	var out []string
+	for _, r := range rows {
+		if prefix != "" && strings.HasPrefix(r.Path, prefix) && !r.Group && view.Res.PieOff[r.ID] {
+			out = append(out, r.Name)
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 // tlEventRows are the rows of the events table.
@@ -302,7 +399,7 @@ func tlBuild(ctx context.Context, st *store.Store, act config.Activity, now time
 		return nil, nil, err
 	}
 	since := now.Add(-span)
-	items, err := activityItems(ctx, st, now, since, activityRulesFor(act.Rules), max(cmp.Or(act.IdleCap, 30*time.Minute), time.Minute), act.TaskTypes, activityOpts{})
+	items, err := activityItems(ctx, st, now, since, activityRulesFor(act.Rules), max(cmp.Or(act.IdleCap, 15*time.Minute), time.Minute), act.TaskTypes, activityOpts{})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -446,12 +543,17 @@ func sessionLabel(s model.Session) string {
 	return servewebText(name, tlLabelMax)
 }
 
-// sessionLabelAt tells same-named sessions apart by their start.
+// sessionLabelAt tells same-named sessions apart by their start. The tmux window is left out and the
+// name is cut before the date, so the date stays in view in a narrow chart label.
 func sessionLabelAt(s model.Session) string {
 	if s.StartedAt.IsZero() {
 		return sessionLabel(s)
 	}
-	return sessionLabel(s) + " · " + s.StartedAt.Local().Format("Jan 2 15:04")
+	name := "session " + shortSessionID(s.ID)
+	if s.Repo != "" {
+		name = filepath.Base(s.Repo) + branchAt(s.Branch)
+	}
+	return servewebText(name, 24) + " · " + s.StartedAt.Local().Format("Jan 2 15:04")
 }
 
 func shortSessionID(id string) string { return id[:min(8, len(id))] }
@@ -497,7 +599,7 @@ func tlClass(s usage.Span) string {
 		return "cmd"
 	}
 	switch s.Class {
-	case usage.ClassWaitingMe:
+	case usage.ClassWaitingMe, usage.ClassIdle:
 		return "waiting"
 	case usage.ClassCI:
 		return "ci"
@@ -505,7 +607,7 @@ func tlClass(s usage.Span) string {
 		if s.End.Sub(s.Start) >= tlLongCmd {
 			return "cmd"
 		}
-	case usage.ClassWaitingTask:
+	case usage.ClassWaitingTask, usage.ClassLooping:
 		return "task"
 	}
 	return "working"
@@ -642,11 +744,14 @@ func (l *servewebLane) TokensT() string {
 // tlLinks sets the panel's query and the window links; both keep the project.
 func tlLinks(out *servewebLanes, win tlWindow) {
 	q := url.Values{}
-	if win != tlWindows[0] {
+	if win != tlDefault {
 		q.Set("since", win.Label)
 	}
 	if out.Project != "" {
 		q.Set("project", out.Project)
+	}
+	if out.View != "" {
+		q.Set("view", out.View)
 	}
 	if len(q) > 0 {
 		out.Query = "?" + q.Encode()
@@ -677,18 +782,34 @@ func tlFilter(lanes []*servewebLane, project string) []*servewebLane {
 // tlPieSlice is one bucket's share of the agents' time, in whole percent.
 type tlPieSlice struct {
 	ID, Label       string
-	Def             string // what the state means, shown beside the share
-	Pct, Gap, Start int    // Gap is 100-Pct, Start the percent where the slice begins
-	Zero            bool   // no time: listed last and muted
+	Def             string      // what the state means, shown beside the share
+	Pct, Gap, Start int         // Gap is 100-Pct, Start the percent where the slice begins
+	Zero            bool        // no time: listed last and muted
+	Off             bool        // left out of the pie by the view: listed unticked, not drawn
+	Path            string      // the view node behind it, for the tick box ("" when it cannot be toggled here)
+	Group           bool        // a closed group: its name splits it into its states
+	Without         string      // a closed group's states left out of the pie, e.g. "turn ended"
+	Parts           []tlPiePart // a closed group's states and their shares, for the hover card
 }
 
+// tlPiePart is one state inside a group slice, as the hover card lists it.
+type tlPiePart struct{ ID, Label, Pct string }
+
 // tlPie is the share of agent time per bucket; Slices is empty when there is none.
-type tlPie struct{ Slices []tlPieSlice }
+// tlPieSplit is a group split into its states, offered for merging back.
+type tlPieSplit struct{ Name, Path string }
+
+type tlPie struct {
+	Slices []tlPieSlice
+	Split  []tlPieSplit // groups opened into their states
+	Left   []string     // buckets left out of the pie by the view (the timeline still shows them)
+}
 
 // tlPieOf shares the time of the shown lanes among the view's buckets, in whole
 // percents that add up to 100 (largest remainder), largest first, ties by
 // name; a bucket with no time comes last.
-func tlPieOf(lanes []*servewebLane, t tlView) tlPie {
+// tlPieTime is the time of the shown, top-level lanes per pie bucket, and its total.
+func tlPieTime(lanes []*servewebLane, t tlView) (map[string]int64, int64) {
 	dur := map[string]int64{}
 	var total int64
 	for _, l := range lanes {
@@ -696,18 +817,30 @@ func tlPieOf(lanes []*servewebLane, t tlView) tlPie {
 			continue
 		}
 		for fine, d := range l.Fine {
-			if id, shown := t.bucket(fine); shown {
+			if id, shown := t.bucket(fine); shown && !t.Res.PieOff[fine] {
 				dur[id] += int64(d)
 				total += int64(d)
 			}
 		}
 	}
-	if total <= 0 {
-		return tlPie{}
-	}
+	return dur, total
+}
+
+func tlPieOf(lanes []*servewebLane, t tlView) tlPie {
+	dur, total := tlPieTime(lanes, t)
 	parts := make([]tlPieSlice, 0, len(t.Res.Buckets))
+	var left []string
+	var off []tlPieSlice
 	for _, it := range legendOf(t, dur) {
+		if t.Res.PieOff[it.ID] {
+			left = append(left, it.Label)
+			off = append(off, tlPieSlice{ID: it.ID, Label: it.Label, Def: it.Def, Off: true})
+			continue
+		}
 		parts = append(parts, tlPieSlice{ID: it.ID, Label: it.Label, Def: it.Def, Zero: it.Zero})
+	}
+	if total <= 0 { // nothing counted: still list what was left out, so it can be ticked back
+		return tlPie{Slices: off, Left: left}
 	}
 	rem := make([]int64, len(parts))
 	sum := 0
@@ -730,7 +863,7 @@ func tlPieOf(lanes []*servewebLane, t tlView) tlPie {
 	for i := range parts {
 		parts[i].Start, parts[i].Gap, at = at, 100-parts[i].Pct, at+parts[i].Pct
 	}
-	return tlPie{Slices: parts}
+	return tlPie{Slices: append(parts, off...), Left: left}
 }
 
 // tlLegend is the key under the title: the pie's order, or the tree's when there is no time.
@@ -746,7 +879,7 @@ func tlLegend(p tlPie, t tlView) []legendItem {
 	for i, s := range p.Slices {
 		out[i] = legendItem{s.ID, s.Label, s.Def, s.Zero}
 	}
-	return out
+	return out // the slices include the ones left out of the pie, which the lanes still draw
 }
 
 // tlCols are the lane table's figure columns, in order.

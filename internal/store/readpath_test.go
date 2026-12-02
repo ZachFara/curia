@@ -42,6 +42,7 @@ func within(t *testing.T, name string, f func() error) {
 }
 
 func TestOpenDoesNotWaitForWriters(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	w := open(t, path)
 	upsert(t, w, model.Session{ID: "s1", Agent: "claude", State: model.StateWorking})
@@ -57,6 +58,7 @@ func TestOpenDoesNotWaitForWriters(t *testing.T) {
 }
 
 func TestReadsDoNotWaitForWriters(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	w := open(t, path)
 	upsert(t, w, model.Session{ID: "s1", Agent: "claude", State: model.StateWorking})

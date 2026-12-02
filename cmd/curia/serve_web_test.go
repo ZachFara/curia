@@ -12,6 +12,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -521,7 +523,8 @@ func TestServewebPagesHoldNoForbiddenData(t *testing.T) {
 		t.Fatal(err)
 	}
 	cookie := f.login(f.device("phone"))
-	for _, p := range servewebPages {
+	pages := append(slices.Clone(servewebPages), servewebSettingsCats(t, f, cookie)...)
+	for _, p := range pages {
 		b := servewebBody(t, f.do(http.MethodGet, p, cookie, nil))
 		for _, bad := range []string{transcript, "TRANSCRIPT-9f3a", plain, hash, topic, linearKey, lastLine, "SECRET-BODY-TEXT", "Because."} {
 			if strings.Contains(b, bad) {
@@ -536,7 +539,7 @@ func TestServewebPagesHoldNoForbiddenData(t *testing.T) {
 	if b := servewebBody(t, f.do(http.MethodGet, "/timeline", cookie, nil)); !strings.Contains(b, "Which index?") {
 		t.Errorf("the timeline does not show the ticket")
 	}
-	if b := servewebBody(t, f.do(http.MethodGet, "/settings", cookie, nil)); !strings.Contains(b, "(1 entries)") {
+	if b := servewebBody(t, f.do(http.MethodGet, "/settings?q=ntfy.devices", cookie, nil)); !strings.Contains(b, "(1 entries)") {
 		t.Errorf("the settings page does not show ntfy.devices as a count")
 	}
 }
@@ -624,7 +627,7 @@ func TestServewebSettingsHoldNoPathsOrCommands(t *testing.T) {
 	if err = os.WriteFile(path, []byte(conf), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	b := servewebBody(t, f.do(http.MethodGet, "/settings", f.login(f.device("phone")), nil))
+	b := servewebBody(t, f.do(http.MethodGet, "/settings?q=_path", f.login(f.device("phone")), nil))
 	for _, bad := range []string{f.home, "PATH-DB", "PATH-LOG", "PATH-VAULT", "PATH-AN", "EDITOR-CMD"} {
 		if strings.Contains(b, bad) {
 			t.Errorf("the settings page shows %q", bad)
@@ -644,4 +647,14 @@ func (f *servewebFix) csrfOf(cookie string) string {
 	f.web.mu.Lock()
 	defer f.web.mu.Unlock()
 	return f.web.sessions[key].csrf
+}
+
+// servewebSettingsCats lists the settings category pages; Settings shows one category at a time.
+func servewebSettingsCats(t *testing.T, f *servewebFix, cookie string) []string {
+	t.Helper()
+	var out []string
+	for _, m := range regexp.MustCompile(`href="(/settings\?cat=[a-z0-9-]+)"`).FindAllStringSubmatch(servewebBody(t, f.do(http.MethodGet, "/settings", cookie, nil)), -1) {
+		out = append(out, m[1])
+	}
+	return out
 }

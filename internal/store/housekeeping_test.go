@@ -80,6 +80,7 @@ func TestClaimNotifySlotOnePerWindow(t *testing.T) {
 }
 
 func TestPruneEventsBatches(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -138,6 +139,7 @@ func restoreClaim(t *testing.T, s *store.Store, now time.Time, hold time.Duratio
 }
 
 func TestClaimRestoreOneHolder(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	hs := handles(t, path, 3)
 	const hold = 2 * time.Minute
@@ -170,6 +172,7 @@ func TestClaimRestoreOneHolder(t *testing.T) {
 }
 
 func TestRestoreReleaseKeepsNewerHolder(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	hs := handles(t, path, 3)
 	ctx := context.Background()
@@ -247,6 +250,7 @@ func TestRestoreClaimRace(t *testing.T) {
 }
 
 func TestRestoreClaimRefusesNoHold(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	for _, hold := range []time.Duration{0, -time.Minute} {
 		if got, err := s.ClaimRestore(context.Background(), t0, hold); err == nil || got {
@@ -259,6 +263,7 @@ func TestRestoreClaimRefusesNoHold(t *testing.T) {
 }
 
 func TestRestoreCandidatesRule(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()

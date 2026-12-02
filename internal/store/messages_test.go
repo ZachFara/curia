@@ -109,6 +109,7 @@ func claimMessageTyping(t *testing.T, s *store.Store, id string, at time.Time) s
 }
 
 func TestMessageRoundTrip(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	liveSession(t, s, "s1", "%3", model.StateIdle)
@@ -166,6 +167,7 @@ func TestMessageRoundTrip(t *testing.T) {
 }
 
 func TestCreateAllocatesMessageIDs(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	for i, want := range []string{"M-1", "M-2", "M-3"} {
@@ -305,6 +307,7 @@ func inStatus(t *testing.T, s *store.Store, status model.MessageStatus) model.Me
 // One row per line of section 4.9's table of transitions; every other
 // transition returns its typed error and changes nothing.
 func TestMessageTransitionsTable(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	// (none) -> queued, held, canceled: CreateMessage (TestCreateAllocatesMessageIDs).
@@ -385,6 +388,7 @@ func TestUndoRacesRelease(t *testing.T) {
 }
 
 func TestSweepCancelsOrphanedHeld(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	now := t0.Add(time.Hour)
@@ -423,6 +427,7 @@ type typingCase struct {
 }
 
 func TestClaimMessageTypingRefusals(t *testing.T) {
+	t.Parallel()
 	cases := []typingCase{
 		{name: "idle", state: model.StateIdle, pane: "%3", why: store.TypingClaimed},
 		{name: "needs_decision", state: model.StateNeedsDecision, pane: "%3", why: store.TypingClaimed},
@@ -504,6 +509,7 @@ func checkClaimMessageTyping(t *testing.T, c typingCase) {
 }
 
 func TestRequeueMessageOnlyUndoesTyping(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	ctx := context.Background()
@@ -539,6 +545,7 @@ func TestRequeueMessageOnlyUndoesTyping(t *testing.T) {
 }
 
 func TestCheckMessagesClaimsAndConfirms(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	liveSession(t, s, "s1", "%3", model.StateIdle)
@@ -722,6 +729,7 @@ func TestMessageClaimedExactlyOnce(t *testing.T) {
 }
 
 func TestRouteLabelsNewestFirst(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	add := func(by model.RoutedBy, conf float64, has bool) {
@@ -766,6 +774,7 @@ func TestRouteLabelsNewestFirst(t *testing.T) {
 }
 
 func TestRoutingStateSetOnceAndReset(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	state := func() (time.Time, time.Time) {
@@ -821,6 +830,7 @@ func assertAutoOff(t *testing.T, s *store.Store, want bool) {
 }
 
 func TestBadgeExtras(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	for id, state := range map[string]model.State{"live": model.StateIdle, "ended": model.StateEnded, "stale": model.StateStale, "typed": model.StateIdle} {
@@ -857,6 +867,7 @@ func TestBadgeExtras(t *testing.T) {
 }
 
 func TestListMessagesFilters(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	a := queuedMessage(t, s, "a", "s1")
@@ -890,6 +901,7 @@ func agentSend(sender, target string, at time.Time) model.Message {
 }
 
 func TestSendRateLimited(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	for _, id := range []string{"real-a", "real-b", "chatty"} {
@@ -1011,6 +1023,7 @@ func TestSendLimitHoldsUnderConcurrency(t *testing.T) {
 // only the earlier migrations: its index is dropped and its record removed,
 // and reopening the store creates the index again (re-review A).
 func TestSendLimitsMigrationOverExistingDB(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s, err := store.Open(path)
 	if err != nil {
@@ -1056,6 +1069,7 @@ func sendLimitPlans(t *testing.T, path string) {
 }
 
 func TestCreateBroadcastSharesOneIDAndIsNoLabel(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	createMessage(t, s, instruction("before", "s0"))
@@ -1087,6 +1101,7 @@ func TestCreateBroadcastSharesOneIDAndIsNoLabel(t *testing.T) {
 }
 
 func TestCreateBroadcastRefusesAnAgentAndNothingStored(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	agent := instruction("x", "s1")
@@ -1107,6 +1122,7 @@ func TestCreateBroadcastRefusesAnAgentAndNothingStored(t *testing.T) {
 // database at 0026 keeps its rows (broadcast id included) and every index,
 // and now takes a session message and still refuses an unknown kind.
 func TestMessageKindSessionMigration(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	db := migratedDatabase(t, path, allMigrations[:len(allMigrations)-1]...)
 	if _, err := db.Exec(`INSERT INTO messages (id, text, kind, routed_by, status, created_at, broadcast_id, target_repo)

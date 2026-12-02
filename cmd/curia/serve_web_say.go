@@ -144,6 +144,9 @@ func (w *serveWeb) retarget(ctx context.Context, m model.Message, target string,
 // spawnHeldSession is the new-session path of `curia say`, without waiting for
 // the agent's first hook (a web request must not hang). m is released.
 func (w *serveWeb) spawnHeldSession(ctx context.Context, m model.Message, now time.Time) string {
+	if w.Apps != nil { // a new session is an app session by default (MIT-596)
+		return w.startApp(ctx, m, "", "", now)
+	}
 	pane, _, err := lifecycle.SpawnSession(ctx, w.Store, w.Tmux, m, 0)
 	if err != nil {
 		w.Log.Warn("serve: web action failed", "step", "spawn", "err", sanitize.Line(err.Error(), 200))

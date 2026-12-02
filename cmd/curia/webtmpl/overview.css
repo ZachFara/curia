@@ -5,7 +5,10 @@
 .finding .btn:hover{text-decoration:none}
 .floor>header{flex-wrap:wrap}
 .floor .key{margin:0 0 0 auto;font-size:12px}
-.frow{display:grid;grid-template-columns:220px minmax(300px,3fr) minmax(0,2fr);gap:16px;align-items:center;min-height:28px;padding:2px 16px}
+.frow{display:grid;grid-template-columns:14px 220px minmax(300px,3fr) minmax(0,2fr);gap:10px 16px;align-items:center;min-height:28px;padding:2px 16px 2px 6px}
+.frow .fend{margin:0;display:flex}
+.frow .fend button{width:14px;height:14px;padding:0;border:0;background:none;color:var(--faint);font-size:13px;line-height:14px;cursor:pointer}
+.frow .fend button:hover{color:var(--negative);background:none}
 .frow .who{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text);font-weight:500}
 .frow .who small{color:var(--muted);font-weight:400}
 .frow.sub .who{padding-left:16px;font-weight:400;color:var(--muted)}
@@ -18,4 +21,8 @@
 table.needs td.kind{color:var(--muted);width:1%}
 .panel>header .tools{display:flex;align-items:center;gap:10px;margin-left:auto}
 .panel>header .tools form{margin:0}
-@media(max-width:1000px){.frow{grid-template-columns:160px minmax(0,1fr)}.frow .line{display:none}}
+@media(max-width:1000px){.frow{grid-template-columns:14px 160px minmax(0,1fr)}.frow .line{display:none}}
+/* Live table: the Jump and End buttons sit at the right edge of their column, one under another */
+td.tmx{white-space:nowrap}
+td.tmx .acts{float:right;display:inline-flex;gap:6px;margin-left:8px}
+td.tmx .acts form{margin:0}

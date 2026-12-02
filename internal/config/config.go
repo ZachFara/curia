@@ -209,6 +209,9 @@ func (c *Config) validate() error {
 	if err := c.PRWatch.validate(); err != nil {
 		return err
 	}
+	if err := c.Web.validate(); err != nil {
+		return err
+	}
 	if err := c.Mode.validate(); err != nil {
 		return err
 	}

@@ -34,6 +34,7 @@ func logSeed(t *testing.T) *store.Store {
 }
 
 func TestDecisionLogReuseCountsPrecedentOf(t *testing.T) {
+	t.Parallel()
 	s := logSeed(t)
 	rows, sum, err := s.DecisionLog(context.Background(), store.DecisionLogQuery{})
 	if err != nil {
@@ -67,6 +68,7 @@ func logCheckLast(t *testing.T, got map[string]model.DecisionLogRow, sum model.D
 }
 
 func TestDecisionLogFilters(t *testing.T) {
+	t.Parallel()
 	s := logSeed(t)
 	ctx := context.Background()
 	ids := func(q store.DecisionLogQuery) []string {
@@ -103,6 +105,7 @@ func TestDecisionLogFilters(t *testing.T) {
 // The reuse subqueries must use the partial index decisions_precedent_of,
 // else the log is quadratic (C2-1).
 func TestDecisionLogReuseUsesPartialIndex(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	open(t, path)
 	db := rawDB(t, path)
@@ -122,6 +125,7 @@ func TestDecisionLogReuseUsesPartialIndex(t *testing.T) {
 // 8000 answered decisions with a log read well inside a generous bound
 // (the quadratic query took about 5 s at 4000).
 func TestDecisionLogSizeStaysFast(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := open(t, path)
 	db := rawDB(t, path)

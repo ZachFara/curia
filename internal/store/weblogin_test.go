@@ -10,6 +10,7 @@ import (
 )
 
 func TestWebLoginIsSingleUseAndExpires(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	if err := s.AddDevice(ctx, "mac", devHash(1), t0); err != nil {

@@ -38,6 +38,8 @@ type Store struct {
 	// this Store holds ("" for none), which ReleaseRestore gives up.
 	restoreMu    sync.Mutex
 	restoreClaim string
+
+	activity activityCache // ActivityEvents reads only new rows
 }
 
 // ListFilter selects which sessions ListSessions returns.

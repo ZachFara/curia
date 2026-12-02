@@ -51,10 +51,12 @@ var monitorJobs = []monitorJob{
 	{"flush messages", (*monitorEnv).flushMessages},
 	{"pr watch", (*monitorEnv).prWatch},
 	{"sync cairn", (*monitorEnv).cairnSync},
+	{"done on merge", (*monitorEnv).doneOnMerge},
 	{"write cairn status", (*monitorEnv).cairnWriteStatus},
 	{"sample resources", (*monitorEnv).sampleResources},
 	{"prune resources", (*monitorEnv).pruneResources},
 	{"sample containers", (*monitorEnv).sampleContainers},
+	{"roll up days", (*monitorEnv).rollupDays},
 }
 
 // monitorEnv is what a job may use.
@@ -73,6 +75,7 @@ type monitorEnv struct {
 	lastPRWatch time.Time
 	lastPrune   time.Time
 	lastAuto    time.Time
+	lastRollup  time.Time
 
 	lastCairnSync time.Time
 }
@@ -82,6 +85,8 @@ const (
 	monitorJobTimeout = 20 * time.Second
 	// monitorPruneEvery is how often the prune job does anything.
 	monitorPruneEvery = time.Minute
+	// monitorRollupEvery is how often the roll-up job does anything.
+	monitorRollupEvery = time.Hour
 	// maxPSOutput bounds what is read from ps.
 	maxPSOutput = 32 << 20
 	// monitorStopWait is how long `monitor stop` waits for the lock to be released.
@@ -185,11 +190,24 @@ func (e *monitorEnv) pruneResources(ctx context.Context) error {
 	return nil
 }
 
+// rollupDays stores the finished days' rollups for the Charts, at most once an hour (store.RollupFrom picks
+// the days not stored yet; mcpPrune does the same before it prunes).
+func (e *monitorEnv) rollupDays(ctx context.Context) error {
+	if now := e.now(); now.Sub(e.lastRollup) >= monitorRollupEvery {
+		e.lastRollup = now
+		return rollupRun(ctx, e.st, now, e.cfg.Activity)
+	}
+	return nil
+}
+
 // monitorJobLimit is the deadline of one job. The Cairn sync makes one CLI call per issue and keeps its own
 // cairnLimit; under the shared 20 seconds it was killed before its closing pass, so Done issues never closed (MIT-526).
 func monitorJobLimit(j monitorJob) time.Duration {
-	if j.name == "sync cairn" {
+	switch j.name {
+	case "sync cairn":
 		return cairnLimit
+	case "roll up days": // the first pass reads a week of events
+		return 2 * time.Minute
 	}
 	return monitorJobTimeout
 }

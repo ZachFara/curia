@@ -70,7 +70,7 @@ func TestParseCairnBlocksAndNeeds(t *testing.T) {
 
 func TestCairnStored(t *testing.T) {
 	for st, want := range map[string]model.TaskStatus{
-		"Backlog": model.TaskBacklog, "Inbox": model.TaskBacklog, "Someday": model.TaskBacklog, "Consideration": model.TaskBacklog, "Todo": model.TaskBacklog,
+		"Backlog": model.TaskBacklog, "Inbox": model.TaskBacklog, "Someday": model.TaskBacklog, "Consideration": model.TaskBacklog, "Todo": model.TaskReady,
 		"Next": model.TaskReady, "Reminder": model.TaskReady, "In Progress": model.TaskReady, "Delegated": model.TaskReady, "In Review": model.TaskReady,
 		"Done": model.TaskDone, "Canceled": model.TaskDropped, "Duplicate": model.TaskDropped, "": "", "Mystery": "",
 	} {

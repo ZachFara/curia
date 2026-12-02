@@ -599,8 +599,9 @@ func TestRecentFirstPinsNeedsYouThenNewestFirst(t *testing.T) {
 	idle.SeenAt = t0
 	stale := sess("stale-oldest", model.StateStale, "%3", t0.Add(-3*time.Hour))
 	waiting := sess("waiting-needs-you", model.StateWaiting, "%4", t0.Add(-2*time.Hour))
-	want := []string{"waiting-needs-you", "idle-newest", "working-middle", "stale-oldest"}
-	if got := ids(fleet.RecentFirst([]model.Session{working, idle, stale, waiting})); !reflect.DeepEqual(got, want) {
+	unseenOld := sess("unseen-old", model.StateIdle, "%5", t0.Add(-14*time.Hour)) // finished, never looked at: not pinned
+	want := []string{"waiting-needs-you", "idle-newest", "working-middle", "stale-oldest", "unseen-old"}
+	if got := ids(fleet.RecentFirst([]model.Session{working, idle, stale, waiting, unseenOld})); !reflect.DeepEqual(got, want) {
 		t.Errorf("RecentFirst = %v, want %v", got, want)
 	}
 }

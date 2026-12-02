@@ -1,4 +1,4 @@
 {{define "body"}}<section class="panel confirm"><header><h2>Confirm before it happens</h2></header><div class="body"><p>Nothing has happened yet. Confirm within 10 minutes to do exactly this:</p>
 <blockquote>{{.Data.Text}}</blockquote>
-<div class="actions"><form method="post" action="/w/confirm"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="id" value="{{.Data.ID}}"><button type="submit" class="primary">Confirm</button></form>
+<div class="actions"><form method="post" action="/w/confirm"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="id" value="{{.Data.ID}}"><button type="submit" class="primary">Confirm</button>{{if .Data.Anyway}}<button type="submit" name="force" value="1">End anyway</button>{{end}}</form>
 <p><a href="{{.Data.Back}}">Cancel</a></p></div></div></section>{{end}}

@@ -28,6 +28,7 @@ func readyTask(t *testing.T, s *store.Store, title string) model.Task {
 // MarkReady stores the hash of the text; leaving ready clears it; a task
 // that became ready any other way has none.
 func TestMarkReadyHashLifecycle(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	tk := readyTask(t, s, "a")
@@ -52,6 +53,7 @@ func TestMarkReadyHashLifecycle(t *testing.T) {
 
 // A launch (any spawn) consumes the readiness: an ended session must not be restarted by the monitor.
 func TestLaunchClearsReadyHash(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	tk := readyTask(t, s, "a")
 	if _, err := s.ClaimLaunch(context.Background(), tk.ID, "", autoT, time.Minute); err != nil {
@@ -63,6 +65,7 @@ func TestLaunchClearsReadyHash(t *testing.T) {
 }
 
 func TestFileTaskReadyCarriesHash(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	f := filed("filed ready")
 	f.Status = model.TaskReady
@@ -113,6 +116,7 @@ func TestAutoClaimOnce(t *testing.T) {
 
 // The claim itself holds the spacing and the daily cap, so a second monitor cannot slip past them.
 func TestAutoClaimHoldsIntervalAndDailyCap(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	a, b := readyTask(t, s, "a"), readyTask(t, s, "b")
@@ -135,6 +139,7 @@ func TestAutoClaimHoldsIntervalAndDailyCap(t *testing.T) {
 
 // A failed spawn changes nothing: release restores the hash and clears the claim.
 func TestAutoReleaseRestores(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	tk := readyTask(t, s, "a")
@@ -152,6 +157,7 @@ func TestAutoReleaseRestores(t *testing.T) {
 
 // A refusal is logged only when it differs from the previous row; a start always is.
 func TestLogAutoDedupesRefusals(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	ref := store.AutoRun{At: autoT, Outcome: "refused", Check: "forecast", TaskID: "T-1", Detail: "x"}
@@ -178,6 +184,7 @@ func TestLogAutoDedupesRefusals(t *testing.T) {
 }
 
 func TestBypassActive(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	upsert(t, s, model.Session{ID: "a", State: model.StateIdle, Agent: "claude", StartedAt: autoT, Repo: "/r"})
@@ -196,6 +203,7 @@ func TestBypassActive(t *testing.T) {
 }
 
 func TestAutoRunsOnTimeline(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	if _, err := s.LogAuto(ctx, store.AutoRun{At: autoT, Outcome: "fired", TaskID: "T-1", SessionID: "s1", Detail: "ready by you"}); err != nil {
@@ -216,6 +224,7 @@ func TestAutoRunsOnTimeline(t *testing.T) {
 
 // Review A-4: a task that left ready between claim and release gets no hash back.
 func TestAutoReleaseSkipsATaskThatLeftReady(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	tk := readyTask(t, s, "a")
@@ -235,6 +244,7 @@ func TestAutoReleaseSkipsATaskThatLeftReady(t *testing.T) {
 
 // Review A-5: failed spawns count toward max_per_day, so a broken task is not retried without end.
 func TestAutoClaimCountsFailedAttemptsTowardTheDailyCap(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	tk := readyTask(t, s, "a")
@@ -254,6 +264,7 @@ func TestAutoClaimCountsFailedAttemptsTowardTheDailyCap(t *testing.T) {
 
 // An edit after the eligibility read keeps the stored hash, so the claim must see the text change.
 func TestAutoClaimRefusesTextEditedSinceTheRead(t *testing.T) {
+	t.Parallel()
 	s := open(t, dbPath(t))
 	ctx := context.Background()
 	read := readyTask(t, s, "a")

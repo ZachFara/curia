@@ -1,0 +1,36 @@
+{{define "tab-models"}}{{with .Data}}{{$v := .}}{{$q := $.Q}}{{$f := $.F}}
+<section class="panel mscore"><header><h2>Which model does best?</h2><span class="count">{{$f.Span}}</span></header>
+{{with .Finding}}<p class="hint">{{.}}</p>{{end}}
+{{if .Heads}}<div class="scroll"><table><thead><tr><th></th>{{range .Heads}}<th class="n"><a href="{{.Href}}" title="Show only this model's sessions">{{.Name}}</a><small>{{.Sub}}</small></th>{{end}}</tr></thead>
+{{range .Rows}}<tr><td>{{.Label}}</td>{{range .Cells}}<td class="n" title="{{.Title}}">{{.Text}}{{if .W}}<svg class="mini" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect width="{{.W}}" height="10"/></svg>{{end}}</td>{{end}}</tr>
+{{end}}</table></div>{{else}}<p class="empty">No sessions in this window.</p>{{end}}
+<p class="hint">{{.RetentionNote}} Click a model to list its sessions.</p>
+{{with .Sessions}}<ul class="mlist">{{range .}}<li><a href="{{.Href}}" title="{{.Title}}">{{.Text}}</a></li>{{end}}</ul>{{end}}</section>
+
+<section class="chart"><h2>Does more effort pay off?</h2><p class="hint">Medians per effort setting: cost per session, cost per active hour, and how often work was sent back. Medians, so one costly session does not set the bar. Older sessions did not record the setting.</p>
+{{with .Effort}}<div class="scroll"><table><thead><tr><th>Effort</th><th class="n">Sessions</th><th class="n">Cost per session</th><th class="n">Cost per active hour</th><th class="n">Sent back</th></tr></thead>
+{{range .}}<tr><td>{{.Label}}</td><td class="n">{{.Sessions}}</td><td class="n">{{.Cost}}</td><td class="n">{{.Hour}}</td><td class="n">{{.Sent}}</td></tr>
+{{end}}</table></div>{{else}}<p class="empty">No sessions in this window.</p>{{end}}</section>
+
+<section class="panel"><header><h2>Did a settings change help?</h2><span class="count">behavior settings, equal time before and after</span></header>
+{{if .Revs}}{{$sel := $q.Get "rev"}}<ul class="mlist">{{range $i, $r := .Revs}}{{$on := or (eq $sel (printf "%d" $r.N)) (and (eq $sel "") (eq $i 0))}}<li>{{if $on}}<strong>{{$r.At}} {{$r.Key}}</strong>{{else}}<a href="{{$r.Href}}">{{$r.At}} {{$r.Key}}</a>{{end}}</li>{{end}}</ul>
+{{range $i, $r := .Revs}}{{$on := or (eq $sel (printf "%d" $r.N)) (and (eq $sel "") (eq $i 0))}}{{if $on}}<p class="hint" title="Changed by {{$r.Actor}}">{{$r.Key}}: {{$r.Old}} to {{$r.New}}</p>
+{{if $r.Short}}<p class="empty">Too recent: wait an hour for numbers after this change.</p>{{else}}<div class="scroll"><table><thead><tr><th></th><th class="n">Before ({{$r.Span}})</th><th class="n">After ({{$r.Span}})</th></tr></thead>
+{{range $j, $l := $v.SideLabels}}<tr><td>{{$l}}</td>{{$b := index $r.Before $j}}{{$a := index $r.After $j}}<td class="n" title="{{$b.Title}}">{{$b.Text}}</td><td class="n" title="{{$a.Title}}">{{$a.Text}}</td></tr>
+{{end}}</table></div><p class="hint">{{$r.Overlap}}</p>{{end}}{{end}}{{end}}
+{{else}}<p class="empty">No settings changes in this window. Change one with curia config set and it shows up here.</p>{{end}}</section>
+
+<section class="chart"><h2>Which skills ran?</h2><p class="hint">Skill calls per skill. Skills loaded any other way are not seen.</p>
+{{range .SkillsRan}}<div class="bar" title="{{.Title}}"><span class="lbl">{{.Label}}</span><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect width="{{.W}}" height="10"/></svg><span class="val">{{.Value}}<small>{{.Note}}</small></span></div>
+{{else}}<p class="empty">No Skill calls in the kept events.</p>{{end}}
+<h3 class="msub">Should have run</h3>
+{{range .Signals}}<p class="msig"><strong>{{.Title}}:</strong> {{.Missed}} of {{.Did}} sessions {{range .Links}}<a href="{{.Href}}" title="{{.Title}}">{{.Text}}</a> {{end}}</p>
+{{end}}</section>
+
+<section class="panel stack"><header><h2>What were agents used for?</h2><span class="count">sessions per {{.Kinds.Step}}, {{$f.Span}}</span></header>
+{{with .Kinds}}{{if .Cols}}{{with .Finding}}<p class="hint">{{.}}</p>{{end}}
+<p class="key">{{range .Legend}}<span><i class="sw {{.Class}}"></i>{{.Label}}</span>{{end}}</p>
+<svg class="cols" viewBox="0 0 {{len .Cols}}0 100" preserveAspectRatio="none" role="img" aria-label="Share of sessions by task kind, per {{.Step}}">{{range .Cols}}{{$x := .X}}<a href="{{.Href}}"><g><title>{{.Title}}</title><rect x="{{$x}}" y="0" width="9" height="100" fill="transparent"/>{{range .Rects}}<rect x="{{$x}}" y="{{printf "%.1f" .Y}}" width="8" height="{{printf "%.1f" .H}}" class="{{.Class}}"/>{{end}}</g></a>{{end}}</svg>
+<div class="days">{{range .Cols}}<span>{{.Label}}</span>{{end}}</div>
+{{else}}<p class="empty">No sessions started in this window.</p>{{end}}{{end}}</section>
+{{else}}<p class="empty">Loading…</p>{{end}}{{end}}

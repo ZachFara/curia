@@ -62,7 +62,7 @@ func TestServewebBoardKanbanTableAndRepoFilter(t *testing.T) {
 func TestServewebBoardToggleIsHeldAndShownInSettings(t *testing.T) {
 	f := servewebWFix(t)
 	cookie := f.login(f.device("phone"))
-	if b := servewebGet(t, f, cookie, "/settings"); !strings.Contains(b, "web.board.cost") || !strings.Contains(b, `action="/w/settings/set"`) {
+	if b := servewebGet(t, f, cookie, "/settings?cat=web-board"); !strings.Contains(b, "web.board.cost") || !strings.Contains(b, `action="/w/settings/set"`) {
 		t.Error("settings lacks the board toggle form")
 	}
 	tok := f.csrf(cookie)

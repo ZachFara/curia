@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -115,12 +117,33 @@ func TestServewebTodayAgentWithoutTask(t *testing.T) {
 	cookie := f.login(f.device("phone"))
 	servewebSeedSession(t, f, model.Session{ID: "e1716eb0-04c5-4248-b4ce", State: model.StateWorking, Repo: "/r/api", Branch: "feat/x", TmuxSession: "curia", TmuxWindow: "@3", LastUpdate: "running the parser tests", UpdatedAt: serveT0, StartedAt: serveT0})
 	page := servewebGet(t, f, cookie, "/")
-	for _, want := range []string{"api@feat/x · @3", "running the parser tests"} {
+	for _, want := range []string{"api@feat/x · @3"} { // no transcript: the title stays empty, never the last tool call (MIT-645)
 		if !strings.Contains(page, want) {
 			t.Errorf("today lacks %q", want)
 		}
 	}
 	if strings.Contains(page, ">e1716eb0-04c5-4248-b4ce<") {
 		t.Error("today shows the raw session id")
+	}
+}
+
+// MIT-645: an agent with no task is titled by its last prompt, never by its last raw tool call.
+func TestServewebTodayAgentTitleIsPrompt(t *testing.T) {
+	f := servewebNewFix(t, true, "http")
+	cookie := f.login(f.device("phone"))
+	tr := filepath.Join(t.TempDir(), "t.jsonl")
+	line := `{"type":"user","message":{"role":"user","content":"Fix the login page\nmore detail"},"timestamp":"2026-12-01T10:00:00Z"}` + "\n" +
+		`{"type":"user","message":{"role":"user","content":"<task-notification>agent done</task-notification>"},"timestamp":"2026-12-01T10:01:00Z"}` + "\n" +
+		`{"type":"user","message":{"role":"user","content":"This session is being continued from a previous conversation that ran out of context."},"timestamp":"2026-12-01T10:02:00Z"}` + "\n"
+	if err := os.WriteFile(tr, []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	servewebSeedSession(t, f, model.Session{ID: "st", State: model.StateWorking, Repo: "/r/api", Branch: "main", LastUpdate: "Bash S=/private/tmp/x", TranscriptPath: tr, UpdatedAt: serveT0, StartedAt: serveT0})
+	page := servewebGet(t, f, cookie, "/")
+	if !strings.Contains(page, "Fix the login page") {
+		t.Error("today does not title the agent by its last prompt")
+	}
+	if strings.Contains(page, "Bash S=") {
+		t.Error("today shows the raw tool call as the agent's title")
 	}
 }
