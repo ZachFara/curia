@@ -361,9 +361,10 @@ linters:
             - github.com/ZachFara/curia/internal/store$
             - github.com/ZachFara/curia/internal/state$
             - github.com/ZachFara/curia/internal/transcript$
+            - github.com/ZachFara/curia/internal/latency$
           deny:
             - pkg: github.com/ZachFara/curia
-              desc: "internal/transcript may import only internal packages above it: model to state (docs/decisions/0003)"
+              desc: "internal/transcript may import only internal packages above it: model to state, and latency in tests (docs/decisions/0003)"
 
         hook:
           list-mode: strict

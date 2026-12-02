@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ZachFara/curia/internal/latency"
 	"github.com/ZachFara/curia/internal/transcript"
 )
 
@@ -216,12 +217,16 @@ func TestChatFirstWindowLatency(t *testing.T) {
 		t.Skip("50 MB fixture")
 	}
 	p := tempFile(t, chatImageFixture(25, 2<<20))
-	start := time.Now()
-	w, err := transcript.Chat(p, 0, 40)
-	if err != nil || len(w.Entries) != 40 {
-		t.Fatalf("window = %d entries, %v", len(w.Entries), err)
-	}
-	if d := time.Since(start); d > 500*time.Millisecond {
-		t.Errorf("first window of a 50 MB transcript took %v", d)
-	}
+	// D-48: 1.5 s is the budget under -race, which every make and CI run uses (0.3 s without it).
+	// One read per batch: each sample scans the whole 50 MB file.
+	latency.Gate(t, "first chat window of a 50 MB transcript", 1500*time.Millisecond, func() time.Duration {
+		start := time.Now()
+		w, err := transcript.Chat(p, 0, 40)
+		if err != nil || len(w.Entries) != 40 {
+			t.Fatalf("window = %d entries, %v", len(w.Entries), err)
+		}
+		d := time.Since(start)
+		t.Logf("first window: %v", d)
+		return d
+	})
 }
